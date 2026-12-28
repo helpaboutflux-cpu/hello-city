@@ -1,0 +1,12 @@
+# Godot import cache
+.godot/
+# local build / download scratch space
+_tools/
+_dl/
+dist/
+*.idsig
+*.apk
+
+# OS
+.DS_Store
+Thumbs.db

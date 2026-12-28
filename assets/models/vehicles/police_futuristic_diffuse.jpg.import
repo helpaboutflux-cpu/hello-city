@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://b3y5qvuk7nrhr"
+path="res://.godot/imported/police_futuristic_diffuse.jpg-41002a42aeece74ee5259300005121dd.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "c3fd28dd8e5e25465fb66f57e8f69a94"
+}
+
+[deps]
+
+source_file="res://assets/models/vehicles/police_futuristic_diffuse.jpg"
+dest_files=["res://.godot/imported/police_futuristic_diffuse.jpg-41002a42aeece74ee5259300005121dd.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

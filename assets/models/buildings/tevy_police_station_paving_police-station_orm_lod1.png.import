@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://diddte7s3ltlp"
+path="res://.godot/imported/tevy_police_station_paving_police-station_orm_lod1.png-e9ef977c4bdb2e2954ce707a52ddcdbb.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "b25ad029c182c92b54e9c959e9967094"
+}
+
+[deps]
+
+source_file="res://assets/models/buildings/tevy_police_station_paving_police-station_orm_lod1.png"
+dest_files=["res://.godot/imported/tevy_police_station_paving_police-station_orm_lod1.png-e9ef977c4bdb2e2954ce707a52ddcdbb.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
