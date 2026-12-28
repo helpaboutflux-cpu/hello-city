@@ -314,7 +314,8 @@ func _run() -> void:
 	_check(h_left > h0 + 0.08 and z_left < z0 - 0.25 and h_right < h0 - 0.08 and z_right > z0b + 0.25, "T16 steering_left_right", "left: heading %.2f->%.2f z %.1f->%.1f | right: heading ->%.2f z %.1f->%.1f" % [h0, h_left, z0, z_left, h_right, z0b, z_right])
 
 	# T17 touch fixes: emulate_mouse_from_touch on, standard Button responds to emulated tap,
-	# custom TouchButton ignores emulated mouse (single fire), joystick deadzone returns exact zero
+	# custom TouchButton ignores emulated mouse (single fire) + takes a real ScreenTouch through
+	# viewport _input, joystick deadzone returns exact zero, drag up maps to +Y (forward)
 	var emulate_on: bool = bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch"))
 	var tap_ok := false
 	var tb = main.hud.time_btns["night"]
@@ -347,47 +348,77 @@ func _run() -> void:
 	var tbtn = TB.new()
 	tbtn.label = "T"
 	tbtn.hold = false
+	tbtn.position = Vector2(4, 4)
 	tbtn.size = Vector2(96, 96)
 	add_child(tbtn)
+	await _wait(0.05)
 	var tap_count := [0]
 	tbtn.tapped.connect(func(): tap_count[0] += 1)
+	# emulated mouse from touch is ignored by the custom button (no double fire)
 	var em := InputEventMouseButton.new()
 	em.button_index = MOUSE_BUTTON_LEFT
 	em.pressed = true
-	em.position = Vector2(48, 48)
+	em.position = Vector2(52, 52)
 	em.device = InputEvent.DEVICE_ID_EMULATION
-	tbtn._gui_input(em)
+	get_viewport().push_input(em, true)
+	var em2 := InputEventMouseButton.new()
+	em2.button_index = MOUSE_BUTTON_LEFT
+	em2.pressed = false
+	em2.position = Vector2(52, 52)
+	em2.device = InputEvent.DEVICE_ID_EMULATION
+	get_viewport().push_input(em2, true)
+	await _wait(0.04)
+	var emu_ignored: bool = tap_count[0] == 0
+	# a real finger ScreenTouch press + release fires exactly once
 	var st_t := InputEventScreenTouch.new()
-	st_t.index = 0
+	st_t.index = 5
 	st_t.pressed = true
-	st_t.position = Vector2(48, 48)
-	tbtn._gui_input(st_t)
+	st_t.position = Vector2(52, 52)
+	get_viewport().push_input(st_t, true)
+	await _wait(0.04)
 	var st_t2 := InputEventScreenTouch.new()
-	st_t2.index = 0
+	st_t2.index = 5
 	st_t2.pressed = false
-	st_t2.position = Vector2(48, 48)
-	tbtn._gui_input(st_t2)
+	st_t2.position = Vector2(52, 52)
+	get_viewport().push_input(st_t2, true)
+	await _wait(0.04)
 	var no_double: bool = tap_count[0] == 1
 	tbtn.queue_free()
+	await _wait(0.04)
 	var TJ = load("res://scripts/touch_joystick.gd")
 	var tjoy = TJ.new()
+	tjoy.position = Vector2(4, 4)
 	tjoy.size = Vector2(220, 220)
 	add_child(tjoy)
+	await _wait(0.05)
 	var jst := InputEventScreenTouch.new()
-	jst.index = 1
+	jst.index = 6
 	jst.pressed = true
-	jst.position = Vector2(110, 110)
-	tjoy._gui_input(jst)
+	jst.position = Vector2(114, 114)
+	get_viewport().push_input(jst, true)
 	var jd := InputEventScreenDrag.new()
-	jd.index = 1
-	jd.position = Vector2(116, 113)
-	tjoy._gui_input(jd)
+	jd.index = 6
+	jd.position = Vector2(120, 117)
+	jd.relative = Vector2(6, 3)
+	get_viewport().push_input(jd, true)
 	var dead_zero: bool = tjoy.value == Vector2.ZERO
-	jd.position = Vector2(170, 110)
-	tjoy._gui_input(jd)
+	jd.position = Vector2(174, 114)
+	jd.relative = Vector2(54, -3)
+	get_viewport().push_input(jd, true)
 	var alive_nonzero: bool = tjoy.value.x > 0.3
+	jd.position = Vector2(114, 54)
+	jd.relative = Vector2(-60, -60)
+	get_viewport().push_input(jd, true)
+	var y_up_ok: bool = tjoy.value.y > 0.3 and absf(tjoy.value.x) < 0.05
+	var jrel := InputEventScreenTouch.new()
+	jrel.index = 6
+	jrel.pressed = false
+	jrel.position = Vector2(114, 54)
+	get_viewport().push_input(jrel, true)
+	var rel_zero: bool = tjoy.value == Vector2.ZERO
 	tjoy.queue_free()
-	_check(emulate_on and tap_ok and no_double and dead_zero and alive_nonzero, "T17 touch_buttons_deadzone", "emulate_mouse=%s night_btn_tap=%s screen_tap_once=%s deadzone_zero=%s drag_nonzero=%s" % [str(emulate_on), str(tap_ok), str(no_double), str(dead_zero), str(alive_nonzero)])
+	await _wait(0.04)
+	_check(emulate_on and tap_ok and emu_ignored and no_double and dead_zero and alive_nonzero and y_up_ok and rel_zero, "T17 touch_buttons_deadzone", "emulate_mouse=%s night_btn_tap=%s emu_ignored=%s screen_tap_once=%s deadzone_zero=%s drag_nonzero=%s drag_up_plus_y=%s release_zero=%s" % [str(emulate_on), str(tap_ok), str(emu_ignored), str(no_double), str(dead_zero), str(alive_nonzero), str(y_up_ok), str(rel_zero)])
 	main.env_ctrl.select("day")
 	await _wait(1.6)
 
@@ -665,6 +696,237 @@ func _run() -> void:
 	main.player.velocity = Vector3.ZERO
 	await _wait(0.2)
 	_check(tele_ok and shore_ok, "T28 district_ground_shore", tele_detail)
+
+	# ================= v0.3.1 touch joystick / action button tests (real ScreenTouch via Viewport) =================
+
+	# T29 joystick UP drag -> hud.move_vec.y > 0.5, player really walks camera-forward (no Y inversion),
+	#     the drag never leaks into the camera look, release -> hud.move_vec == ZERO and the player stops
+	main.player.revive_full()
+	await _wait(0.35)
+	var joy = main.hud.joystick
+	var t29_ok := false
+	var t29_detail := "joystick=null (run selftest with --touch-ui)"
+	if joy != null:
+		var jrect: Rect2 = joy.get_global_rect()
+		var jc: Vector2 = jrect.get_center()
+		var fyaw: float = main.player.yaw
+		var fwd_v := Vector3(-sin(fyaw), 0.0, -cos(fyaw))
+		var right_v := Vector3(cos(fyaw), 0.0, -sin(fyaw))
+		var jp0: Vector3 = main.player.global_position
+		var t_down := InputEventScreenTouch.new()
+		t_down.index = 7
+		t_down.pressed = true
+		t_down.position = jc
+		get_viewport().push_input(t_down, true)
+		await _wait(0.08)
+		var t_drag := InputEventScreenDrag.new()
+		t_drag.index = 7
+		t_drag.position = jc + Vector2(0.0, -72.0)
+		t_drag.relative = Vector2(0.0, -72.0)
+		get_viewport().push_input(t_drag, true)
+		await _wait(0.55)
+		var up_vec: Vector2 = main.hud.move_vec
+		var yaw_after: float = main.player.yaw
+		var dp_up: Vector3 = main.player.global_position - jp0
+		var t_up := InputEventScreenTouch.new()
+		t_up.index = 7
+		t_up.pressed = false
+		t_up.position = jc + Vector2(0.0, -72.0)
+		get_viewport().push_input(t_up, true)
+		await _wait(0.22)
+		var rel_vec: Vector2 = main.hud.move_vec
+		var jp_rel: Vector3 = main.player.global_position
+		var rel_active: bool = joy.active
+		await _wait(0.45)
+		var stop_drift: float = jp_rel.distance_to(main.player.global_position)
+		var up_fwd: float = dp_up.dot(fwd_v)
+		var up_side: float = absf(dp_up.dot(right_v))
+		var look_leak: float = absf(yaw_after - fyaw)
+		t29_ok = up_vec.y > 0.5 and absf(up_vec.x) < 0.05 and up_fwd > 0.5 and up_side < 0.3 and look_leak < 0.01 and rel_vec == Vector2.ZERO and (not rel_active) and stop_drift < 0.08 and main.player.velocity.length() < 0.2
+		t29_detail = "move_vec=(%.2f,%.2f) fwd=%.2f side=%.2f look_leak=%.3f released=%s active=%s stop_drift=%.3f joy_rect=%s" % [up_vec.x, up_vec.y, up_fwd, up_side, look_leak, str(rel_vec), str(rel_active), stop_drift, str(jrect)]
+	_check(t29_ok, "T29 joystick_up_forward", t29_detail)
+
+	# T30 joystick LEFT drag -> hud.move_vec.x < -0.5 and the player really strafes camera-left
+	main.player.revive_full()
+	await _wait(0.35)
+	var t30_ok := false
+	var t30_detail := "joystick=null"
+	if joy != null:
+		var jc2: Vector2 = joy.get_global_rect().get_center()
+		var lyaw: float = main.player.yaw
+		var right_v2 := Vector3(cos(lyaw), 0.0, -sin(lyaw))
+		var fwd_v2 := Vector3(-sin(lyaw), 0.0, -cos(lyaw))
+		var lp0: Vector3 = main.player.global_position
+		var d1 := InputEventScreenTouch.new()
+		d1.index = 8
+		d1.pressed = true
+		d1.position = jc2
+		get_viewport().push_input(d1, true)
+		await _wait(0.08)
+		var d2 := InputEventScreenDrag.new()
+		d2.index = 8
+		d2.position = jc2 + Vector2(-72.0, 0.0)
+		d2.relative = Vector2(-72.0, 0.0)
+		get_viewport().push_input(d2, true)
+		await _wait(0.55)
+		var left_vec: Vector2 = main.hud.move_vec
+		var dp_left: Vector3 = main.player.global_position - lp0
+		var u1 := InputEventScreenTouch.new()
+		u1.index = 8
+		u1.pressed = false
+		u1.position = jc2 + Vector2(-72.0, 0.0)
+		get_viewport().push_input(u1, true)
+		await _wait(0.25)
+		var left_dist: float = dp_left.dot(right_v2)   # negative = camera-left
+		var left_fwd_drift: float = absf(dp_left.dot(fwd_v2))
+		var left_yaw_leak: float = absf(main.player.yaw - lyaw)
+		t30_ok = left_vec.x < -0.5 and absf(left_vec.y) < 0.05 and left_dist < -0.5 and left_fwd_drift < 0.3 and left_yaw_leak < 0.01 and main.hud.move_vec == Vector2.ZERO and joy.value == Vector2.ZERO
+		t30_detail = "move_vec=(%.2f,%.2f) left=%.2f fwd_drift=%.2f look_leak=%.3f released=%s" % [left_vec.x, left_vec.y, left_dist, left_fwd_drift, left_yaw_leak, str(main.hud.move_vec)]
+	_check(t30_ok, "T30 joystick_left_strafe", t30_detail)
+
+	# T31 touch 점프 button via ScreenTouch: tap -> real jump arc, release -> lands
+	main.player.revive_full()
+	await _wait(0.35)
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	var t31_ok := false
+	var t31_detail := "jump_btn missing"
+	if main.hud.jump_btn != null:
+		var jc3: Vector2 = main.hud.jump_btn.get_global_rect().get_center()
+		var py0: float = main.player.global_position.y
+		var j_down := InputEventScreenTouch.new()
+		j_down.index = 9
+		j_down.pressed = true
+		j_down.position = jc3
+		get_viewport().push_input(j_down, true)
+		await _wait(0.22)
+		var py1: float = main.player.global_position.y
+		var airborne: bool = not main.player.is_on_floor()
+		var j_up := InputEventScreenTouch.new()
+		j_up.index = 9
+		j_up.pressed = false
+		j_up.position = jc3
+		get_viewport().push_input(j_up, true)
+		await _wait(0.95)
+		var landed: bool = main.player.is_on_floor()
+		t31_ok = (py1 > py0 + 0.25) and airborne and landed
+		t31_detail = "jump_y %.2f->%.2f airborne=%s landed=%s" % [py0, py1, str(airborne), str(landed)]
+	_check(t31_ok, "T31 touch_button_jump", t31_detail)
+
+	# T32 unified attack button — SHORT TAP (< 0.22 s): no shot while held, release fires exactly one shot
+	main.player.revive_full()
+	await _wait(0.35)
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	var t32_ok := false
+	var t32_detail := "attack_btn missing"
+	if main.hud.attack_btn != null:
+		var ac: Vector2 = main.hud.attack_btn.get_global_rect().get_center()
+		var s0: int = main.player.shots_fired
+		var a_down := InputEventScreenTouch.new()
+		a_down.index = 11
+		a_down.pressed = true
+		a_down.position = ac
+		get_viewport().push_input(a_down, true)
+		await _wait(0.08)
+		var s_hold: int = main.player.shots_fired
+		var aiming_short: bool = main.player.aiming
+		var a_up := InputEventScreenTouch.new()
+		a_up.index = 11
+		a_up.pressed = false
+		a_up.position = ac
+		get_viewport().push_input(a_up, true)
+		await _wait(0.30)
+		var s1: int = main.player.shots_fired
+		await _wait(0.30)
+		var s2: int = main.player.shots_fired
+		t32_ok = (s_hold == s0) and (not aiming_short) and s1 == s0 + 1 and s2 == s1
+		t32_detail = "shots %d -> hold %d -> release %d -> after %d (aim_short=%s)" % [s0, s_hold, s1, s2, str(aiming_short)]
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	for o in main.officers:
+		o.reset_to_home()
+	_check(t32_ok, "T32 attack_tap_fires_once", t32_detail)
+
+	# T33 unified attack button — LONG PRESS (>= 0.22 s): aim while held (no shot), release fires one shot + aim off
+	main.player.revive_full()
+	await _wait(0.35)
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	var t33_ok := false
+	var t33_detail := "attack_btn missing"
+	if main.hud.attack_btn != null:
+		var ac2: Vector2 = main.hud.attack_btn.get_global_rect().get_center()
+		var l0: int = main.player.shots_fired
+		var b_down := InputEventScreenTouch.new()
+		b_down.index = 12
+		b_down.pressed = true
+		b_down.position = ac2
+		get_viewport().push_input(b_down, true)
+		await _wait(0.34)
+		var aiming_long: bool = main.player.aiming
+		var aim_flag: bool = main.hud.btn_aim_held
+		var label_aim: String = main.hud.attack_btn.label
+		var btn_on: bool = main.hud.attack_btn.active_state
+		var l_hold: int = main.player.shots_fired
+		var b_up := InputEventScreenTouch.new()
+		b_up.index = 12
+		b_up.pressed = false
+		b_up.position = ac2
+		get_viewport().push_input(b_up, true)
+		await _wait(0.30)
+		var l1: int = main.player.shots_fired
+		var aim_off: bool = (not main.hud.btn_aim_held) and main.hud.attack_btn.label == "발사" and (not main.hud.attack_btn.active_state)
+		await _wait(0.25)
+		var l2: int = main.player.shots_fired
+		t33_ok = aiming_long and aim_flag and btn_on and label_aim == "조준" and l_hold == l0 and l1 == l0 + 1 and l2 == l1 and aim_off
+		t33_detail = "aim_while_held=%s btn_aim_held=%s label=%s highlight=%s | shots hold %d -> release %d -> after %d | aim_off=%s" % [str(aiming_long), str(aim_flag), label_aim, str(btn_on), l_hold, l1, l2, str(aim_off)]
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	for o in main.officers:
+		o.reset_to_home()
+	_check(t33_ok, "T33 attack_hold_aim_release_fire", t33_detail)
+
+	# T34 day / sunset / night lighting: street lamps (emissive bulbs + pooled OmniLight3D) and warm building windows
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var w31 = main.world
+	var d_ok: bool = (w31.night_lamp_mat.emission_energy_multiplier == 0.0) and (not w31.lamp_glow_mmi.visible) and (w31.window_mmi_early.size() > 0 and w31.window_mmi_early[0].visible == false) and (w31.window_mmi_late.size() > 0 and w31.window_mmi_late[0].visible == false)
+	for l in w31.lamp_pool:
+		if l.visible or l.light_energy > 0.001:
+			d_ok = false
+	var day_lamp_e: float = w31.night_lamp_mat.emission_energy_multiplier
+	main.env_ctrl.select("sunset")
+	await _wait(1.7)
+	var sun_lamp_e: float = w31.night_lamp_mat.emission_energy_multiplier
+	var sun_early_vis: bool = w31.window_mmi_early.size() > 0 and w31.window_mmi_early[0].visible
+	var sun_late_vis: bool = w31.window_mmi_late.size() > 0 and w31.window_mmi_late[0].visible
+	var sun_win_e: float = (w31.window_mats["warm"] as StandardMaterial3D).emission_energy_multiplier
+	var sun_pool_e: float = w31.lamp_pool[0].light_energy
+	var sun_ok: bool = sun_lamp_e > 0.3 and sun_lamp_e < 2.0 and sun_early_vis and (not sun_late_vis) and sun_win_e > 0.2 and sun_win_e < 2.0 and sun_pool_e > 0.2 and sun_pool_e < 2.0 and w31.lamp_glow_mmi.visible
+	main.env_ctrl.select("night")
+	await _wait(1.8)
+	var night_lamp_e: float = w31.night_lamp_mat.emission_energy_multiplier
+	var night_win_e: float = (w31.window_mats["warm"] as StandardMaterial3D).emission_energy_multiplier
+	var night_pool_e: float = w31.lamp_pool[0].light_energy
+	var night_early_vis: bool = w31.window_mmi_early.size() > 0 and w31.window_mmi_early[0].visible
+	var night_late_vis: bool = w31.window_mmi_late.size() > 0 and w31.window_mmi_late[0].visible
+	var night_lights_on: bool = true
+	for l in w31.lamp_pool:
+		if not l.visible:
+			night_lights_on = false
+	var pool_max_d: float = 0.0
+	for l in w31.lamp_pool:
+		pool_max_d = maxf(pool_max_d, Vector2(l.global_position.x - main.player.global_position.x, l.global_position.z - main.player.global_position.z).length())
+	var t34_ok: bool = d_ok and sun_ok and night_lamp_e > 2.0 and night_lamp_e > sun_lamp_e + 1.0 and night_win_e > 1.5 and night_win_e > sun_win_e + 0.6 and night_pool_e > 1.5 and night_pool_e > sun_pool_e + 0.8 and night_early_vis and night_late_vis and night_lights_on and pool_max_d < 150.0 and w31.window_early_count + w31.window_late_count > 2000 and w31.lamp_point_count >= 100 and w31.lamp_pool.size() == 12
+	_check(t34_ok, "T34 day_sunset_night_lighting", "day: lamp_e=%.2f | sunset: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s | night: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s pool_visible=%s pool_max_dist=%.1f | lamps=%d windows=%d+%d" % [day_lamp_e, sun_lamp_e, sun_win_e, sun_pool_e, str(sun_early_vis), str(sun_late_vis), night_lamp_e, night_win_e, night_pool_e, str(night_early_vis), str(night_late_vis), str(night_lights_on), pool_max_d, w31.lamp_point_count, w31.window_early_count, w31.window_late_count])
+	main.env_ctrl.select("day")
+	await _wait(1.7)
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0

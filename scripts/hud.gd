@@ -1,6 +1,8 @@
 extends CanvasLayer
 # Clean minimal HUD: title chip, wanted pips, health bar, time-of-day toggle (낮/노을/밤),
 # speedometer, contextual prompt, touch controls (joystick + action buttons), pause overlay.
+# v0.3.1: _process() copies joystick.value into move_vec (the vector Player / Vehicle / Helicopter
+#         read) — it was never assigned before, so every touch-control character stood still.
 
 const TouchButton := preload("res://scripts/touch_button.gd")
 const TouchJoystick := preload("res://scripts/touch_joystick.gd")
@@ -21,14 +23,20 @@ var _jump_q: bool = false
 var _interact_q: bool = false
 var _handbrake_q: bool = false
 
+# v0.3.1 unified attack/aim button state machine
+const ATTACK_AIM_HOLD_SEC := 0.22
+var _fire_q: bool = false
+var _attack_held: bool = false
+var _attack_hold_t: float = 0.0
+var _attack_aiming: bool = false
+
 var f_bold: Font
 var f_med: Font
 
 var root: Control
 var game_ui: Control
 var joystick
-var fire_btn
-var aim_btn
+var attack_btn
 var jump_btn
 var enter_btn
 var sprint_btn
@@ -85,6 +93,69 @@ func setup(main_node) -> void:
 	_build_minimap()
 	_build_touch_controls()
 	_build_overlays()
+
+
+func _process(delta: float) -> void:
+	# v0.3.1 unified attack/aim button: hold >= 0.22 s => aim state while the finger stays down
+	if _attack_held and not _attack_aiming:
+		_attack_hold_t += delta
+		if _attack_hold_t >= ATTACK_AIM_HOLD_SEC:
+			_attack_aiming = true
+			btn_aim_held = true
+			if attack_btn != null:
+				attack_btn.active_state = true
+				attack_btn.label = "조준"
+				attack_btn.queue_redraw()
+	# v0.3.1: the missing link — publish the virtual joystick to Player / Vehicle / Helicopter.
+	# (HUD runs with PROCESS_MODE_ALWAYS, so gate on the pause state explicitly.)
+	if joystick != null and joystick.visible and not is_paused and not get_tree().paused:
+		move_vec = joystick.value
+	else:
+		move_vec = Vector2.ZERO
+
+
+func _on_attack_down_changed(down: bool) -> void:
+	if down:
+		_attack_held = true
+		_attack_hold_t = 0.0
+		_attack_aiming = false
+		btn_aim_held = false
+	else:
+		# cancel path (reset_state / pause / focus loss / flight switch): never fire
+		_attack_held = false
+		_attack_hold_t = 0.0
+		_attack_aiming = false
+		btn_aim_held = false
+		_reset_attack_visual()
+
+
+func _on_attack_released(_held_secs: float) -> void:
+	if not _attack_held:
+		return
+	# short tap (< 0.22 s) -> one immediate shot; long press -> one shot at the end of the aim
+	_attack_held = false
+	_attack_hold_t = 0.0
+	_attack_aiming = false
+	btn_aim_held = false
+	_fire_q = true
+	_reset_attack_visual()
+
+
+func _reset_attack_visual() -> void:
+	if attack_btn != null:
+		attack_btn.active_state = false
+		attack_btn.label = "발사"
+		attack_btn.queue_redraw()
+
+
+func cancel_attack() -> void:
+	# safe cancel without firing (death / respawn / pause / flight switch)
+	_attack_held = false
+	_attack_hold_t = 0.0
+	_attack_aiming = false
+	btn_aim_held = false
+	_fire_q = false
+	_reset_attack_visual()
 
 
 # ---------------------------------------------------------------------------
@@ -326,23 +397,26 @@ func _build_touch_controls() -> void:
 	joystick.offset_bottom = -22.0
 	game_ui.add_child(joystick)
 
-	fire_btn = _mk_touch_button("발사", false, -160.0, -170.0, 116.0)
-	fire_btn.down_changed.connect(func(d): btn_fire = d)
-	aim_btn = _mk_touch_button("조준", true, -286.0, -160.0, 110.0)
-	aim_btn.down_changed.connect(func(d): btn_aim_held = d)
-	jump_btn = _mk_touch_button("점프", false, -160.0, -278.0, 92.0)
+	# v0.3.1: one unified 공격/조준 button replaces the old separate 조준 + 발사 buttons.
+	#  - short tap (< 0.22 s)   -> immediate single shot
+	#  - hold >= 0.22 s         -> aim while held (white highlight + label "조준", arm raised)
+	#  - release after long hold -> single shot, aim ends
+	attack_btn = _mk_touch_button("발사", true, -196.0, -196.0, 148.0)
+	attack_btn.down_changed.connect(_on_attack_down_changed)
+	attack_btn.released_hold.connect(_on_attack_released)
+	jump_btn = _mk_touch_button("점프", false, -174.0, -316.0, 104.0)
 	jump_btn.tapped.connect(func(): _jump_q = true)
-	enter_btn = _mk_touch_button("탑승", false, -278.0, -280.0, 96.0)
+	enter_btn = _mk_touch_button("탑승", false, -292.0, -316.0, 104.0)
 	enter_btn.tapped.connect(func(): _interact_q = true)
-	sprint_btn = _mk_touch_button("달리기", false, -376.0, -154.0, 84.0)
+	sprint_btn = _mk_touch_button("달리기", false, -314.0, -172.0, 100.0)
 	sprint_btn.tapped.connect(_on_sprint_tapped)
 
 	# Flight-only buttons (shown while piloting the helicopter)
-	heli_up_btn = _mk_touch_button("상승", true, -160.0, -170.0, 116.0)
+	heli_up_btn = _mk_touch_button("상승", true, -196.0, -196.0, 148.0)
 	heli_up_btn.down_changed.connect(func(d): btn_heli_up = d)
-	heli_down_btn = _mk_touch_button("하강", true, -286.0, -160.0, 110.0)
+	heli_down_btn = _mk_touch_button("하강", true, -344.0, -186.0, 116.0)
 	heli_down_btn.down_changed.connect(func(d): btn_heli_down = d)
-	heli_fail_btn = _mk_touch_button("엔진고장", false, -168.0, -278.0, 108.0)
+	heli_fail_btn = _mk_touch_button("엔진고장", false, -174.0, -316.0, 104.0)
 	heli_fail_btn.tapped.connect(func(): _heli_fail_q = true)
 	_set_flight_buttons_visible(false)
 
@@ -353,12 +427,13 @@ func _set_flight_buttons_visible(on: bool) -> void:
 	heli_up_btn.visible = on
 	heli_down_btn.visible = on
 	heli_fail_btn.visible = on
-	if fire_btn != null:
-		fire_btn.visible = not on
-		aim_btn.visible = not on
+	if attack_btn != null:
+		attack_btn.visible = not on
 		jump_btn.visible = not on
 		sprint_btn.visible = not on
-	if not on:
+	if on:
+		cancel_attack()
+	else:
 		btn_heli_up = false
 		btn_heli_down = false
 		heli_up_btn.reset_state()
@@ -418,7 +493,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.3.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v0.3.1", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -442,7 +517,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v0.3.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v0.3.1", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()
@@ -533,7 +608,6 @@ func set_flight_mode(on: bool) -> void:
 		btn_heli_up = false
 		btn_heli_down = false
 
-
 func set_altitude(alt_m: float, kmh: float) -> void:
 	if alt_m < 0.0:
 		alt_label.visible = false
@@ -583,9 +657,8 @@ func flash_damage() -> void:
 func reset_touch_state() -> void:
 	_look_touch_id = -1
 	look_delta = Vector2.ZERO
-	move_vec = Vector2.ZERO
+	cancel_attack()
 	btn_fire = false
-	btn_aim_held = false
 	sprint_held = false
 	btn_heli_up = false
 	btn_heli_down = false
@@ -593,7 +666,7 @@ func reset_touch_state() -> void:
 	_interact_q = false
 	_handbrake_q = false
 	_heli_fail_q = false
-	for b in [fire_btn, aim_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
+	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
 		if b != null:
 			b.reset_state()
 	if joystick != null:
@@ -656,10 +729,16 @@ func consume_heli_fail() -> bool:
 	return q
 
 
+func consume_fire() -> bool:
+	var q := _fire_q
+	_fire_q = false
+	return q
+
+
 func _point_over_control(p: Vector2) -> bool:
 	if joystick != null and joystick.visible and joystick.get_global_rect().has_point(p):
 		return true
-	for b in [fire_btn, aim_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
+	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
 		if b != null and b.visible and b.get_global_rect().has_point(p):
 			return true
 	for tb in time_btns.values():

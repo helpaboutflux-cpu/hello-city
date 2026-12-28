@@ -1,14 +1,18 @@
 extends Control
 # Touch / mouse round action button drawn with _draw (no theme assets).
-# Mobile-safe (v0.2):
-#  - handles InputEventScreenTouch directly and IGNORES emulated mouse events
-#    (emulate_mouse_from_touch=true generates both, which would double-fire!)
+# v0.3.1 real-device fixes:
+#  - handles raw InputEventScreenTouch in _input() (hit-test = get_global_rect().has_point(),
+#    tracks one finger index, marks the event handled so it never reaches the camera look-drag).
+#    On Android the Control GUI pass / emulated mouse can drop real finger presses, so the old
+#    _gui_input path could miss button touches (발사·조준·점프·탑승·달리기·헬기 상승/하강/엔진고장).
+#  - emulated mouse events generated from touch are ignored here (never double-fire)
 #  - desktop real mouse (device 0) still works for editor testing
 #  - resets its pressed state on focus loss / app pause / visibility change so a dropped
 #    finger index can never leave the button stuck white.
 
 signal down_changed(is_down: bool)
 signal tapped()
+signal released_hold(held_secs: float)   # natural finger/mouse release of a hold button (not a reset)
 
 var label: String = ""
 var hold: bool = true
@@ -18,11 +22,14 @@ var font: Font
 var accent: Color = Color(1, 1, 1, 0.85)
 var fill: Color = Color(0.06, 0.09, 0.15, 0.52)
 var _touch_id: int = -1
+var _mouse_down: bool = false
 var _last_tap_ms: int = -1000
+var _press_ms: int = 0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_process_input(true)
 
 
 func _notification(what: int) -> void:
@@ -35,33 +42,45 @@ func _notification(what: int) -> void:
 
 func reset_state() -> void:
 	_touch_id = -1
+	_mouse_down = false
 	if is_down:
 		is_down = false
 		down_changed.emit(false)
 	queue_redraw()
 
 
-func _gui_input(event: InputEvent) -> void:
+func _hit(p: Vector2) -> bool:
+	return is_visible_in_tree() and get_global_rect().has_point(p)
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
-			if _touch_id == -1:
+			if _touch_id == -1 and not _mouse_down and _hit(st.position):
 				_touch_id = st.index
 				_press()
-		else:
-			# accept own finger release, or a stray release to unstick a lost finger index
-			if st.index == _touch_id or _touch_id == -1:
-				_touch_id = -1
-				_release()
+				get_viewport().set_input_as_handled()
+		elif _touch_id != -1 and st.index == _touch_id:
+			_touch_id = -1
+			_release()
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton:
 		if event.device == InputEvent.DEVICE_ID_EMULATION:
-			return   # touch is already handled above — never double-fire
+			return   # touch is already handled via InputEventScreenTouch — never double-fire
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				_press()
-			else:
+				if not _mouse_down and _touch_id == -1 and _hit(mb.position):
+					_mouse_down = true
+					_press()
+					get_viewport().set_input_as_handled()
+			elif _mouse_down:
+				_mouse_down = false
 				_release()
+				get_viewport().set_input_as_handled()
 
 
 func _press() -> void:
@@ -72,6 +91,7 @@ func _press() -> void:
 			tapped.emit()
 		queue_redraw()
 		return
+	_press_ms = Time.get_ticks_msec()
 	is_down = true
 	down_changed.emit(true)
 	queue_redraw()
@@ -82,6 +102,7 @@ func _release() -> void:
 		return
 	if is_down:
 		is_down = false
+		released_hold.emit(float(Time.get_ticks_msec() - _press_ms) / 1000.0)
 		down_changed.emit(false)
 		queue_redraw()
 

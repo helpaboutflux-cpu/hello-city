@@ -390,6 +390,9 @@ func _physics_process(delta: float) -> void:
 
 	# --- Fire ---
 	var want_fire: bool = Input.is_action_pressed("fire") or (hud != null and bool(hud.btn_fire))
+	# v0.3.1 unified touch attack button: queued single shot (tap, or release after aiming)
+	if hud != null and fire_cd <= 0.0 and not aiming_disabled() and hud.consume_fire():
+		want_fire = true
 	if want_fire and fire_cd <= 0.0 and not aiming_disabled():
 		_fire()
 

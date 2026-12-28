@@ -60,7 +60,7 @@ func _ready() -> void:
 	env_ctrl = EnvScript.new()
 	env_ctrl.name = "Environment"
 	add_child(env_ctrl)
-	env_ctrl.setup(world.night_lights)
+	env_ctrl.setup(world.night_lights, world)
 	env_ctrl.time_changed.connect(_on_time_changed)
 
 	_spawn_vehicles()
@@ -510,6 +510,7 @@ func on_player_died() -> void:
 	heat = 0.0
 	if hud != null:
 		hud.set_wanted(0)
+		hud.cancel_attack()
 	for o in officers:
 		if is_instance_valid(o):
 			o.reset_to_home()

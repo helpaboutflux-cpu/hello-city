@@ -199,6 +199,25 @@ var mat_dark_metal: StandardMaterial3D
 var mat_ledge: StandardMaterial3D
 var mat_water: StandardMaterial3D
 
+# v0.3.1 night lighting (street-lamp bulbs + pooled OmniLight3D + warm window lights)
+var lamp_points: Array = []              # Vector3 light anchors (lamp head positions)
+var lamp_point_count: int = 0
+var lamp_pool: Array = []                # OmniLight3D pool (repositioned near the player)
+var night_lamp_mat: StandardMaterial3D   # emissive bulb material (energy 0 at day)
+var lamp_glow_mmi: MultiMeshInstance3D
+var window_mats: Dictionary = {}         # "warm" / "cream" emissive window materials
+var window_mmi_early: Array = []         # sunset+ subset
+var window_mmi_late: Array = []          # night-only full set
+var window_early_count: int = 0
+var window_late_count: int = 0
+var station_emissive_mats: Array = []    # [{mat, base}] police-station emissive materials
+var night_factor: float = 0.0
+var _building_light_records: Array = []
+var _window_profiles: Dictionary = {}
+var _night_win_groups: Dictionary = {}
+const NIGHT_WIN_SLICES := 48
+const LAMP_POOL_SIZE := 12
+
 
 func build() -> void:
 	geo_root = Node3D.new(); geo_root.name = "Geometry"; add_child(geo_root)
@@ -229,6 +248,7 @@ func build() -> void:
 	_build_trees()
 	_build_expansion_trees()
 	_build_props()
+	_build_night_lighting()
 	_build_static_collision()
 
 
@@ -621,7 +641,7 @@ func _place_model(path: String, cx: float, cz: float, yaw_deg: float, target_h: 
 	if opts.get("collide", false):
 		var ch: float = float(opts.get("collide_h", target_h))
 		_add_box_collider(Vector3(cx, gy + ch * 0.5, cz), Vector3(w, ch, d), yaw)
-	return {"w": w, "d": d, "h": target_h, "cx": cx, "cz": cz}
+	return {"w": w, "d": d, "h": target_h, "cx": cx, "cz": cz, "inst": inst}
 
 
 func _add_box_collider(pos: Vector3, size: Vector3, yaw: float = 0.0, layer_body: StaticBody3D = null) -> void:
@@ -638,6 +658,8 @@ func _place_building(file: String, cx: float, cz: float, yaw_deg: float, h: floa
 	var gloss := _gloss_for(file)
 	var d := _place_model(MDL + "buildings/" + file, cx, cz, yaw_deg, h, {"collide": true, "collide_h": (collapse_h(collide_h, h)), "tint": use_tint, "gloss": gloss})
 	building_count += 1
+	if not d.is_empty():
+		_building_light_records.append({"file": file, "cx": cx, "cz": cz, "yaw": yaw_deg, "h": h, "kind": "core"})
 	return d
 
 
@@ -672,6 +694,7 @@ func _build_buildings() -> void:
 	var ps := _place_model(MDL + "buildings/tevy_police_station.glb", STATION_POS.x, STATION_POS.y, STATION_YAW, st_raw_h * STATION_SCALE, {"collide": false, "footprint": false})
 	building_count += 1
 	if not ps.is_empty():
+		_collect_emissive_overrides(ps["inst"])
 		_add_box_collider(Vector3(STATION_POS.x, SIDEWALK_Y + 5.0, STATION_POS.y), Vector3(float(ps["w"]), 10.0, float(ps["d"])), deg_to_rad(STATION_YAW))
 		# building footprint rect (kept inside its own block; the forecourt north of it stays free)
 		building_rects.append(Rect2(STATION_POS.x - float(ps["w"]) * 0.5, STATION_POS.y - float(ps["d"]) * 0.5, float(ps["w"]), float(ps["d"])))
@@ -1392,27 +1415,20 @@ func _build_street_furniture() -> void:
 	var lamp_xs_n := [-140.0, -105.0, -70.0, -35.0, 0.0, 35.0, 70.0, 105.0, 140.0]
 	for lx in lamp_xs_n:
 		_place_model(lamp_path, lx, -17.3, 180.0, 6.4, {"parent": furniture_root, "footprint": false})
+		_add_lamp_anchor(lx, -17.3, 180.0, SIDEWALK_Y, 6.4)
 	var lamp_xs_s := [-122.5, -87.5, -52.5, -17.5, 17.5, 52.5, 87.5, 122.5]
 	for lx in lamp_xs_s:
 		_place_model(lamp_path, lx, 17.3, 0.0, 6.4, {"parent": furniture_root, "footprint": false})
+		_add_lamp_anchor(lx, 17.3, 0.0, SIDEWALK_Y, 6.4)
 	# Secondary street lamps (visual only)
 	for sx in [-120.0, -60.0, 0.0, 60.0, 120.0]:
 		for sz in [-SIDE_Z - 8.5, SIDE_Z + 8.5]:
-			_place_model(lamp_path, sx, sz, 180.0 if sz < 0.0 else 0.0, 6.0, {"parent": furniture_root, "footprint": false})
+			var syaw: float = 180.0 if sz < 0.0 else 0.0
+			_place_model(lamp_path, sx, sz, syaw, 6.0, {"parent": furniture_root, "footprint": false})
+			_add_lamp_anchor(sx, sz, syaw, SIDEWALK_Y, 6.0)
 
-	# Night point lights under six of the avenue lamps
-	var light_spots := [Vector3(-70.0, 6.05, 15.1), Vector3(0.0, 6.05, 15.1), Vector3(70.0, 6.05, 15.1), Vector3(-35.0, 6.05, -15.1), Vector3(35.0, 6.05, -15.1), Vector3(105.0, 6.05, -15.1)]
-	for lp in light_spots:
-		var ol := OmniLight3D.new()
-		ol.position = lp
-		ol.light_color = Color(1.0, 0.84, 0.62)
-		ol.light_energy = 2.3
-		ol.omni_range = 26.0
-		ol.omni_attenuation = 1.5
-		ol.shadow_enabled = false
-		ol.visible = false
-		lights_root.add_child(ol)
-		night_lights.append(ol)
+	# v0.3.1: night point lights are now a repositionable 12-light pool built in _build_night_lighting()
+	# (previous build had 6 static OmniLights under avenue lamps only).
 
 	# Traffic lights at avenue intersections
 	var tl_path := MDL + "props/traffic_light.glb"
@@ -2033,6 +2049,7 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 		if not _outer_groups.has(file):
 			_outer_groups[file] = []
 		_outer_groups[file].append({"x": cx, "z": cz, "yaw": deg_to_rad(yaw_deg), "s": s, "h": kh, "tint": tint})
+		_building_light_records.append({"file": file, "cx": cx, "cz": cz, "yaw": yaw_deg, "h": kh, "kind": kind})
 		outer_building_count += 1
 		building_count += 1
 		placed += 1
@@ -2251,6 +2268,8 @@ func _build_expansion_furniture() -> void:
 			lamps.append({"x": xx, "z": zs + 7.4, "yaw_deg": 0.0 if zs > 0.0 else 180.0, "y": 0.16})
 	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 540.0) > 0:
 		lamp_multimesh_count = lamps.size()
+		for lp in lamps:
+			_add_lamp_anchor(float(lp["x"]), float(lp["z"]), float(lp["yaw_deg"]), float(lp.get("y", 0.05)), 6.4)
 
 	# ---- Central Park: fountain, benches, sign ----
 	_add_fountain(Vector3(park_plaza_center.x, PARK_Y + 0.06, park_plaza_center.y))
@@ -2339,6 +2358,342 @@ func _build_expansion_trees() -> void:
 			tree_positions.append(Vector3(float(sp["x"]), BOARDWALK_Y, float(sp["z"])))
 		mm_tree_count += palm_spots.size()
 		boardwalk_palm_count = palm_spots.size()
+
+
+# ---------------------------------------------------------------------------
+# v0.3.1 Night lighting: street-lamp glow + pooled OmniLight3D + warm window lights
+# ---------------------------------------------------------------------------
+
+func _add_lamp_anchor(x: float, z: float, yaw_deg: float, ground_y: float, h: float) -> void:
+	# street_light_curved.glb: the arm tip sits ~1.85 m toward local -Z of the pole (scaled to h).
+	var a := deg_to_rad(yaw_deg)
+	var off: Vector3 = Basis(Vector3.UP, a) * Vector3(0.0, 0.0, -1.85)
+	var head := Vector3(x + off.x, ground_y + h - 0.58, z + off.z)
+	lamp_points.append(head)
+	lamp_point_count = lamp_points.size()
+
+
+func _collect_emissive_overrides(inst: Node3D) -> void:
+	# Police station GLB ships emissive window / lamp materials; duplicate + store so the night
+	# factor can drive them (off in daylight).
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var src = mi.mesh.surface_get_material(s)
+			if src is StandardMaterial3D and (src as StandardMaterial3D).emission_enabled:
+				var dup: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
+				mi.set_surface_override_material(s, dup)
+				station_emissive_mats.append({"mat": dup, "base": dup.emission_energy_multiplier})
+
+
+func _window_profile(file: String) -> Dictionary:
+	# Height-sliced facade extents of a building model (normalised to unit height, centred x/z).
+	# Windows are placed on these real per-floor silhouettes, so tapered towers (glass skyscraper,
+	# japanese building) never get floating / clipping window quads.
+	if _window_profiles.has(file):
+		return _window_profiles[file]
+	var scn: PackedScene = load(MDL + "buildings/" + file)
+	if scn == null:
+		_window_profiles[file] = {}
+		return {}
+	var tmp: Node3D = scn.instantiate()
+	var ab := _model_aabb(tmp)
+	var h0: float = maxf(ab.size.y, 0.001)
+	var cx0: float = ab.get_center().x
+	var cz0: float = ab.get_center().z
+	var min_y: float = ab.position.y
+	var minx := PackedFloat32Array()
+	var maxx := PackedFloat32Array()
+	var minz := PackedFloat32Array()
+	var maxz := PackedFloat32Array()
+	for i in NIGHT_WIN_SLICES:
+		minx.append(1e9)
+		maxx.append(-1e9)
+		minz.append(1e9)
+		maxz.append(-1e9)
+	for m in tmp.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var xf := _mm_rel_xf(mi, tmp)
+		for s in mi.mesh.get_surface_count():
+			var arrs = mi.mesh.surface_get_arrays(s)
+			if arrs.size() <= Mesh.ARRAY_VERTEX or arrs[Mesh.ARRAY_VERTEX] == null:
+				continue
+			for v in (arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				var p: Vector3 = xf * v
+				var qy: float = clampf((p.y - min_y) / h0, 0.0, 0.99999)
+				var si: int = int(qy * NIGHT_WIN_SLICES)
+				var qx: float = (p.x - cx0) / h0
+				var qz: float = (p.z - cz0) / h0
+				if qx < minx[si]:
+					minx[si] = qx
+				if qx > maxx[si]:
+					maxx[si] = qx
+				if qz < minz[si]:
+					minz[si] = qz
+				if qz > maxz[si]:
+					maxz[si] = qz
+	tmp.free()
+	# Box models (Kenney) only have vertices at the bottom and the top, so most height slices are
+	# empty — borrow the nearest valid slice's extents so every floor gets a facade silhouette.
+	var has_any := false
+	for i in NIGHT_WIN_SLICES:
+		if minx[i] <= maxx[i] and minz[i] <= maxz[i]:
+			has_any = true
+			break
+	if not has_any:
+		_window_profiles[file] = {}
+		return {}
+	for i in NIGHT_WIN_SLICES:
+		if minx[i] > maxx[i] or minz[i] > maxz[i]:
+			var j: int = i - 1
+			while j >= 0 and (minx[j] > maxx[j] or minz[j] > maxz[j]):
+				j -= 1
+			if j < 0:
+				j = i + 1
+				while j < NIGHT_WIN_SLICES and (minx[j] > maxx[j] or minz[j] > maxz[j]):
+					j += 1
+			if j >= 0 and j < NIGHT_WIN_SLICES:
+				minx[i] = minx[j]
+				maxx[i] = maxx[j]
+				minz[i] = minz[j]
+				maxz[i] = maxz[j]
+	var prof := {"minx": minx, "maxx": maxx, "minz": minz, "maxz": maxz}
+	_window_profiles[file] = prof
+	return prof
+
+
+func _night_win_prob(file: String, kind: String) -> Array:
+	# [p_total (night), p_early (sunset subset)] — fraction of windows that are lit
+	if file.contains("glass_skyscraper") or file.contains("modern_office") or file.contains("skyscraper"):
+		return [0.62, 0.34]
+	if file.contains("japanese"):
+		return [0.50, 0.26]
+	if kind == "midtown":
+		return [0.56, 0.30]
+	if kind == "waterfront":
+		return [0.54, 0.28]
+	if kind == "residential":
+		return [0.48, 0.26]
+	if kind == "hills":
+		return [0.40, 0.22]
+	return [0.52, 0.28]
+
+
+func _push_window(group: String, xf: Transform3D) -> void:
+	if not _night_win_groups.has(group):
+		_night_win_groups[group] = []
+	_night_win_groups[group].append(xf)
+
+
+func _build_night_windows() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026122907
+	_night_win_groups.clear()
+	var face_normals := [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
+	var face_bases := [Basis.IDENTITY, Basis(Vector3.UP, PI), Basis(Vector3.UP, PI * 0.5), Basis(Vector3.UP, -PI * 0.5)]
+	for rec in _building_light_records:
+		var file: String = rec["file"]
+		var kind: String = rec["kind"]
+		var prof: Dictionary = _window_profile(file)
+		if prof.is_empty():
+			continue
+		var minx: PackedFloat32Array = prof["minx"]
+		var maxx: PackedFloat32Array = prof["maxx"]
+		var minz: PackedFloat32Array = prof["minz"]
+		var maxz: PackedFloat32Array = prof["maxz"]
+		var h: float = float(rec["h"])
+		var floors: int = clampi(int(round(h / 3.3)), 0, 26)
+		if floors < 1:
+			continue
+		var R := Basis(Vector3.UP, deg_to_rad(float(rec["yaw"])))
+		var base := Vector3(float(rec["cx"]), SIDEWALK_Y, float(rec["cz"]))
+		var probs := _night_win_prob(file, kind)
+		var p_total: float = probs[0]
+		var p_early: float = probs[1]
+		var budget: int = 90 if kind == "core" else 55
+		var fh: float = h / float(floors)
+		var win_h: float = clampf(fh * 0.46, 0.8, 1.7)
+		var added := 0
+		for fl in floors:
+			if added >= budget:
+				break
+			var y_c: float = (float(fl) + 0.5) / float(floors)
+			var y_world: float = y_c * h
+			if y_world < 2.4:
+				continue   # ground floor: shopfronts / entrances stay dark
+			var si: int = clampi(int(y_c * NIGHT_WIN_SLICES), 0, NIGHT_WIN_SLICES - 1)
+			if minx[si] > maxx[si] or minz[si] > maxz[si]:
+				continue
+			var lx0: float = minx[si] * h
+			var lx1: float = maxx[si] * h
+			var lz0: float = minz[si] * h
+			var lz1: float = maxz[si] * h
+			for fi in 4:
+				var n_l: Vector3 = face_normals[fi]
+				var span0: float
+				var span1: float
+				var plane: float
+				if fi == 0:      # +Z face
+					span0 = lx0; span1 = lx1; plane = lz1
+				elif fi == 1:    # -Z face
+					span0 = lx0; span1 = lx1; plane = lz0
+				elif fi == 2:    # +X face
+					span0 = lz0; span1 = lz1; plane = lx1
+				else:            # -X face
+					span0 = lz0; span1 = lz1; plane = lx0
+				var span_w: float = span1 - span0
+				if span_w < 2.2:
+					continue
+				var cols: int = maxi(1, int(span_w / 3.0))
+				var cell_w: float = span_w / float(cols)
+				var win_w: float = clampf(cell_w * 0.46, 0.7, 1.5)
+				for c in cols:
+					if added >= budget:
+						break
+					var roll: float = rng.randf()
+					if roll > p_total:
+						continue
+					if rng.randf() < 0.12:
+						continue      # natural gaps
+					var s_c: float = span0 + (float(c) + 0.5) * cell_w
+					var lp: Vector3
+					if fi == 0 or fi == 1:
+						lp = Vector3(s_c, y_world, plane)
+					else:
+						lp = Vector3(plane, y_world, s_c)
+					var n_w: Vector3 = R * n_l
+					var wpos: Vector3 = base + R * lp + n_w * 0.07
+					var rb: Basis = R * face_bases[fi]
+					var xf := Transform3D(rb.scaled(Vector3(win_w, win_h, 1.0)), wpos)
+					var early: bool = roll < p_early
+					var tone: String = "cream" if rng.randf() < 0.30 else "warm"
+					_push_window(("early_" if early else "late_") + tone, xf)
+					added += 1
+
+
+func _build_night_lighting() -> void:
+	# ---- emissive street-lamp bulbs (one MultiMesh for every lamp head) ----
+	night_lamp_mat = StandardMaterial3D.new()
+	night_lamp_mat.albedo_color = Color(0.92, 0.88, 0.78)
+	night_lamp_mat.roughness = 0.4
+	night_lamp_mat.emission_enabled = true
+	night_lamp_mat.emission = Color(1.0, 0.80, 0.50)   # warm sodium, never neon
+	night_lamp_mat.emission_energy_multiplier = 0.0
+	if not lamp_points.is_empty():
+		var bulb := SphereMesh.new()
+		bulb.radius = 0.24
+		bulb.height = 0.48
+		bulb.radial_segments = 8
+		bulb.rings = 4
+		bulb.material = night_lamp_mat
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = bulb
+		mm.instance_count = lamp_points.size()
+		for i in lamp_points.size():
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, lamp_points[i]))
+		lamp_glow_mmi = MultiMeshInstance3D.new()
+		lamp_glow_mmi.name = "LampGlow"
+		lamp_glow_mmi.multimesh = mm
+		lamp_glow_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lamp_glow_mmi.visible = false
+		lights_root.add_child(lamp_glow_mmi)
+
+	# ---- pooled OmniLight3D (repositioned to the 12 nearest lamps around the player) ----
+	for i in LAMP_POOL_SIZE:
+		var ol := OmniLight3D.new()
+		ol.name = "LampPool_%d" % i
+		ol.light_color = Color(1.0, 0.80, 0.55)
+		ol.light_energy = 0.0
+		ol.omni_range = 24.0
+		ol.omni_attenuation = 1.35
+		ol.shadow_enabled = false
+		ol.visible = false
+		ol.position = Vector3(0.0, -40.0, 0.0)
+		lights_root.add_child(ol)
+		lamp_pool.append(ol)
+		night_lights.append(ol)
+
+	# ---- building window lights (warm yellow / cream / soft off-white only) ----
+	_build_night_windows()
+	for tone in ["warm", "cream"]:
+		var wm := StandardMaterial3D.new()
+		wm.albedo_color = Color(0.20, 0.19, 0.17) if tone == "warm" else Color(0.20, 0.20, 0.19)
+		wm.roughness = 0.35
+		wm.emission_enabled = true
+		wm.emission = Color(1.0, 0.78, 0.46) if tone == "warm" else Color(1.0, 0.91, 0.78)
+		wm.emission_energy_multiplier = 0.0
+		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		window_mats[tone] = wm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	for grp in ["early_warm", "early_cream", "late_warm", "late_cream"]:
+		if not _night_win_groups.has(grp):
+			continue
+		var items: Array = _night_win_groups[grp]
+		if items.is_empty():
+			continue
+		var tone2: String = grp.get_slice("_", 1)
+		var mm2 := MultiMesh.new()
+		mm2.transform_format = MultiMesh.TRANSFORM_3D
+		mm2.mesh = quad
+		mm2.instance_count = items.size()
+		for i in items.size():
+			mm2.set_instance_transform(i, items[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "NightWindows_" + grp
+		mmi.multimesh = mm2
+		mmi.material_override = window_mats[tone2]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 360.0
+		mmi.visible = false
+		lights_root.add_child(mmi)
+		if grp.begins_with("early"):
+			window_mmi_early.append(mmi)
+			window_early_count += items.size()
+		else:
+			window_mmi_late.append(mmi)
+			window_late_count += items.size()
+	_night_win_groups.clear()
+	apply_night_factor(night_factor)
+
+
+func apply_night_factor(f: float) -> void:
+	# 0 = day (everything off), 0.35 = sunset (lamps dim + early windows), 1 = night (full)
+	night_factor = f
+	var eff: float = clampf((f - 0.04) / 0.96, 0.0, 1.0)
+	var inv: float = clampf((f - 0.18) / 0.82, 0.0, 1.0)
+	if night_lamp_mat != null:
+		night_lamp_mat.emission_energy_multiplier = 3.3 * eff
+	if lamp_glow_mmi != null:
+		lamp_glow_mmi.visible = eff > 0.02
+	for l in lamp_pool:
+		if is_instance_valid(l):
+			(l as OmniLight3D).light_energy = 2.6 * eff
+	var we: float = 0.0
+	if f >= 0.18:
+		we = lerpf(0.55, 2.3, inv)
+	if window_mats.has("warm"):
+		(window_mats["warm"] as StandardMaterial3D).emission_energy_multiplier = we
+	if window_mats.has("cream"):
+		(window_mats["cream"] as StandardMaterial3D).emission_energy_multiplier = we
+	var early_on: bool = f >= 0.18
+	var late_on: bool = f >= 0.62
+	for m in window_mmi_early:
+		if is_instance_valid(m):
+			m.visible = early_on
+	for m in window_mmi_late:
+		if is_instance_valid(m):
+			m.visible = late_on
+	var se: float = 0.0 if f < 0.12 else lerpf(0.35, 1.15, inv)
+	for e in station_emissive_mats:
+		var sm: StandardMaterial3D = e["mat"]
+		if is_instance_valid(sm):
+			sm.emission_energy_multiplier = float(e["base"]) * se
 
 
 # ---------------------------------------------------------------------------
