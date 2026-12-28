@@ -1,4 +1,4 @@
-# Hello City — v0.2.0
+# Hello City — v0.3.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,50 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.2.0` → `HelloCity-v0.2.0.apk`
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.3.0` → `HelloCity-v0.3.0.apk`
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.2.0
+## What's new in v0.3.0 — Massive map expansion
+
+### 840 m × 840 m city (`±420 m`, 2.2× linear scale, ~4.7× area)
+- **Hello Ring** — a 16 m wide rectangular loop boulevard around downtown (centerline `±185 / ±170`)
+  that connects the central avenues to every new district, plus **outer N-S boulevards** (`x = ±300`),
+  an **outer north road** (`z = -300`) and the **Coastal Boulevard** (`z = +300`).
+- **Central Downtown unchanged** — the 60 m glass landmark, rooftop elevator, police station, plaza,
+  helipad and original blocks all stay exactly where they were (all v0.2 clearances kept).
+- **Central Park (Greenbelt District)** — a 586 × 115 m park north of the ring: promenade +
+  cross paths, circular plaza with fountain, 12 tevy plane-tree grove trees (MultiMesh, wind shader),
+  8 benches and a `HELLO CENTRAL PARK` entrance sign. The 22–27 m greenbelt ring around downtown
+  gets 4 more plane trees.
+- **Harbor Waterfront / Coastline District** (south) — 11 m wooden **boardwalk** (35 palms,
+  benches, `HELLO PIER · 바다` arch), 42 m **beach sand** strip, layered **ocean** planes (foam /
+  shallow turquoise / mid / deep) out to 1,000 m, and a drivable **wooden pier** (102 m into the bay).
+  The walking player & cars are held at the shoreline (the pier stays walkable/drivable).
+- **Outer Residential / Midtown blocks** — 24 parcels between the ring, outer roads and waterfront are
+  filled with **388 colourful low/mid-rise buildings in 7 `MultiMeshInstance3D` batches** (~54k tris
+  total, `visibility_range_end = 560 m`), plus 114 MultiMesh street lamps (`visibility_range_end = 540 m`)
+  and 35 MultiMesh palms (`440 m`).
+- **Hello City Expressway extended** — the curved 8 m overpass now runs **-340 → +340 m** (flat
+  -295..295, both ramps landing on the avenue median): 39 median pillars (8 skipped at junctions,
+  0 clashes), 16 new junction breaks in the avenue lane markings, highway signs moved to `±350 m`.
+- **Skyline ring re-fitted** — 96 distant MultiMesh buildings (118.5k tris) now wrap the expanded
+  city's east / west / north horizon (the south side opens onto the bay).
+
+### Mini-map HUD & expanded traffic
+- **`scripts/minimap.gd`** (top-right, 188 × 188): baked base map (districts, park, boardwalk, beach,
+  ocean bands, 624 building footprints, all roads, pier) + live markers redrawn at ~12 Hz — player
+  facing arrow (flips to the vehicle / helicopter heading), amber helicopter pips, blue `P` police
+  station dot, district labels and compass `N`.
+- **Traffic 4 → 7 cars**: 2 new cars patrol the **Coastal Boulevard** (full -410..410 m sweep, both
+  directions) and 1 loops the **Hello Ring south segment** — same braking / yield / hard-separation
+  collision avoidance as v0.2 (no ghosting).
+- **Helicopter out-of-bounds** engine-failure radius 232 → **460 m**; player safety bound 320 → 470 m.
+- Version `0.3.0` (`versionCode = 3`), package `com.tomorrowgames.hellocity`.
+- Headless self-test extended **22 → 28 checks** — all PASS (T23 expanded bounds, T24 districts +
+  MultiMesh, T25 extended expressway + zero pillar/outer-building overlaps, T26 mini-map,
+  T27 expanded traffic, T28 district ground + shoreline).
+
+## What's new in v0.2.0 (previous release)
 
 ### Real trees + GPU wind sway
 - **48 real trees** replace the blocky Kenney palms:
@@ -90,8 +130,8 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 ### Other
 - **Steering sign confirmed**: LEFT input turns LEFT (+heading), RIGHT turns RIGHT (−heading) —
   covered by self-test T16.
-- Version `0.2.0` (`versionCode = 2`), package `com.tomorrowgames.hellocity`.
-- Headless self-test extended from 12 to **22 checks** — all PASS.
+- Version `0.3.0` (`versionCode = 3`), package `com.tomorrowgames.hellocity`.
+- Headless self-test now **28 checks** — all PASS.
 
 ## Controls
 
@@ -118,8 +158,11 @@ scenes/main.tscn         entry scene (script: scripts/main.gd)
 scripts/
   main.gd                bootstrap: input map, world, vehicles, helicopters, officers, peds, HUD,
                          interaction dispatch (cars / helis / elevators), wanted level
-  world_builder.gd       procedural city: roads, markings, blocks, dense tinted buildings, skyline
-                         ring (MultiMesh), overpass, rooftop deck + helipads, trees, props
+  world_builder.gd       procedural city: core roads + Hello Ring / outer boulevards / coast, blocks,
+                         dense tinted buildings, MultiMesh outer districts & skyline ring, extended
+                         expressway, rooftop deck + helipads, Central Park, boardwalk/beach/ocean/pier,
+                         mini-map data, trees, props
+  minimap.gd             baked base map + live player / helicopter / police markers (HUD overlay)
   tree_wind.gdshader     GPU tree wind sway vertex shader (height-weighted, per-instance phase)
   environment_controller.gd   day/sunset/night presets, ACES tonemap, sky reflections, lighting
   rig_character.gd       rigged GLB driver: manual animation stepping + neutral standing pose +
@@ -134,7 +177,7 @@ scripts/
   pedestrian.gd          sidewalk walkers
   hud.gd, touch_button.gd, touch_joystick.gd   HUD & touch controls (flight HUD, fade, toast)
   mesh_builder.gd        SurfaceTool quad accumulator for markings / deck / barriers
-  selftest.gd            headless automated test (22 checks) — `godot --headless --path . -- --selftest`
+  selftest.gd            headless automated test (28 checks) — `godot --headless --path . -- --selftest`
 assets/
   models/{buildings,vehicles,characters,props,trees}   normalised GLBs (see CREDITS.md)
   textures/              ambientCG CC0 PBR textures
@@ -151,21 +194,23 @@ CREDITS.md               CC0 vs CC BY 4.0 attribution
 1. Downloads Godot **4.3-stable** + Android export templates.
 2. Sets up JDK 17 and uses the runner's Android SDK; creates the standard debug keystore for the
    editor settings.
-3. Runs `godot --headless --import` then the **headless self-test** (`-- --selftest`, 22/22 checks:
+3. Runs `godot --headless --import` then the **headless self-test** (`-- --selftest`, 28/28 checks:
    grounding, walking, aim pose, shooting, driving, overpass ramp, night toggle, officer AI,
    officer down, pillar clearance, building overlaps, police parking, tree assets + wind shader +
    clear tree spots, dense skyline, police car ground contact, steering left/right, emulated touch
    buttons + joystick deadzone, idle legs stop, rooftop elevator teleport, helicopter fly + rotors,
-   engine-fail → explosion → recovery, traffic collision avoidance).
-4. Exports a **signed release APK** `HelloCity-v0.2.0.apk` (arm64-v8a) with `--export-release`,
-   uploads it as the `HelloCity-v0.2.0-apk` artifact and attaches it to the `v0.2.0` GitHub Release.
+   engine-fail → explosion → recovery, traffic collision avoidance, expanded bounds, districts +
+   MultiMesh, extended expressway cleanliness, mini-map active, expanded traffic, district ground
+   + shoreline).
+4. Exports a **signed release APK** `HelloCity-v0.3.0.apk` (arm64-v8a) with `--export-release`,
+   uploads it as the `HelloCity-v0.3.0-apk` artifact and attaches it to the `v0.3.0` GitHub Release.
 
 Local rebuild (same as CI):
 
 ```bash
 godot --headless --path . --import
 godot --headless --path . -- --selftest
-godot --headless --path . --export-release "Android" dist/HelloCity-v0.2.0.apk
+godot --headless --path . --export-release "Android" dist/HelloCity-v0.3.0.apk
 ```
 
 > **Release keystore note:** `android/hellocity-release.keystore` (alias `hellocity`) is a
@@ -173,44 +218,54 @@ godot --headless --path . --export-release "Android" dist/HelloCity-v0.2.0.apk
 > services. It is committed to this repo (password `hellocity-release`). If Hello City is ever
 > published on Google Play, generate a new private keystore outside the repo before the first upload.
 
-## Self-test output (headless, Godot 4.3.stable, v0.2.0)
+## Self-test output (headless, Godot 4.3.stable, v0.3.0)
 
 ```
-[SELFTEST] buildings=226 props=228 vehicles=10 officers=4 peds=8 traffic=4 pillars=13 pillars_skipped=4 building_rects=226
+[SELFTEST] buildings=624 props=228 vehicles=10 officers=4 peds=8 traffic=7 pillars=39 pillars_skipped=8 building_rects=624
 [SELFTEST] PASS T1 player_grounded  y=0.16 on_floor=true
 [SELFTEST] PASS T2 walk  dist=6.04
-[SELFTEST] PASS T3 aim_pose  before=(-0.25, -0.94, -0.22) after=(0.32, 0.05, 0.95)
+[SELFTEST] PASS T3 aim_pose  before=(-0.249259, -0.94084, -0.229543) after=(0.318823, 0.049816, 0.946504)
 [SELFTEST] PASS T4 shoot_hits_officer  shots 0->1 officer_hp 100.0->66.0
 [SELFTEST] PASS T5 drive  kmh=70.7
-[SELFTEST] PASS T6 overpass_ramp  y 2.14 -> 8.05 at x=-82.6
+[SELFTEST] PASS T6 overpass_ramp  y 0.19 -> 8.05 at x=-277.3
 [SELFTEST] PASS T7 night_toggle  sun_energy=0.30 street_lights=true
-[SELFTEST] PASS T8 officer_combat  state=2 shots=5 player_hp 100.0->69.2
+[SELFTEST] PASS T8 officer_combat  state=2 shots=5 player_hp 100.0->58.1
 [SELFTEST] PASS T9 officer_down  state=3 down_count=1
-[SELFTEST] PASS T10 pillars_clean  pillars=13 bad=0 skipped=4
+[SELFTEST] PASS T10 pillars_clean  pillars=39 bad=0 skipped=8
 [SELFTEST] PASS T11 buildings_no_overlap  overlaps=0
 [SELFTEST] PASS T12 police_parking  spots=4
 [SELFTEST] PASS T13 trees_wind_shader  trees=48 palms=20 planes=28 mats=4 wind_surfaces=104 bad_spots=0
-[SELFTEST] PASS T14 dense_skyline  buildings=226 ring=86 ring_tris=92724
+[SELFTEST] PASS T14 dense_skyline  buildings=624 ring=96 ring_tris=118520
 [SELFTEST] PASS T15 police_cars_grounded   v0:0.020 v1:0.050 v2:0.020 v3:0.020
-[SELFTEST] PASS T16 steering_left_right  left: heading 1.57->2.27 z 75.0->73.7 | right: heading ->0.89 z 75.0->76.2
+[SELFTEST] PASS T16 steering_left_right  left: heading 1.57->2.25 z 75.0->73.8 | right: heading ->0.89 z 75.0->76.2
 [SELFTEST] PASS T17 touch_buttons_deadzone  emulate_mouse=true night_btn_tap=true screen_tap_once=true deadzone_zero=true drag_nonzero=true
 [SELFTEST] PASS T18 idle_legs_stop  stand_foot_drift=0.0000 standing=true walk_foot_move=39.836 has_stand=true
 [SELFTEST] PASS T19 rooftop_elevator  prompt_up=true prompt_down=true roof_y=60.22 on_floor=true near_roof=true ground_y=0.16 uses=2
-[SELFTEST] PASS T20 helicopter_fly  near=true entered=true alt=9.8 moved=13.2 main_rotor=77.5 tail_rotor=143.1 flight_hud=true
+[SELFTEST] PASS T20 helicopter_fly  near=true entered=true alt=9.8 moved=13.5 main_rotor=77.5 tail_rotor=143.1 flight_hud=true
 [SELFTEST] PASS T21 engine_fail_explosion_recovery  light_pre=true state_fail=2 smoke_spark=true exploded=true wreck=3 flash=8.6 dead=true override=true alive=true near_respawn=true heli_back=true t_explode=0.8
 [SELFTEST] PASS T22 traffic_collision_avoidance  min_dist=6.3 overlaps=0 crossed(x=true z=true) follow_gap=6.4 stopped=true
-[SELFTEST] render_budget mesh_instances=795 triangles=2006638 (+ ring MultiMesh 92,724 tris)
-[SELFTEST] RESULT 22/22
+[SELFTEST] PASS T23 expanded_bounds  playable=420 road_extent=420 ring_rects=4 heli_bound=460 player_bound=470
+[SELFTEST] PASS T24 districts_multimesh  ocean=[P: (-950, 360), S: (1900, 640)] park=586x115 beach_h=42 board_h=11 water=4 outer_bld=388 outer_mm=7 mm_trees=51 park_trees=12 bw_palms=35 lamps=114 mm_tris=267554
+[SELFTEST] PASS T25 overpass_extension_clean  span=340 h(0)=8.00 h(300)=7.73 pillars=39 skipped=8 bad_pillars=0 outer_on_road=0
+[SELFTEST] PASS T26 minimap_active  visible=true base_tex=true updated=true world=[P: (-470, -450), S: (940, 940)] player_px=(96.29787, 85.95744) station_px=(94, 100.1277) helis=2
+[SELFTEST] PASS T27 traffic_expanded  traffic=7 coastal_limits=[-410,410] ring_limits=[-181,181] moved_coastal=14.0 moved_ring=11.2 overlaps=0
+[SELFTEST] PASS T28 district_ground_shore   park(y=0.16 floor=true) beach(y=0.13 floor=true) boardwalk(y=0.34 floor=true) shore_z=353.0
+[SELFTEST] render_budget mesh_instances=1014 triangles=1994929 multimesh_triangles=267554 total_triangles=2262483
+[SELFTEST] RESULT 28/28
 ```
 
-## Known limits (v0.2.0)
+## Known limits (v0.3.0)
 
 - Built and verified **headlessly in the cloud** (import, scripts, physics, self-test, APK signature).
   On-device frame rate on the Galaxy S26 has **not** been measured yet — do not assume 60 fps until
   it runs on the phone. The build is arm64-v8a only.
-- Render budget ≈ 2.10 M triangles (MeshInstance 2.01 M + MultiMesh ring 0.09 M) and ~800 mesh
-  instances. Most extra triangles come from the dense downtown buildings and the real trees; if the
-  S26 shows frame drops, the first knob to turn is plane-tree/date-palm LOD counts.
+- The ocean is a visual plane (no swimming / boats); helicopters may land on the invisible ground
+  boundary above the bay, and the walking player / cars are stopped at the shoreline.
+- Render budget: 1.99 M MeshInstance triangles (slightly less than v0.2.0 despite the 4.7× map) +
+  0.27 M MultiMesh triangles (skyline ring 118.5k, outer districts ~54k, tree groves ~82k, lamps,
+  benches) = **2.26 M raw**; far MultiMesh layers carry `visibility_range_end` 440–560 m so the
+  drawn count at any moment is well under v0.2.0. If the S26 needs more headroom, lower the 12 park
+  plane-tree instances or outer building spacing first.
 - No audio yet; siren/rotor/explosion sounds are not implemented.
 - Traffic cars brake and separate kinematically (no rigid-body physics); traffic cars do not damage
   the player on contact.

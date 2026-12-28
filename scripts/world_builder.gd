@@ -25,7 +25,7 @@ const BUILDING_PALETTE := [
 const AVE_HALF := 15.0
 const MEDIAN_HALF := 6.0
 const AVE_SW_HALF := 19.0
-const AVE_LEN := 190.0
+const AVE_LEN := 420.0
 const CROSS_XS := [-100.0, -40.0, 40.0, 100.0]
 const CROSS_HALF := 6.0
 const SIDE_Z := 75.0
@@ -39,12 +39,79 @@ const ROAD_Y := 0.05
 const MEDIAN_Y := 0.18
 const MARK_Y := 0.056
 
-# Overpass
-const OV_FLAT_HALF := 120.0
-const OV_END := 165.0
+# Overpass (v0.3: extended to span the whole expanded city: flat -295..295, ramps land at +-340)
+const OV_FLAT_HALF := 295.0
+const OV_END := 340.0
 const OV_H := 8.0
 const OV_HALF_W := 5.0
 const OV_THICK := 0.9
+
+# ===================== v0.3 map expansion =====================
+const PLAYABLE_HALF := 420.0
+# Hello Ring (rectangular loop boulevard around downtown)
+const RING_C := 185.0
+const RING_Z := 170.0
+const RING_INNER_X := 177.0
+const RING_OUTER_X := 193.0
+const RING_INNER_Z := 162.0
+const RING_OUTER_Z := 178.0
+# Outer north-south boulevards (x = +-300) and outer east-west roads (z = -300 / +300)
+const OUTER_NS_IN := 293.0
+const OUTER_NS_OUT := 307.0
+const OUTER_ROAD_LIMIT := 410.0
+# Coastline / Waterfront (south, +Z)
+const COAST_IN := 293.0
+const COAST_OUT := 307.0
+const BOARDWALK_Z0 := 307.0
+const BOARDWALK_Z1 := 318.0
+const BEACH_Z1 := 360.0
+const SHORE_Z := 360.0
+const SHORE_BLOCK_Z := 353.0
+const PIER_X_HALF := 5.0
+const PIER_Z1 := 420.0
+const BEACH_Y := 0.11
+const BOARDWALK_Y := 0.34
+# Central Park (north of the ring)
+const PARK_RECT := Rect2(-293.0, -293.0, 586.0, 115.0)
+const PARK_Y := 0.16
+# Avenue carriageway segments, split at every junction so road slabs never overlap/z-fight.
+const AVE_SEGS := [Vector2(-420.0, -307.0), Vector2(-293.0, -193.0), Vector2(-177.0, -106.0), Vector2(-94.0, -46.0), Vector2(-34.0, 34.0), Vector2(46.0, 94.0), Vector2(106.0, 177.0), Vector2(193.0, 293.0), Vector2(307.0, 420.0)]
+# Extra avenue median + sidewalk strips outside the 5 core columns.
+const AVE_EXTRA_SEGS := [Vector2(-420.0, -307.0), Vector2(-293.0, -193.0), Vector2(-177.0, -155.0), Vector2(155.0, 177.0), Vector2(193.0, 293.0), Vector2(307.0, 420.0)]
+# Side street extension segments (z = +-75).
+const SIDE_EXTRA_SEGS := [Vector2(-420.0, -307.0), Vector2(-293.0, -193.0), Vector2(-177.0, -155.0), Vector2(155.0, 177.0), Vector2(193.0, 293.0), Vector2(307.0, 420.0)]
+# Outer residential / midtown / waterfront / hills parcel definitions (all between roads, no overlaps).
+const OUTER_PARCELS := [
+	{"rect": Rect2(193.0, -178.0, 100.0, 97.0), "kind": "midtown"},
+	{"rect": Rect2(193.0, -69.0, 100.0, 50.0), "kind": "midtown"},
+	{"rect": Rect2(193.0, 19.0, 100.0, 50.0), "kind": "midtown"},
+	{"rect": Rect2(193.0, 81.0, 100.0, 97.0), "kind": "midtown"},
+	{"rect": Rect2(307.0, -293.0, 113.0, 212.0), "kind": "residential"},
+	{"rect": Rect2(307.0, -69.0, 113.0, 50.0), "kind": "residential"},
+	{"rect": Rect2(307.0, 19.0, 113.0, 50.0), "kind": "residential"},
+	{"rect": Rect2(307.0, 81.0, 113.0, 97.0), "kind": "midtown"},
+	{"rect": Rect2(-293.0, -178.0, 100.0, 97.0), "kind": "midtown"},
+	{"rect": Rect2(-293.0, -69.0, 100.0, 50.0), "kind": "midtown"},
+	{"rect": Rect2(-293.0, 19.0, 100.0, 50.0), "kind": "midtown"},
+	{"rect": Rect2(-293.0, 81.0, 100.0, 97.0), "kind": "midtown"},
+	{"rect": Rect2(-420.0, -293.0, 113.0, 212.0), "kind": "residential"},
+	{"rect": Rect2(-420.0, -69.0, 113.0, 50.0), "kind": "residential"},
+	{"rect": Rect2(-420.0, 19.0, 113.0, 50.0), "kind": "residential"},
+	{"rect": Rect2(-420.0, 81.0, 113.0, 97.0), "kind": "midtown"},
+	{"rect": Rect2(-420.0, 178.0, 113.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(-293.0, 178.0, 187.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(-94.0, 178.0, 48.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(-34.0, 178.0, 68.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(46.0, 178.0, 48.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(106.0, 178.0, 187.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(307.0, 178.0, 113.0, 115.0), "kind": "waterfront"},
+	{"rect": Rect2(-420.0, -420.0, 840.0, 113.0), "kind": "hills"},
+]
+const OUTER_PALETTE := [
+	Color(0.97, 0.82, 0.68), Color(0.99, 0.91, 0.72), Color(0.72, 0.86, 0.97), Color(0.80, 0.94, 0.83),
+	Color(0.97, 0.83, 0.89), Color(0.87, 0.83, 0.97), Color(0.99, 0.95, 0.71), Color(0.82, 0.91, 0.89),
+	Color(0.94, 0.75, 0.62), Color(0.75, 0.85, 0.91), Color(0.91, 0.89, 0.81), Color(0.86, 0.95, 0.73),
+]
 
 const STATION_POS := Vector2(0.0, 52.0)
 const STATION_YAW := 180.0
@@ -83,6 +150,32 @@ var _tree_mat_cache: Dictionary = {}
 var _tint_counter: int = 0
 var _rng_fill := RandomNumberGenerator.new()
 
+# v0.3 map expansion state
+var outer_building_count: int = 0
+var outer_triangle_count: int = 0
+var outer_multimesh_count: int = 0
+var outer_building_rects: Array[Rect2] = []
+var mm_tree_count: int = 0
+var park_tree_count: int = 0
+var greenbelt_tree_count: int = 0
+var boardwalk_palm_count: int = 0
+var lamp_multimesh_count: int = 0
+var ring_road_rects: Array[Rect2] = []
+var district_rects: Dictionary = {}
+var overpass_span_x: float = 0.0
+var beach_rect: Rect2
+var boardwalk_rect: Rect2
+var ocean_rect: Rect2
+var pier_rect: Rect2
+var park_plaza_center: Vector2 = Vector2(0.0, -235.0)
+var mat_sand: StandardMaterial3D
+var mat_wood: StandardMaterial3D
+var mat_ocean: StandardMaterial3D
+var mat_ocean_mid: StandardMaterial3D
+var mat_ocean_shallow: StandardMaterial3D
+var mat_foam: StandardMaterial3D
+var water_nodes: Array = []
+
 var geo_root: Node3D
 var buildings_root: Node3D
 var furniture_root: Node3D
@@ -104,6 +197,7 @@ var mat_pad_line: StandardMaterial3D
 var mat_glow: StandardMaterial3D
 var mat_dark_metal: StandardMaterial3D
 var mat_ledge: StandardMaterial3D
+var mat_water: StandardMaterial3D
 
 
 func build() -> void:
@@ -121,14 +215,19 @@ func build() -> void:
 
 	_build_materials()
 	_build_ground_and_roads()
+	_build_expansion_ground()
 	_build_road_markings()
+	_build_expansion_markings()
 	_build_buildings()
+	_build_expansion_buildings()
 	_build_landmark_rooftop()
 	_build_ground_helipad()
 	_build_skyline_ring()
 	_build_overpass()
 	_build_street_furniture()
+	_build_expansion_furniture()
 	_build_trees()
+	_build_expansion_trees()
 	_build_props()
 	_build_static_collision()
 
@@ -188,6 +287,29 @@ func _build_materials() -> void:
 	mat_dark_metal.albedo_color = Color(0.11, 0.13, 0.16)
 	mat_dark_metal.roughness = 0.38
 	mat_dark_metal.metallic = 0.55
+	# v0.3: waterfront / park materials
+	mat_sand = _texmat("pavers-albedo.jpg", Color(0.96, 0.87, 0.65), 0.10, "", 0.96)
+	mat_wood = _texmat("pavers-albedo.jpg", Color(0.66, 0.47, 0.29), 0.36, "pavers-normal.jpg", 0.82)
+	mat_water = StandardMaterial3D.new()
+	mat_water.albedo_color = Color(0.16, 0.48, 0.62, 0.82)
+	mat_water.roughness = 0.08
+	mat_water.metallic = 0.22
+	mat_ocean = _water_mat(Color(0.035, 0.25, 0.50), 0.12, 0.32)
+	mat_ocean_mid = _water_mat(Color(0.05, 0.36, 0.61), 0.09, 0.28)
+	mat_ocean_shallow = _water_mat(Color(0.10, 0.53, 0.66), 0.06, 0.18)
+	mat_foam = StandardMaterial3D.new()
+	mat_foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_foam.albedo_color = Color(0.93, 0.97, 1.0)
+
+
+func _water_mat(c: Color, rough: float, metal: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	m.metallic_specular = 0.62
+	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	return m
 
 
 # ---------------------------------------------------------------------------
@@ -206,14 +328,15 @@ func _slab(x0: float, z0: float, x1: float, z1: float, top_y: float, thickness: 
 
 
 func _build_ground_and_roads() -> void:
-	# Outskirts grass (y = 0)
-	_slab(-520.0, -520.0, 520.0, 520.0, 0.0, 0.8, mat_grass)
+	# Outskirts grass (y = 0) — v0.3 widened to carry the distant skyline ring
+	_slab(-760.0, -760.0, 760.0, 760.0, 0.0, 0.8, mat_grass)
 
-	# Avenue carriageways (z -15..-6 and 6..15, x -190..190)
-	_slab(-AVE_LEN, -AVE_HALF, AVE_LEN, -MEDIAN_HALF, ROAD_Y, 0.9, mat_asphalt)
-	_slab(-AVE_LEN, MEDIAN_HALF, AVE_LEN, AVE_HALF, ROAD_Y, 0.9, mat_asphalt)
-	road_rects.append(Rect2(-AVE_LEN, -AVE_HALF, AVE_LEN * 2.0, AVE_HALF - MEDIAN_HALF))
-	road_rects.append(Rect2(-AVE_LEN, MEDIAN_HALF, AVE_LEN * 2.0, AVE_HALF - MEDIAN_HALF))
+	# Avenue carriageways (z -15..-6 and 6..15) split at every junction so slabs never overlap
+	for seg in AVE_SEGS:
+		_slab(seg.x, -AVE_HALF, seg.y, -MEDIAN_HALF, ROAD_Y, 0.9, mat_asphalt)
+		_slab(seg.x, MEDIAN_HALF, seg.y, AVE_HALF, ROAD_Y, 0.9, mat_asphalt)
+		road_rects.append(Rect2(seg.x, -AVE_HALF, seg.y - seg.x, AVE_HALF - MEDIAN_HALF))
+		road_rects.append(Rect2(seg.x, MEDIAN_HALF, seg.y - seg.x, AVE_HALF - MEDIAN_HALF))
 
 	# Cross streets along Z (x = xc +- 6)
 	for xc in CROSS_XS:
@@ -316,6 +439,11 @@ func _build_road_markings() -> void:
 	var skip_ave: Array = []
 	for xc in CROSS_XS:
 		skip_ave.append(Vector2(xc - CROSS_HALF - 3.8, xc + CROSS_HALF + 3.8))
+	# v0.3: ring road & outer boulevard junctions also break the avenue lane lines
+	for jx in [RING_INNER_X, OUTER_NS_IN]:
+		skip_ave.append(Vector2(jx - 3.8, jx + (OUTER_NS_OUT - OUTER_NS_IN) + 3.8 if jx == OUTER_NS_IN else jx + (RING_OUTER_X - RING_INNER_X) + 3.8))
+		skip_ave.append(Vector2(-skip_ave[skip_ave.size() - 1].y, -skip_ave[skip_ave.size() - 1].x))
+	skip_ave.sort_custom(func(a, b): return a.x < b.x)
 	# lane dividers (dashed white) on both carriageways
 	for zc in [-10.5, 10.5]:
 		_dash_x(wb, zc, 0.08, -AVE_LEN + 2.0, AVE_LEN - 2.0, 3.2, 4.2, skip_ave)
@@ -854,25 +982,25 @@ func _ring_file(key: String) -> String:
 
 func _build_skyline_ring() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026122902
+	rng.seed = 2026122903
 	var sk_models := ["a", "b", "c", "d", "e"]
 	var groups: Dictionary = {}
 	var placed_pos: Array = []
 	var tries := 0
-	var target := 86
-	while placed_pos.size() < target and tries < 5000:
+	var target := 96
+	# v0.3: the horizon ring now wraps the expanded 840 m city — east / west / north bands
+	# (the south side is open ocean, so no ring buildings are placed across the bay).
+	var ring_bands := [
+		Rect2(-650.0, -450.0, 198.0, 800.0),
+		Rect2(452.0, -450.0, 198.0, 800.0),
+		Rect2(-650.0, -650.0, 1300.0, 196.0),
+	]
+	while placed_pos.size() < target and tries < 14000:
 		tries += 1
-		var x := rng.randf_range(-345.0, 345.0)
-		var z := rng.randf_range(-305.0, 305.0)
-		if absf(x) < 174.0 and absf(z) < 150.0:
-			continue
-		if absf(z) < 30.0 and absf(x) < 250.0:
-			continue
-		if absf(absf(x) - 100.0) < 12.0 and absf(z) < 165.0:
-			continue
-		if absf(absf(z) - 75.0) < 12.0 and absf(x) < 185.0:
-			continue
-		var is_low := rng.randf() < 0.24
+		var band: Rect2 = ring_bands[rng.randi() % 3]
+		var x := rng.randf_range(band.position.x, band.end.x)
+		var z := rng.randf_range(band.position.y, band.end.y)
+		var is_low := rng.randf() < 0.22
 		var key := ""
 		var h := 0.0
 		if is_low:
@@ -880,8 +1008,8 @@ func _build_skyline_ring() -> void:
 			h = rng.randf_range(16.0, 30.0)
 		else:
 			key = "sky_" + sk_models[rng.randi() % sk_models.size()]
-			var dist_fade: float = 1.0 - 0.28 * clampf((Vector2(x, z).length() - 175.0) / 190.0, 0.0, 1.0)
-			h = rng.randf_range(34.0, 86.0) * dist_fade
+			var dist_fade: float = 1.0 - 0.24 * clampf((Vector2(x, z).length() - 440.0) / 300.0, 0.0, 1.0)
+			h = rng.randf_range(38.0, 92.0) * dist_fade
 		var sz := _model_size(_ring_file(key))
 		var s: float = h / sz.y
 		var fp: float = maxf(sz.x, sz.z) * s
@@ -1097,17 +1225,19 @@ func _build_overpass() -> void:
 	add_child(sb)
 
 	# Pillars: every 14 m where the base sits cleanly on the median (never on a road or building)
-	var station := -112.0
-	while station <= 112.001:
+	# v0.3: the expressway now spans -340..340, so pillars run the whole median (-322..322)
+	var station := -322.0
+	while station <= 322.001:
 		if _pillar_valid(station):
 			_add_pillar(station)
 		else:
 			pillar_skipped += 1
 		station += 14.0
+	overpass_span_x = OV_END
 
 	# Highway signs at both ramp approaches
-	_add_highway_sign(Vector3(174.0, 6.2, 0.0), -PI * 0.5)
-	_add_highway_sign(Vector3(-174.0, 6.2, 0.0), PI * 0.5)
+	_add_highway_sign(Vector3(350.0, 6.4, 0.0), -PI * 0.5)
+	_add_highway_sign(Vector3(-350.0, 6.4, 0.0), PI * 0.5)
 
 
 func _ov_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
@@ -1485,13 +1615,15 @@ func _build_trees() -> void:
 		_place_tree("grab3d_date_palm.glb", "palm", pp.x, pp.y, float((i * 97) % 360), 7.8 + float(i % 2) * 0.6)
 	# --- tevy plane trees: LOD1 on the central avenue, LOD2 along the secondary streets ---
 	var plane_lod1 := [
-		Vector2(-122.0, -17.6), Vector2(-12.0, -17.6), Vector2(12.0, -17.6), Vector2(122.0, -17.6),
-		Vector2(-134.0, 17.6), Vector2(-8.0, 17.6), Vector2(8.0, 17.6), Vector2(134.0, 17.6),
+		Vector2(-12.0, -17.6), Vector2(12.0, -17.6),
 	]
 	for i in plane_lod1.size():
 		var pp: Vector2 = plane_lod1[i]
 		_place_tree("tevy_plane_tree.glb", "plane", pp.x, pp.y, float((i * 113 + 25) % 360), 10.2 + float(i % 2) * 0.6)
 	var plane_lod2: Array = []
+	# v0.3 LOD trim: the outer avenue planes use tevy LOD2 (~4.7k tris vs 20k) to keep the budget lean
+	for pp3 in [Vector2(-122.0, -17.6), Vector2(122.0, -17.6), Vector2(-134.0, 17.6), Vector2(134.0, 17.6), Vector2(-8.0, 17.6), Vector2(8.0, 17.6)]:
+		plane_lod2.append(pp3)
 	for x in [-134.0, -70.0, -20.0, 20.0, 70.0, 134.0]:
 		plane_lod2.append(Vector2(x, 67.3))
 		plane_lod2.append(Vector2(x, -67.3))
@@ -1582,6 +1714,633 @@ func _build_props() -> void:
 	_prop("traffic_cone.glb", 140.0, -107.5, 0.0, 0.78)
 
 
+# ===========================================================================
+# v0.3 — MASSIVE MAP EXPANSION
+#   Hello Ring loop road, outer boulevards, Central Park greenbelt, Harbor
+#   waterfront (boardwalk + beach + ocean + pier), outer residential/midtown
+#   MultiMesh districts, extended 680 m expressway, horizon ring.
+# ===========================================================================
+
+func _build_expansion_ground() -> void:
+	# -------------------- Hello Ring (rectangular loop boulevard) --------------------
+	ring_road_rects = [
+		Rect2(-RING_INNER_X, -RING_OUTER_Z, RING_INNER_X * 2.0, RING_OUTER_Z - RING_INNER_Z),
+		Rect2(-RING_INNER_X, RING_INNER_Z, RING_INNER_X * 2.0, RING_OUTER_Z - RING_INNER_Z),
+		Rect2(-RING_OUTER_X, -RING_OUTER_Z, RING_OUTER_X - RING_INNER_X, RING_OUTER_Z * 2.0),
+		Rect2(RING_INNER_X, -RING_OUTER_Z, RING_OUTER_X - RING_INNER_X, RING_OUTER_Z * 2.0),
+	]
+	for rr in ring_road_rects:
+		_slab(rr.position.x, rr.position.y, rr.end.x, rr.end.y, ROAD_Y, 0.9, mat_asphalt)
+		road_rects.append(rr)
+
+	# -------------------- Outer N-S boulevards (x = +-300) --------------------
+	for sgn in [-1.0, 1.0]:
+		var x0: float = (OUTER_NS_IN if sgn > 0.0 else -OUTER_NS_OUT)
+		var x1: float = (OUTER_NS_OUT if sgn > 0.0 else -OUTER_NS_IN)
+		_slab(x0, -OUTER_NS_OUT, x1, OUTER_NS_OUT, ROAD_Y, 0.9, mat_asphalt)
+		road_rects.append(Rect2(x0, -OUTER_NS_OUT, x1 - x0, OUTER_NS_OUT * 2.0))
+
+	# -------------------- Outer north road (z = -300) & Coastal Blvd (z = +300) --------------------
+	for zc in [-300.0, 300.0]:
+		var z0: float = float(zc) - 7.0
+		var z1: float = float(zc) + 7.0
+		_slab(-OUTER_NS_IN, z0, OUTER_NS_IN, z1, ROAD_Y, 0.9, mat_asphalt)
+		_slab(-420.0, z0, -OUTER_NS_OUT, z1, ROAD_Y, 0.9, mat_asphalt)
+		_slab(OUTER_NS_OUT, z0, 420.0, z1, ROAD_Y, 0.9, mat_asphalt)
+		road_rects.append(Rect2(-420.0, z0, 840.0, 14.0))
+
+	# -------------------- Cross street extensions (x = +-40, +-100) --------------------
+	for xc in CROSS_XS:
+		# north: core edge -> ring inner edge
+		_slab(xc - CROSS_HALF, -RING_INNER_Z, xc + CROSS_HALF, -135.0, ROAD_Y, 0.9, mat_asphalt)
+		road_rects.append(Rect2(xc - CROSS_HALF, -RING_INNER_Z, CROSS_HALF * 2.0, RING_INNER_Z - 135.0))
+		# south: core edge -> ring inner edge, and ring outer edge -> coast inner edge
+		_slab(xc - CROSS_HALF, 135.0, xc + CROSS_HALF, RING_INNER_Z, ROAD_Y, 0.9, mat_asphalt)
+		_slab(xc - CROSS_HALF, RING_OUTER_Z, xc + CROSS_HALF, COAST_IN, ROAD_Y, 0.9, mat_asphalt)
+		road_rects.append(Rect2(xc - CROSS_HALF, 135.0, CROSS_HALF * 2.0, COAST_IN - 135.0))
+
+	# -------------------- Side street extensions (z = +-75) --------------------
+	for zs in [-SIDE_Z, SIDE_Z]:
+		for seg in SIDE_EXTRA_SEGS:
+			_slab(seg.x, zs - SIDE_HALF, seg.y, zs + SIDE_HALF, ROAD_Y, 0.9, mat_asphalt)
+			road_rects.append(Rect2(seg.x, zs - SIDE_HALF, seg.y - seg.x, SIDE_HALF * 2.0))
+
+	# -------------------- Avenue median + sidewalk strips outside the core columns --------------------
+	for seg in AVE_EXTRA_SEGS:
+		_slab(seg.x, -MEDIAN_HALF, seg.y, MEDIAN_HALF, MEDIAN_Y, 0.9, mat_median)
+		median_rects.append(Rect2(seg.x, -MEDIAN_HALF, seg.y - seg.x, MEDIAN_HALF * 2.0))
+		_slab(seg.x, -AVE_SW_HALF, seg.y, -AVE_HALF, SIDEWALK_Y, 0.9, mat_pavers)
+		_slab(seg.x, AVE_HALF, seg.y, AVE_SW_HALF, SIDEWALK_Y, 0.9, mat_pavers)
+
+	# -------------------- Outer parcel ground slabs --------------------
+	for parcel in OUTER_PARCELS:
+		var r: Rect2 = parcel["rect"]
+		var pm: Material = mat_grass if String(parcel["kind"]) == "hills" else mat_pavers
+		_slab(r.position.x, r.position.y, r.end.x, r.end.y, SIDEWALK_Y, 0.9, pm)
+
+	# -------------------- Central Park (Greenbelt District) --------------------
+	var pr := PARK_RECT
+	_slab(pr.position.x, pr.position.y, pr.end.x, pr.end.y, PARK_Y, 0.9, mat_grass)
+	# promenade paths (visual only, laid on the 0.16 park lawn)
+	_slab(pr.position.x, park_plaza_center.y - 4.0, pr.end.x, park_plaza_center.y + 4.0, PARK_Y + 0.025, 0.05, mat_pavers)
+	for px in [-150.0, 0.0, 150.0]:
+		_slab(px - 3.0, pr.position.y, px + 3.0, pr.end.y, PARK_Y + 0.025, 0.05, mat_pavers)
+	# central circular plaza
+	var plaza := MeshInstance3D.new()
+	var pc := CylinderMesh.new()
+	pc.top_radius = 18.0
+	pc.bottom_radius = 18.0
+	pc.height = 0.06
+	pc.radial_segments = 40
+	plaza.mesh = pc
+	plaza.material_override = mat_pavers
+	plaza.position = Vector3(park_plaza_center.x, PARK_Y + 0.03, park_plaza_center.y)
+	geo_root.add_child(plaza)
+
+	# -------------------- Waterfront: boardwalk, beach, pier, ocean --------------------
+	boardwalk_rect = Rect2(-420.0, BOARDWALK_Z0, 840.0, BOARDWALK_Z1 - BOARDWALK_Z0)
+	beach_rect = Rect2(-420.0, BOARDWALK_Z1, 840.0, BEACH_Z1 - BOARDWALK_Z1)
+	ocean_rect = Rect2(-950.0, SHORE_Z, 1900.0, 640.0)
+	pier_rect = Rect2(-PIER_X_HALF, BOARDWALK_Z1, PIER_X_HALF * 2.0, PIER_Z1 - BOARDWALK_Z1)
+	_slab(boardwalk_rect.position.x, boardwalk_rect.position.y, boardwalk_rect.end.x, boardwalk_rect.end.y, BOARDWALK_Y, 0.34, mat_wood)
+	_slab(beach_rect.position.x, beach_rect.position.y, beach_rect.end.x, beach_rect.end.y, BEACH_Y, 0.5, mat_sand)
+	# wooden pier stretching into the bay
+	_slab(pier_rect.position.x, pier_rect.position.y, pier_rect.end.x, pier_rect.end.y, BOARDWALK_Y, 0.34, mat_wood)
+	for sx in [-1.0, 1.0]:
+		_vbox(Vector3(sx * (PIER_X_HALF - 0.15), BOARDWALK_Y + 0.55, (BOARDWALK_Z1 + PIER_Z1) * 0.5), Vector3(0.26, 1.1, PIER_Z1 - BOARDWALK_Z1), mat_wood, geo_root)
+	_vbox(Vector3(0.0, BOARDWALK_Y + 0.55, PIER_Z1 - 0.15), Vector3(PIER_X_HALF * 2.0, 1.1, 0.26), mat_wood, geo_root)
+	# layered ocean colour bands (adjacent strips — never overlap, so no z-fighting)
+	_water_plane(-950.0, SHORE_Z, 950.0, SHORE_Z + 4.0, mat_foam)
+	_water_plane(-950.0, SHORE_Z + 4.0, 950.0, SHORE_Z + 70.0, mat_ocean_shallow)
+	_water_plane(-950.0, SHORE_Z + 70.0, 950.0, SHORE_Z + 200.0, mat_ocean_mid)
+	_water_plane(-950.0, SHORE_Z + 200.0, 950.0, SHORE_Z + 640.0, mat_ocean)
+
+	# -------------------- District metadata (minimap + selftest) --------------------
+	district_rects = {
+		"downtown": Rect2(-155.0, -135.0, 310.0, 270.0),
+		"greenbelt": Rect2(-RING_INNER_X, -RING_INNER_Z, RING_INNER_X * 2.0, RING_INNER_Z * 2.0),
+		"park": PARK_RECT,
+		"waterfront": Rect2(-420.0, RING_OUTER_Z, 840.0, BEACH_Z1 - RING_OUTER_Z),
+		"beach": beach_rect,
+		"boardwalk": boardwalk_rect,
+		"ocean": ocean_rect,
+		"midtown_east": Rect2(193.0, -293.0, 227.0, 471.0),
+		"midtown_west": Rect2(-420.0, -293.0, 227.0, 471.0),
+		"north_hills": Rect2(-420.0, -420.0, 840.0, 113.0),
+	}
+
+
+func _vbox(center: Vector3, size: Vector3, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = center
+	(parent if parent != null else geo_root).add_child(mi)
+	return mi
+
+
+func _water_plane(x0: float, z0: float, x1: float, z1: float, mat: Material) -> MeshInstance3D:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(x1 - x0, z1 - z0)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.material_override = mat
+	mi.position = Vector3((x0 + x1) * 0.5, 0.04, (z0 + z1) * 0.5)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geo_root.add_child(mi)
+	water_nodes.append(mi)
+	return mi
+
+
+func _build_expansion_markings() -> void:
+	var wb = load("res://scripts/mesh_builder.gd").new()
+	var yb = load("res://scripts/mesh_builder.gd").new()
+
+	# --- Hello Ring ---
+	var ring_south_skips: Array = []
+	for xc in CROSS_XS:
+		ring_south_skips.append(Vector2(xc - CROSS_HALF - 3.6, xc + CROSS_HALF + 3.6))
+	# north segment (z = -170)
+	_dash_x(wb, -RING_Z, 0.09, -173.0, 173.0, 3.2, 4.2, [])
+	_solid_x(wb, -RING_Z - 7.1, -RING_Z - 6.94, -173.0, 173.0, [])
+	_solid_x(wb, -RING_Z + 6.94, -RING_Z + 7.1, -173.0, 173.0, [])
+	# south segment (z = +170)
+	_dash_x(wb, RING_Z, 0.09, -173.0, 173.0, 3.2, 4.2, ring_south_skips)
+	_solid_x(wb, RING_Z - 7.1, RING_Z - 6.94, -173.0, 173.0, ring_south_skips)
+	_solid_x(wb, RING_Z + 6.94, RING_Z + 7.1, -173.0, 173.0, ring_south_skips)
+	# west / east segments (x = +-185), broken across the avenue corridor
+	for xc in [-185.0, 185.0]:
+		var sk: Array = [Vector2(-AVE_SW_HALF - 2.5, AVE_SW_HALF + 2.5)]
+		_dash_z(wb, xc, 0.09, -174.0, 174.0, 3.2, 4.2, sk)
+		_solid_z(wb, xc - 7.1, xc - 6.94, -174.0, 174.0, sk)
+		_solid_z(wb, xc + 6.94, xc + 7.1, -174.0, 174.0, sk)
+
+	# --- Outer N-S boulevards (x = +-300) ---
+	for xc in [-300.0, 300.0]:
+		var sk: Array = [Vector2(-310.0, -290.0), Vector2(-84.0, -66.0), Vector2(-22.0, 22.0), Vector2(66.0, 84.0), Vector2(290.0, 310.0)]
+		_dash_z(wb, xc, 0.09, -305.0, 305.0, 3.4, 4.4, sk)
+		_solid_z(wb, xc - 6.4, xc - 6.24, -305.0, 305.0, sk)
+		_solid_z(wb, xc + 6.24, xc + 6.4, -305.0, 305.0, sk)
+
+	# --- Outer north road (z = -300) ---
+	var sk_n: Array = [Vector2(-310.6, -289.4), Vector2(289.4, 310.6)]
+	_solid_x(yb, -300.09, -299.91, -417.0, 417.0, sk_n)
+	for lz in [-296.8, -303.2]:
+		_dash_x(wb, lz, 0.08, -417.0, 417.0, 3.6, 4.6, sk_n)
+	_solid_x(wb, -306.4, -306.24, -417.0, 417.0, sk_n)
+	_solid_x(wb, -293.76, -293.6, -417.0, 417.0, sk_n)
+
+	# --- Coastal Boulevard (z = +300) ---
+	var sk_c: Array = [Vector2(-310.6, -289.4)]
+	for xc in CROSS_XS:
+		sk_c.append(Vector2(xc - CROSS_HALF - 3.6, xc + CROSS_HALF + 3.6))
+	sk_c.append(Vector2(289.4, 310.6))
+	sk_c.sort_custom(func(a, b): return a.x < b.x)
+	_solid_x(yb, 299.91, 300.09, -417.0, 417.0, sk_c)
+	for lz in [296.8, 303.2]:
+		_dash_x(wb, lz, 0.08, -417.0, 417.0, 3.6, 4.6, sk_c)
+	_solid_x(wb, 293.6, 293.76, -417.0, 417.0, sk_c)
+	_solid_x(wb, 306.24, 306.4, -417.0, 417.0, sk_c)
+
+	# --- Cross street extensions (x = +-40, +-100) ---
+	for xc in CROSS_XS:
+		for seg in [[-160.5, -137.0], [137.0, 160.5], [180.0, 291.0]]:
+			var z0: float = seg[0]
+			var z1: float = seg[1]
+			_solid_z(yb, xc - 0.09, xc + 0.09, z0, z1, [])
+			_dash_z(wb, xc - 3.0, 0.08, z0, z1, 3.2, 4.2, [])
+			_dash_z(wb, xc + 3.0, 0.08, z0, z1, 3.2, 4.2, [])
+			_solid_z(wb, xc - 5.66, xc - 5.50, z0, z1, [])
+			_solid_z(wb, xc + 5.50, xc + 5.66, z0, z1, [])
+
+	# --- Side street extensions (z = +-75) ---
+	for zs in [-SIDE_Z, SIDE_Z]:
+		for seg in SIDE_EXTRA_SEGS:
+			var x0: float = seg.x + 2.0
+			var x1: float = seg.y - 2.0
+			_solid_x(yb, zs - 0.09, zs + 0.09, x0, x1, [])
+			_dash_x(wb, zs - 3.0, 0.08, x0, x1, 3.2, 4.2, [])
+			_dash_x(wb, zs + 3.0, 0.08, x0, x1, 3.2, 4.2, [])
+			_solid_x(wb, zs - 5.66, zs - 5.50, x0, x1, [])
+			_solid_x(wb, zs + 5.50, zs + 5.66, x0, x1, [])
+
+	var wmi: MeshInstance3D = wb.commit(mat_white)
+	if wmi != null:
+		geo_root.add_child(wmi)
+	var ymi: MeshInstance3D = yb.commit(mat_yellow)
+	if ymi != null:
+		geo_root.add_child(ymi)
+
+
+# ---------------------------------------------------------------------------
+# v0.3 outer districts: MultiMesh instanced colorful buildings
+# ---------------------------------------------------------------------------
+
+func _mm_rel_xf(node: Node3D, root: Node3D) -> Transform3D:
+	var xf := Transform3D()
+	var cur: Node = node
+	while cur != null and cur != root:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+func _ring_file_outer(key: String) -> String:
+	if key == "low_wide":
+		return "kenney_low_detail_building_wide_a.glb"
+	if key.begins_with("low_"):
+		return "kenney_low_detail_building_" + key.substr(4) + ".glb"
+	return "kenney_building_skyscraper_" + key.substr(4) + ".glb"
+
+
+var _outer_groups: Dictionary = {}
+var _outer_tint_i: int = 0
+
+
+func _outer_next_tint(rng: RandomNumberGenerator) -> Color:
+	_outer_tint_i += 1
+	return OUTER_PALETTE[(rng.randi() + _outer_tint_i * 5) % OUTER_PALETTE.size()]
+
+
+func _build_expansion_buildings() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026122813
+	_outer_groups.clear()
+	_outer_tint_i = 0
+	for parcel in OUTER_PARCELS:
+		_fill_outer_parcel(parcel, rng)
+	_make_outer_multimeshes()
+
+
+func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
+	var rect: Rect2 = parcel["rect"]
+	var kind: String = parcel["kind"]
+	var usable := rect.grow(-3.5)
+	var area: float = usable.size.x * usable.size.y
+	# v0.3: outer districts are low/mid-rise colourful blocks — cheap Kenney low-detail models only
+	# (MultiMesh keeps this to a handful of draw calls and ~50k triangles for 350+ buildings).
+	var spacing := 720.0
+	if kind == "hills":
+		spacing = 820.0
+	elif kind == "waterfront":
+		spacing = 720.0
+	elif kind == "residential":
+		spacing = 700.0
+	var target: int = maxi(1, int(area / spacing))
+	var placed := 0
+	for attempt in target * 90:
+		if placed >= target:
+			break
+		var file: String = "kenney_low_detail_building_" + String(["a", "b", "c", "d", "e", "f", "wide_a"][rng.randi() % 7]) + ".glb"
+		var kh := 20.0
+		if kind == "hills":
+			kh = rng.randf_range(9.0, 16.0)
+		elif kind == "residential":
+			kh = rng.randf_range(12.0, 24.0)
+		elif kind == "waterfront":
+			kh = rng.randf_range(16.0, 32.0)
+		else:  # midtown
+			kh = rng.randf_range(20.0, 36.0)
+		var sz := _model_size(file)
+		var s: float = kh / sz.y
+		var ww: float = sz.x * s
+		var dd: float = sz.z * s
+		var yaw_deg: float = float(rng.randi() % 4) * 90.0
+		var ex: float = dd if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else ww
+		var ez: float = ww if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else dd
+		if ex > usable.size.x - 1.0 or ez > usable.size.y - 1.0:
+			continue
+		var cx := rng.randf_range(usable.position.x + ex * 0.5 + 0.5, usable.end.x - ex * 0.5 - 0.5)
+		var cz := rng.randf_range(usable.position.y + ez * 0.5 + 0.5, usable.end.y - ez * 0.5 - 0.5)
+		var fr := Rect2(cx - ex * 0.5, cz - ez * 0.5, ex, ez).grow(0.85)
+		if not _rect_free(fr, usable):
+			continue
+		var raw_r := Rect2(cx - ex * 0.5, cz - ez * 0.5, ex, ez)
+		var on_road := false
+		for rr in road_rects:
+			if (rr as Rect2).intersects(raw_r):
+				on_road = true
+				break
+		if on_road:
+			continue
+		var tint := _outer_next_tint(rng)
+		building_rects.append(raw_r.grow(0.4))
+		outer_building_rects.append(raw_r.grow(0.4))
+		_add_box_collider(Vector3(cx, SIDEWALK_Y + kh * 0.5, cz), Vector3(ww, kh, dd), deg_to_rad(yaw_deg))
+		if not _outer_groups.has(file):
+			_outer_groups[file] = []
+		_outer_groups[file].append({"x": cx, "z": cz, "yaw": deg_to_rad(yaw_deg), "s": s, "h": kh, "tint": tint})
+		outer_building_count += 1
+		building_count += 1
+		placed += 1
+
+
+func _make_outer_multimeshes() -> void:
+	for file in _outer_groups.keys():
+		var items: Array = _outer_groups[file]
+		var scn: PackedScene = load(MDL + "buildings/" + file)
+		if scn == null:
+			continue
+		var tmp: Node3D = scn.instantiate()
+		var ab := _model_aabb(tmp)
+		var gloss := _gloss_for(file)
+		var gi := 0
+		for m in tmp.find_children("*", "MeshInstance3D", true, false):
+			var mi0: MeshInstance3D = m
+			if mi0.mesh == null:
+				continue
+			var local_xf := _mm_rel_xf(mi0, tmp)
+			var base_mesh: Mesh = mi0.mesh.duplicate()
+			for s_i in base_mesh.get_surface_count():
+				var src: Material = base_mesh.surface_get_material(s_i)
+				if src is StandardMaterial3D:
+					var mat: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
+					mat.albedo_color = Color.WHITE
+					mat.vertex_color_use_as_albedo = true
+					mat.roughness = float(gloss.get("rough", 0.56))
+					mat.metallic = float(gloss.get("metal", 0.14))
+					mat.metallic_specular = float(gloss.get("spec", 0.5))
+					base_mesh.surface_set_material(s_i, mat)
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = base_mesh
+			mm.instance_count = items.size()
+			for i in items.size():
+				var it: Dictionary = items[i]
+				var k: float = float(it["s"])
+				var o := Vector3(-ab.get_center().x * k, -ab.position.y * k, -ab.get_center().z * k)
+				var R := Basis(Vector3.UP, float(it["yaw"]))
+				var B := R.scaled(Vector3(k, k, k))
+				var wpos := Vector3(float(it["x"]), SIDEWALK_Y, float(it["z"]))
+				mm.set_instance_transform(i, Transform3D(B, wpos + R * o) * local_xf)
+				var tc: Color = it["tint"]
+				mm.set_instance_color(i, Color(tc.r, tc.g, tc.b, 1.0))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "Outer_" + file.get_basename() + ("_%d" % gi if gi > 0 else "")
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_end = 560.0
+			buildings_root.add_child(mmi)
+			outer_multimesh_count += 1
+			var tris_per := 0
+			for s_i in base_mesh.get_surface_count():
+				var arrs = base_mesh.surface_get_arrays(s_i)
+				if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] != null:
+					tris_per += int((arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
+				elif arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] != null:
+					tris_per += int((arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
+			outer_triangle_count += tris_per * items.size()
+			gi += 1
+		tmp.free()
+
+
+# ---------------------------------------------------------------------------
+# v0.3 repeated props via MultiMesh (street lamps, palms, benches, tree groves)
+# ---------------------------------------------------------------------------
+
+func _build_simple_multimesh(file: String, spots: Array, target_h: float, ground_y: float, parent: Node3D, cast_shadow: bool = false, vis_end: float = 0.0) -> int:
+	if spots.is_empty():
+		return 0
+	var scn: PackedScene = load(file)
+	if scn == null:
+		push_error("WorldBuilder: missing multimesh model " + file)
+		return 0
+	var inst: Node3D = scn.instantiate()
+	var ab := _model_aabb(inst)
+	if ab.size.y < 0.001:
+		ab = AABB(ab.position, Vector3(1.0, 1.0, 1.0))
+	var created := 0
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var local_xf := _mm_rel_xf(mi, inst)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mi.mesh
+		mm.instance_count = spots.size()
+		for i in spots.size():
+			var sp: Dictionary = spots[i]
+			var h_i: float = float(sp.get("h", target_h))
+			var k: float = h_i / ab.size.y
+			var o := Vector3(-ab.get_center().x * k, -ab.position.y * k, -ab.get_center().z * k)
+			var R := Basis(Vector3.UP, deg_to_rad(float(sp.get("yaw_deg", 0.0))))
+			var B := R.scaled(Vector3(k, k, k))
+			var wpos := Vector3(float(sp["x"]), float(sp.get("y", ground_y)), float(sp["z"]))
+			mm.set_instance_transform(i, Transform3D(B, wpos + R * o) * local_xf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "MM_" + file.get_basename() + ("_%d" % created if created > 0 else "")
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if vis_end > 0.0:
+			mmi.visibility_range_end = vis_end
+		parent.add_child(mmi)
+		created += 1
+	inst.free()
+	return created
+
+
+func _build_multimesh_tree_group(file: String, kind: String, spots: Array, ground_y: float, cast_shadow: bool = true) -> int:
+	if spots.is_empty():
+		return 0
+	var scn: PackedScene = load(file)
+	if scn == null:
+		push_error("WorldBuilder: missing tree " + file)
+		return 0
+	var inst: Node3D = scn.instantiate()
+	var ab := _model_aabb(inst)
+	if ab.size.y < 0.001:
+		ab = AABB(ab.position, Vector3(1.0, 1.0, 1.0))
+	var created := 0
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var role := "leaves"
+		var nm := String(mi.name).to_lower()
+		if nm.contains("trunk"):
+			role = "trunk"
+		elif nm.contains("branch"):
+			role = "branches"
+		var base_mesh: Mesh = mi.mesh.duplicate()
+		for s_i in base_mesh.get_surface_count():
+			var src = base_mesh.surface_get_material(s_i)
+			var sm: StandardMaterial3D = (src as StandardMaterial3D) if src is StandardMaterial3D else null
+			var wm := _tree_wind_material(sm, role, kind)
+			base_mesh.surface_set_material(s_i, wm)
+		var local_xf := _mm_rel_xf(mi, inst)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = base_mesh
+		mm.instance_count = spots.size()
+		for i in spots.size():
+			var sp: Dictionary = spots[i]
+			var h_i: float = float(sp.get("h", 10.0))
+			var k: float = h_i / ab.size.y
+			var o := Vector3(-ab.get_center().x * k, -ab.position.y * k, -ab.get_center().z * k)
+			var R := Basis(Vector3.UP, deg_to_rad(float(sp.get("yaw_deg", 0.0))))
+			var B := R.scaled(Vector3(k, k, k))
+			var wpos := Vector3(float(sp["x"]), ground_y, float(sp["z"]))
+			mm.set_instance_transform(i, Transform3D(B, wpos + R * o) * local_xf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "MMTree_" + file.get_basename() + ("_%d" % created if created > 0 else "")
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		furniture_root.add_child(mmi)
+		created += 1
+	inst.free()
+	if created > 0:
+		for sp in spots:
+			tree_positions.append(Vector3(float(sp["x"]), ground_y, float(sp["z"])))
+		mm_tree_count += spots.size()
+	return created
+
+
+func _mm_tree_spot_ok(p: Vector2) -> bool:
+	for rt in road_rects:
+		if (rt as Rect2).grow(1.0).has_point(p):
+			return false
+	for br in building_rects:
+		if (br as Rect2).grow(0.8).has_point(p):
+			return false
+	# legacy T13 overpass-ramp exclusion footprint
+	if absf(p.x) < 168.0 and absf(p.y - _ov_z(p.x)) < 6.4:
+		return false
+	for tp in tree_positions:
+		if Vector2(tp.x, tp.z).distance_to(p) < 5.0:
+			return false
+	if PARK_RECT.grow(1.0).has_point(p):
+		if absf(p.y - park_plaza_center.y) < 5.0:
+			return false
+		if absf(p.x) < 4.5 or absf(absf(p.x) - 150.0) < 4.5:
+			return false
+		if p.distance_to(park_plaza_center) < 22.0:
+			return false
+	return true
+
+
+func _build_expansion_furniture() -> void:
+	# ---- MultiMesh street lamps across the expanded road network ----
+	var lamps: Array = []
+	for x in [-154.0, -110.0, -66.0, -22.0, 22.0, 66.0, 110.0, 154.0]:
+		lamps.append({"x": x, "z": -RING_INNER_Z + 1.2, "yaw_deg": 0.0, "y": 0.03})
+		lamps.append({"x": x, "z": RING_INNER_Z - 1.2, "yaw_deg": 180.0, "y": 0.03})
+	for z in [-140.0, -95.0, -50.0, 0.0, 50.0, 95.0, 140.0]:
+		lamps.append({"x": -RING_INNER_X + 1.2, "z": z, "yaw_deg": 90.0, "y": 0.03})
+		lamps.append({"x": RING_INNER_X - 1.2, "z": z, "yaw_deg": 270.0, "y": 0.03})
+	var cx := -400.0
+	while cx <= 400.01:
+		lamps.append({"x": cx, "z": COAST_IN - 1.6, "yaw_deg": 180.0, "y": 0.16})
+		lamps.append({"x": cx + 12.0, "z": -OUTER_NS_OUT - 1.6, "yaw_deg": 180.0, "y": 0.16})
+		cx += 44.0
+	var cz := -276.0
+	while cz <= 276.01:
+		lamps.append({"x": -OUTER_NS_OUT - 1.6, "z": cz, "yaw_deg": 270.0, "y": 0.16})
+		lamps.append({"x": OUTER_NS_OUT + 1.6, "z": cz, "yaw_deg": 90.0, "y": 0.16})
+		cz += 46.0
+	# street lamps on the expanded cross / side streets (outer parcels)
+	for xc in CROSS_XS:
+		for zz in [206.0, 246.0, 286.0]:
+			lamps.append({"x": xc + 7.4, "z": zz, "yaw_deg": 90.0, "y": 0.16})
+	for zs in [-SIDE_Z, SIDE_Z]:
+		for xx in [-350.0, -230.0, 230.0, 350.0]:
+			lamps.append({"x": xx, "z": zs + 7.4, "yaw_deg": 0.0 if zs > 0.0 else 180.0, "y": 0.16})
+	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 540.0) > 0:
+		lamp_multimesh_count = lamps.size()
+
+	# ---- Central Park: fountain, benches, sign ----
+	_add_fountain(Vector3(park_plaza_center.x, PARK_Y + 0.06, park_plaza_center.y))
+	var benches: Array = []
+	for deg in [30.0, 60.0, 120.0, 150.0, 210.0, 240.0, 300.0, 330.0]:
+		var rad := deg_to_rad(deg)
+		benches.append({"x": cos(rad) * 24.5, "z": park_plaza_center.y + sin(rad) * 24.5, "yaw_deg": deg + 90.0, "y": PARK_Y + 0.07})
+	for bx in [-240.0, -150.0, -60.0, 60.0, 150.0, 240.0]:
+		benches.append({"x": bx, "z": 310.7, "yaw_deg": 0.0, "y": BOARDWALK_Y})
+	_build_simple_multimesh(MDL + "props/picnic_table.glb", benches, 0.80, PARK_Y + 0.07, furniture_root, true, 0.0)
+	# Park entrance sign (faces the downtown side)
+	for sx in [-4.7, 4.7]:
+		_vbox(Vector3(sx, PARK_Y + 2.6, -180.2), Vector3(0.28, 5.2, 0.28), mat_dark_metal, furniture_root)
+	_vbox(Vector3(0.0, PARK_Y + 5.2, -180.2), Vector3(10.8, 1.9, 0.18), mat_dark_metal, furniture_root)
+	var park_lbl := Label3D.new()
+	park_lbl.text = "HELLO CENTRAL PARK"
+	park_lbl.font = load("res://assets/fonts/Pretendard-Bold.otf")
+	park_lbl.font_size = 64
+	park_lbl.pixel_size = 0.0085
+	park_lbl.modulate = Color(0.88, 1.0, 0.90)
+	park_lbl.outline_size = 8
+	park_lbl.outline_modulate = Color(0.03, 0.12, 0.06)
+	park_lbl.position = Vector3(0.0, PARK_Y + 5.2, -180.08)
+	furniture_root.add_child(park_lbl)
+
+	# ---- Pier entrance arch sign (HELLO PIER · 바다) ----
+	for sx in [-5.9, 5.9]:
+		_vbox(Vector3(sx, BOARDWALK_Y + 3.1, BOARDWALK_Z1 + 2.0), Vector3(0.36, 6.2, 0.36), mat_wood, furniture_root)
+	_vbox(Vector3(0.0, BOARDWALK_Y + 6.0, BOARDWALK_Z1 + 2.0), Vector3(12.6, 1.5, 0.34), mat_wood, furniture_root)
+	var pier_lbl := Label3D.new()
+	pier_lbl.text = "HELLO PIER · 바다"
+	pier_lbl.font = load("res://assets/fonts/Pretendard-Bold.otf")
+	pier_lbl.font_size = 72
+	pier_lbl.pixel_size = 0.009
+	pier_lbl.modulate = Color(1.0, 0.95, 0.82)
+	pier_lbl.outline_size = 8
+	pier_lbl.outline_modulate = Color(0.16, 0.08, 0.03)
+	pier_lbl.position = Vector3(0.0, BOARDWALK_Y + 6.0, BOARDWALK_Z1 + 1.80)
+	pier_lbl.rotation.y = PI
+	furniture_root.add_child(pier_lbl)
+
+
+func _build_expansion_trees() -> void:
+	# ---- Central Park plane-tree groves (tevy LOD2, MultiMesh + GPU wind shader) ----
+	var groves := [Vector2(-218.0, -205.0), Vector2(-228.0, -268.0), Vector2(218.0, -205.0), Vector2(228.0, -268.0)]
+	var park_spots: Array = []
+	var gi := 0
+	for g in groves:
+		for off in [Vector2(-9.0, -7.5), Vector2(8.5, -8.0), Vector2(0.0, 9.0)]:
+			var p: Vector2 = g + off
+			if not _mm_tree_spot_ok(p):
+				continue
+			park_spots.append({"x": p.x, "z": p.y, "yaw_deg": float((gi * 71 + 20) % 360), "h": 10.2 + float((gi * 3) % 4) * 0.55})
+			gi += 1
+	park_spots = park_spots.slice(0, 12)
+	if not park_spots.is_empty():
+		_build_multimesh_tree_group(MDL + "trees/tevy_plane_tree_lod2.glb", "plane", park_spots, PARK_Y, true)
+		park_tree_count = park_spots.size()
+
+	# ---- Greenbelt ring plane trees (distant, MultiMesh) ----
+	var gb_defs := [Vector2(-140.0, -148.0), Vector2(140.0, -148.0), Vector2(-140.0, 148.0), Vector2(140.0, 148.0)]
+	var gb_spots: Array = []
+	var gbi := 0
+	for p in gb_defs:
+		if _mm_tree_spot_ok(p):
+			gb_spots.append({"x": p.x, "z": p.y, "yaw_deg": float((gbi * 113 + 40) % 360), "h": 9.6 + float(gbi % 3) * 0.5})
+			gbi += 1
+	if not gb_spots.is_empty():
+		_build_multimesh_tree_group(MDL + "trees/tevy_plane_tree_lod2.glb", "plane", gb_spots, 0.03, false)
+		greenbelt_tree_count = gb_spots.size()
+
+	# ---- Boardwalk cheap palm MultiMesh (36) + 2 hero Grab3D date palms at the pier ----
+	var palm_spots: Array = []
+	var pi := 0
+	var bx := -404.0
+	while bx <= 404.01:
+		if absf(bx) > 12.0:
+			var p2 := Vector2(bx, BOARDWALK_Z0 + 4.4)
+			if _mm_tree_spot_ok(p2):
+				palm_spots.append({"x": p2.x, "z": p2.y, "yaw_deg": float((pi * 53) % 360), "h": 5.4 + float(pi % 3) * 0.5})
+				pi += 1
+		bx += 22.5
+	var before_mm := mm_tree_count
+	if _build_simple_multimesh(MDL + "props/tree_palm.glb", palm_spots, 5.6, BOARDWALK_Y, furniture_root, true, 440.0) > 0:
+		for sp in palm_spots:
+			tree_positions.append(Vector3(float(sp["x"]), BOARDWALK_Y, float(sp["z"])))
+		mm_tree_count += palm_spots.size()
+		boardwalk_palm_count = palm_spots.size()
+
+
 # ---------------------------------------------------------------------------
 # Static collision for slabs/blocks/median
 # ---------------------------------------------------------------------------
@@ -1612,3 +2371,26 @@ func _build_static_collision() -> void:
 		_add_box_collider(Vector3(cx, SIDEWALK_Y * 0.5, 17.0), Vector3(w, SIDEWALK_Y, 4.0))
 		# avenue median (curbed)
 		_add_box_collider(Vector3(cx, MEDIAN_Y * 0.5, 0.0), Vector3(w, MEDIAN_Y, MEDIAN_HALF * 2.0))
+
+	# ================= v0.3 expansion colliders =================
+	# Avenue sidewalk strips + medians outside the core columns
+	for seg in AVE_EXTRA_SEGS:
+		var ew: float = seg.y - seg.x
+		var ecx: float = (seg.x + seg.y) * 0.5
+		_add_box_collider(Vector3(ecx, SIDEWALK_Y * 0.5, -17.0), Vector3(ew, SIDEWALK_Y, 4.0))
+		_add_box_collider(Vector3(ecx, SIDEWALK_Y * 0.5, 17.0), Vector3(ew, SIDEWALK_Y, 4.0))
+		_add_box_collider(Vector3(ecx, MEDIAN_Y * 0.5, 0.0), Vector3(ew, MEDIAN_Y, MEDIAN_HALF * 2.0))
+	# Outer parcel slabs (pavers / grass at sidewalk height)
+	for parcel in OUTER_PARCELS:
+		var r: Rect2 = parcel["rect"]
+		_add_box_collider(Vector3(r.position.x + r.size.x * 0.5, SIDEWALK_Y * 0.5, r.position.y + r.size.y * 0.5), Vector3(r.size.x, SIDEWALK_Y, r.size.y))
+	# Central Park lawn
+	var pr := PARK_RECT
+	_add_box_collider(Vector3(pr.position.x + pr.size.x * 0.5, PARK_Y * 0.5, pr.position.y + pr.size.y * 0.5), Vector3(pr.size.x, PARK_Y, pr.size.y))
+	# Boardwalk, beach, pier and pier side rails
+	_add_box_collider(Vector3(boardwalk_rect.position.x + boardwalk_rect.size.x * 0.5, BOARDWALK_Y * 0.5, boardwalk_rect.position.y + boardwalk_rect.size.y * 0.5), Vector3(boardwalk_rect.size.x, BOARDWALK_Y, boardwalk_rect.size.y))
+	_add_box_collider(Vector3(beach_rect.position.x + beach_rect.size.x * 0.5, BEACH_Y * 0.5, beach_rect.position.y + beach_rect.size.y * 0.5), Vector3(beach_rect.size.x, BEACH_Y, beach_rect.size.y))
+	_add_box_collider(Vector3(pier_rect.position.x + pier_rect.size.x * 0.5, BOARDWALK_Y * 0.5, pier_rect.position.y + pier_rect.size.y * 0.5), Vector3(pier_rect.size.x, BOARDWALK_Y, pier_rect.size.y))
+	for sx in [-1.0, 1.0]:
+		_add_box_collider(Vector3(sx * (PIER_X_HALF - 0.15), BOARDWALK_Y + 0.55, (BOARDWALK_Z1 + PIER_Z1) * 0.5), Vector3(0.3, 1.1, PIER_Z1 - BOARDWALK_Z1))
+	_add_box_collider(Vector3(0.0, BOARDWALK_Y + 0.55, PIER_Z1 - 0.15), Vector3(PIER_X_HALF * 2.0, 1.1, 0.3))

@@ -25,7 +25,7 @@ var height: float = 1.2
 var overlap_count: int = 0
 
 
-func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: float, p_speed: float, start_t: float = 0.0, p_index: int = 0) -> void:
+func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: float, p_speed: float, start_t: float = 0.0, p_index: int = 0, p_limit_lo: float = 0.0, p_limit_hi: float = 0.0) -> void:
 	main = main_node
 	car_index = p_index
 	axis = p_axis
@@ -87,12 +87,18 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		rotation.y = PI * 0.5 if direction > 0.0 else -PI * 0.5
 		limit_lo = -182.0
 		limit_hi = 182.0
+		if p_limit_hi > p_limit_lo:
+			limit_lo = p_limit_lo
+			limit_hi = p_limit_hi
 		var x := lerpf(limit_lo, limit_hi, fmod(start_t + 1.0, 1.0))
 		global_position = Vector3(x, 0.05, lane)
 	else:
 		rotation.y = 0.0 if direction > 0.0 else PI
 		limit_lo = -128.0
 		limit_hi = 128.0
+		if p_limit_hi > p_limit_lo:
+			limit_lo = p_limit_lo
+			limit_hi = p_limit_hi
 		var z := lerpf(limit_lo, limit_hi, fmod(start_t + 1.0, 1.0))
 		global_position = Vector3(lane, 0.05, z)
 

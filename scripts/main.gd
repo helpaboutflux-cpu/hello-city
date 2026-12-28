@@ -240,18 +240,25 @@ func _spawn_pedestrians() -> void:
 
 
 func _spawn_traffic() -> void:
-	# 4 ambient traffic cars: 2 on the avenue, 2 on the cross street at x = -40
+	# 4 core ambient traffic cars (avenue + cross street) and 3 v0.3 cars covering the expanded map:
+	# Coastal Blvd (east + west) and the Hello Ring south loop.
 	var defs := [
 		[SPORTS[0], "x", 8.7, 1.0, 9.5, 0.15],
 		[SPORTS[1], "x", -8.7, -1.0, 8.6, 0.62],
 		[SPORTS[2], "z", -43.2, 1.0, 8.0, 0.30],
 		[SPORTS[3], "z", -36.8, -1.0, 7.6, 0.75],
+		[SPORTS[4], "x", 303.4, 1.0, 11.5, 0.12, -410.0, 410.0],
+		[SPORTS[5], "x", 296.6, -1.0, 10.8, 0.58, -410.0, 410.0],
+		[SPORTS[0], "x", 173.6, 1.0, 9.2, 0.24, -181.0, 181.0],
 	]
 	for i in defs.size():
 		var d = defs[i]
 		var t = TrafficScript.new()
 		add_child(t)
-		t.setup(self, MDL + d[0], d[1], d[2], d[3], d[4], d[5], i)
+		if d.size() >= 8:
+			t.setup(self, MDL + d[0], d[1], d[2], d[3], d[4], d[5], i, d[6], d[7])
+		else:
+			t.setup(self, MDL + d[0], d[1], d[2], d[3], d[4], d[5], i)
 		traffic.append(t)
 
 

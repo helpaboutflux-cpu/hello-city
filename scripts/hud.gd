@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const TouchButton := preload("res://scripts/touch_button.gd")
 const TouchJoystick := preload("res://scripts/touch_joystick.gd")
+const MinimapScript := preload("res://scripts/minimap.gd")
 const ACCENT := Color(1.0, 0.80, 0.45)
 
 var main
@@ -47,6 +48,7 @@ var title_box: Control
 var heli_up_btn
 var heli_down_btn
 var heli_fail_btn
+var minimap
 var btn_heli_up: bool = false
 var btn_heli_down: bool = false
 var _heli_fail_q: bool = false
@@ -80,6 +82,7 @@ func setup(main_node) -> void:
 	_build_top_left()
 	_build_top_right()
 	_build_center_bottom()
+	_build_minimap()
 	_build_touch_controls()
 	_build_overlays()
 
@@ -297,6 +300,20 @@ func _build_center_bottom() -> void:
 	game_ui.add_child(toast_label)
 
 
+func _build_minimap() -> void:
+	minimap = MinimapScript.new()
+	minimap.name = "MiniMap"
+	minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimap.offset_left = -206.0
+	minimap.offset_top = 72.0
+	minimap.offset_right = -18.0
+	minimap.offset_bottom = 260.0
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game_ui.add_child(minimap)
+	minimap.size = Vector2(188.0, 188.0)
+	minimap.setup(main, self)
+
+
 func _build_touch_controls() -> void:
 	if not touch_mode:
 		return
@@ -401,7 +418,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.2.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v0.3.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -425,7 +442,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v0.2.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v0.3.0", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()

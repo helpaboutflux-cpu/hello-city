@@ -14,7 +14,7 @@ enum State { PARKED, FLYING, ENGINE_FAIL, WRECK }
 
 const LAYER_WORLD := 1
 const MAX_ALT := 112.0
-const BOUND_XZ := 232.0
+const BOUND_XZ := 460.0   # v0.3: expanded city + bay out-of-bounds engine-failure threshold
 
 var main
 var state: int = State.PARKED

@@ -54,6 +54,8 @@ const RUN_SPEED := 7.6
 const GRAVITY := 22.0
 const STEP_HEIGHT := 0.36
 const BASE_FOV := 68.0
+const SAFETY_BOUND := 470.0     # v0.3: expanded 840 m city + bay
+const SHORE_BLOCK_Z := 353.0    # stay on the beach; the ocean starts at z = 360
 
 
 func setup(main_node) -> void:
@@ -391,8 +393,14 @@ func _physics_process(delta: float) -> void:
 	if want_fire and fire_cd <= 0.0 and not aiming_disabled():
 		_fire()
 
+	# v0.3: keep the walking player on the beach (no walking on the ocean) — the pier is walkable
+	if driving == null and piloting == null and global_position.y < 2.0 and global_position.z > SHORE_BLOCK_Z and absf(global_position.x) > 5.2:
+		global_position.z = SHORE_BLOCK_Z
+		if velocity.z > 0.0:
+			velocity.z = 0.0
+
 	# safety bounds / fell off world
-	if global_position.y < -6.0 or absf(global_position.x) > 320.0 or absf(global_position.z) > 320.0:
+	if global_position.y < -6.0 or absf(global_position.x) > SAFETY_BOUND or absf(global_position.z) > SAFETY_BOUND:
 		global_position = spawn_pos
 		velocity = Vector3.ZERO
 

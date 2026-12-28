@@ -218,6 +218,11 @@ func _physics_process(delta: float) -> void:
 	var yaw_basis := Basis(Vector3.UP, heading)
 	var new_pos := global_position + yaw_basis.z * vel_fwd * delta
 
+	# v0.3: shoreline — cars stop at the water's edge instead of driving onto the bay (the pier stays drivable)
+	if new_pos.z > 353.0 and new_pos.y < 2.0 and absf(new_pos.x) > 5.0:
+		vel_fwd = -vel_fwd * 0.12
+		new_pos = global_position
+
 	# --- Obstacle probe ahead (buildings, pillars) ---
 	var space := get_world_3d().direct_space_state
 	var probe_from: Vector3 = Vector3(new_pos.x, new_pos.y + 0.65, new_pos.z) + yaw_basis.z * (length * 0.5 + 0.15)

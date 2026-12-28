@@ -25,6 +25,17 @@ func _check(ok: bool, label: String, detail: String = "") -> void:
 		print("[SELFTEST] FAIL ", label, "  ", detail)
 
 
+func _mesh_tris(m: Mesh) -> int:
+	var t := 0
+	for s in m.get_surface_count():
+		var arrays = m.surface_get_arrays(s)
+		if arrays.size() > Mesh.ARRAY_INDEX and arrays[Mesh.ARRAY_INDEX] != null:
+			t += int((arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
+		elif arrays.size() > Mesh.ARRAY_VERTEX and arrays[Mesh.ARRAY_VERTEX] != null:
+			t += int((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
+	return t
+
+
 func _run() -> void:
 	await _wait(0.6)
 	print("[SELFTEST] buildings=", main.world.building_count, " props=", main.world.prop_count, " vehicles=", main.vehicles.size(), " officers=", main.officers.size(), " peds=", main.pedestrians.size(), " traffic=", main.traffic.size(), " pillars=", main.world.pillar_positions.size(), " pillars_skipped=", main.world.pillar_skipped, " building_rects=", main.world.building_rects.size())
@@ -99,12 +110,13 @@ func _run() -> void:
 	await _wait(0.2)
 
 	# T6 climb the curved overpass ramp: place car at ramp start heading +X
+	# (v0.3: the expressway was extended — its ramp now starts at x = -340)
 	main.player._enter_vehicle(veh)
 	veh.vel_fwd = 0.0
 	veh.heading = PI * 0.5
 	veh.rotation.y = veh.heading
-	var zx: float = main.world._ov_z(-150.0)
-	veh.global_position = Vector3(-150.0, 0.6, zx)
+	var zx: float = main.world._ov_z(-338.0)
+	veh.global_position = Vector3(-338.0, 0.6, zx)
 	veh.snap_to_ground()
 	await _wait(0.1)
 	var y0: float = veh.global_position.y
@@ -537,7 +549,124 @@ func _run() -> void:
 		tr_detail = "min_dist=%.1f overlaps=%d crossed(x=%s z=%s) follow_gap=%.1f stopped=%s" % [min_d, overlap_seen, str(crossed_x), str(crossed_z), follow_gap, str(gap_ok)]
 	_check(tr_ok, "T22 traffic_collision_avoidance", tr_detail)
 
-	# T13 render budget summary (instances counted as drawn, before culling)
+	# ================= v0.3 map expansion tests =================
+
+	# T23 expanded bounds: ~840 m playable city + Hello Ring + widened heli / player limits
+	var roads_max := 0.0
+	for rr in main.world.road_rects:
+		var rr2: Rect2 = rr
+		roads_max = maxf(roads_max, maxf(maxf(absf(rr2.position.x), absf(rr2.end.x)), maxf(absf(rr2.position.y), absf(rr2.end.y))))
+	var heli_bound: float = 0.0
+	if main.helicopters.size() > 0:
+		heli_bound = main.helicopters[0].BOUND_XZ
+	var ok23: bool = main.world.PLAYABLE_HALF >= 420.0 and roads_max >= 415.0 and main.world.ring_road_rects.size() == 4 and heli_bound >= 450.0 and main.player.SAFETY_BOUND >= 460.0
+	_check(ok23, "T23 expanded_bounds", "playable=%.0f road_extent=%.0f ring_rects=%d heli_bound=%.0f player_bound=%.0f" % [main.world.PLAYABLE_HALF, roads_max, main.world.ring_road_rects.size(), heli_bound, main.player.SAFETY_BOUND])
+
+	# T24 districts (ocean / beach / boardwalk / park) + MultiMesh outer buildings, lamps, trees
+	var w2 = main.world
+	var d_ocean: Rect2 = w2.district_rects.get("ocean", Rect2())
+	var d_park: Rect2 = w2.district_rects.get("park", Rect2())
+	var d_beach: Rect2 = w2.district_rects.get("beach", Rect2())
+	var d_board: Rect2 = w2.district_rects.get("boardwalk", Rect2())
+	var outer_mm_nodes := 0
+	for mm_o in w2.find_children("Outer_*", "MultiMeshInstance3D", true, false):
+		outer_mm_nodes += 1
+	var mm_tris := 0
+	for mm_o2 in main.find_children("*", "MultiMeshInstance3D", true, false):
+		var mmi2: MultiMeshInstance3D = mm_o2
+		if mmi2.multimesh != null and mmi2.multimesh.mesh != null:
+			mm_tris += _mesh_tris(mmi2.multimesh.mesh) * mmi2.multimesh.instance_count
+	var ok24: bool = d_ocean.position.y >= 350.0 and d_ocean.size.x >= 1800.0 and d_ocean.end.y >= 900.0 and d_park.size.x >= 500.0 and d_beach.size.y >= 30.0 and d_board.size.y >= 8.0 and w2.water_nodes.size() >= 4 and w2.outer_building_count >= 300 and outer_mm_nodes >= 6 and w2.mm_tree_count >= 30 and w2.lamp_multimesh_count >= 60 and w2.park_tree_count >= 10 and w2.boardwalk_palm_count >= 28
+	_check(ok24, "T24 districts_multimesh", "ocean=%s park=%.0fx%.0f beach_h=%.0f board_h=%.0f water=%d outer_bld=%d outer_mm=%d mm_trees=%d park_trees=%d bw_palms=%d lamps=%d mm_tris=%d" % [str(d_ocean), d_park.size.x, d_park.size.y, d_beach.size.y, d_board.size.y, w2.water_nodes.size(), w2.outer_building_count, outer_mm_nodes, w2.mm_tree_count, w2.park_tree_count, w2.boardwalk_palm_count, w2.lamp_multimesh_count, mm_tris])
+
+	# T25 extended expressway + zero pillar / outer-building overlaps with roads or buildings
+	var bad_pillars2 := 0
+	for pp in w2.pillar_positions:
+		for rr in w2.road_rects:
+			if (rr as Rect2).has_point(Vector2(pp.x, pp.z)):
+				bad_pillars2 += 1
+				break
+		for br in w2.building_rects:
+			if (br as Rect2).has_point(Vector2(pp.x, pp.z)):
+				bad_pillars2 += 1
+				break
+	var outer_on_road := 0
+	for obr in w2.outer_building_rects:
+		for rr in w2.road_rects:
+			var inter: Rect2 = (obr as Rect2).intersection(rr as Rect2)
+			if inter.size.x > 0.5 and inter.size.y > 0.5:
+				outer_on_road += 1
+				break
+	var ov_ok: bool = w2.overpass_span_x >= 330.0 and absf(w2._ov_h(0.0) - 8.0) < 0.01 and w2._ov_h(300.0) > 0.5 and w2._ov_h(300.0) < 7.9 and w2.pillar_positions.size() >= 25
+	_check(ov_ok and bad_pillars2 == 0 and outer_on_road == 0, "T25 overpass_extension_clean", "span=%.0f h(0)=%.2f h(300)=%.2f pillars=%d skipped=%d bad_pillars=%d outer_on_road=%d" % [w2.overpass_span_x, w2._ov_h(0.0), w2._ov_h(300.0), w2.pillar_positions.size(), w2.pillar_skipped, bad_pillars2, outer_on_road])
+
+	# T26 mini-map HUD active: baked base map covers expanded bounds + live player / heli / police markers
+	var mm = main.hud.minimap
+	await _wait(0.25)
+	var mm_ok := false
+	var mm_detail := "null"
+	if mm != null:
+		mm._update_markers()
+		var mw: Rect2 = mm.map_world
+		var inside_all := true
+		for hp in mm.heli_px:
+			var hpv: Vector2 = hp
+			if hpv.x < 0.0 or hpv.y < 0.0 or hpv.x > mm.VIEW_SIZE or hpv.y > mm.VIEW_SIZE:
+				inside_all = false
+		var st_ok: bool = mm.station_px.x > 0.0 and mm.station_px.y > 0.0 and mm.station_px.x < mm.VIEW_SIZE and mm.station_px.y < mm.VIEW_SIZE
+		var pl_ok: bool = mm.player_px.x > 0.0 and mm.player_px.y > 0.0 and mm.player_px.x < mm.VIEW_SIZE and mm.player_px.y < mm.VIEW_SIZE
+		mm_ok = mm.visible and mm.base_texture != null and mm.markers_updated and mw.position.x <= -420.0 and mw.end.x >= 420.0 and mw.position.y <= -420.0 and mw.end.y >= 420.0 and int(mm.marker_counts.get("player", 0)) == 1 and int(mm.marker_counts.get("heli", 0)) >= 2 and int(mm.marker_counts.get("police", 0)) == 1 and inside_all and st_ok and pl_ok
+		mm_detail = "visible=%s base_tex=%s updated=%s world=%s player_px=%s station_px=%s helis=%d" % [str(mm.visible), str(mm.base_texture != null), str(mm.markers_updated), str(mw), str(mm.player_px), str(mm.station_px), mm.heli_px.size()]
+	_check(mm_ok, "T26 minimap_active", mm_detail)
+
+	# T27 expanded traffic: 7 cars incl. Coastal Blvd (long limits) + Hello Ring loop, moving without overlap
+	var ok27 := false
+	var d27 := ""
+	if main.traffic.size() >= 7:
+		var t4 = main.traffic[4]
+		var t6 = main.traffic[6]
+		var tp4: Vector3 = t4.global_position
+		var tp6: Vector3 = t6.global_position
+		t4.overlap_count = 0
+		t6.overlap_count = 0
+		await _wait(1.2)
+		var mv4: float = Vector2(t4.global_position.x - tp4.x, t4.global_position.z - tp4.z).length()
+		var mv6: float = Vector2(t6.global_position.x - tp6.x, t6.global_position.z - tp6.z).length()
+		ok27 = t4.limit_hi >= 400.0 and t4.limit_lo <= -400.0 and t6.limit_hi <= 200.0 and mv4 > 3.0 and mv6 > 3.0 and t4.overlap_count == 0 and t6.overlap_count == 0
+		d27 = "traffic=%d coastal_limits=[%.0f,%.0f] ring_limits=[%.0f,%.0f] moved_coastal=%.1f moved_ring=%.1f overlaps=%d" % [main.traffic.size(), t4.limit_lo, t4.limit_hi, t6.limit_lo, t6.limit_hi, mv4, mv6, t4.overlap_count + t6.overlap_count]
+	_check(ok27, "T27 traffic_expanded", d27)
+
+	# T28 district ground is walkable (park lawn / beach sand / boardwalk) + ocean shoreline keeps the player out
+	main.player.revive_full()
+	await _wait(0.15)
+	var tele_ok := true
+	var tele_detail := ""
+	var spots_to_try := [
+		["park", Vector3(30.0, 1.2, -210.0), 0.10, 0.40],
+		["beach", Vector3(60.0, 1.2, 335.0), 0.08, 0.30],
+		["boardwalk", Vector3(100.0, 1.5, 312.0), 0.30, 0.50],
+	]
+	for sd in spots_to_try:
+		main.player.global_position = sd[1]
+		main.player.velocity = Vector3.ZERO
+		main.player.in_vehicle_cooldown = 0.0
+		await _wait(0.55)
+		var yy: float = main.player.global_position.y
+		var onf: bool = main.player.is_on_floor()
+		if not (onf and yy >= float(sd[2]) and yy <= float(sd[3])):
+			tele_ok = false
+		tele_detail += " %s(y=%.2f floor=%s)" % [sd[0], yy, str(onf)]
+	main.player.global_position = Vector3(60.0, 1.2, 359.0)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.5)
+	var shore_ok: bool = main.player.global_position.z <= 354.5
+	tele_detail += " shore_z=%.1f" % main.player.global_position.z
+	main.player.global_position = Vector3(-8.0, 0.5, 23.5)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.2)
+	_check(tele_ok and shore_ok, "T28 district_ground_shore", tele_detail)
+
+	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0
 	var mesh_instances := 0
 	for mi in main.find_children("*", "MeshInstance3D", true, false):
@@ -545,13 +674,13 @@ func _run() -> void:
 		if m == null:
 			continue
 		mesh_instances += 1
-		for s in m.get_surface_count():
-			var arrays = m.surface_get_arrays(s)
-			if arrays.size() > Mesh.ARRAY_INDEX and arrays[Mesh.ARRAY_INDEX] != null:
-				tris += int((arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
-			elif arrays.size() > Mesh.ARRAY_VERTEX and arrays[Mesh.ARRAY_VERTEX] != null:
-				tris += int((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
-	print("[SELFTEST] render_budget mesh_instances=", mesh_instances, " triangles=", tris)
+		tris += _mesh_tris(m)
+	var mm_tris_total := 0
+	for mm_i in main.find_children("*", "MultiMeshInstance3D", true, false):
+		var mmi3: MultiMeshInstance3D = mm_i
+		if mmi3.multimesh != null and mmi3.multimesh.mesh != null:
+			mm_tris_total += _mesh_tris(mmi3.multimesh.mesh) * mmi3.multimesh.instance_count
+	print("[SELFTEST] render_budget mesh_instances=", mesh_instances, " triangles=", tris, " multimesh_triangles=", mm_tris_total, " total_triangles=", tris + mm_tris_total)
 
 	print("[SELFTEST] RESULT ", _passed, "/", _total)
 	if main.hud != null:
