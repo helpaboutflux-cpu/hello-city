@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.1.0.apk
-  RELEASE_TAG: v0.1.0
+  APK_NAME: HelloCity-v0.2.0.apk
+  RELEASE_TAG: v0.2.0
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (12 checks)
+      - name: Headless self-test (22 checks)
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest
 
       - name: Export signed release APK
@@ -107,11 +107,15 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.1.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v0.2.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
           assert any("player_casual_man" in n and n.endswith(".scn") for n in names), "missing player model"
+          assert any("helicopter_light" in n and n.endswith(".scn") for n in names), "missing helicopter model"
+          assert any("tevy_plane_tree" in n and n.endswith(".scn") for n in names), "missing plane tree model"
+          assert any("grab3d_date_palm" in n and n.endswith(".scn") for n in names), "missing date palm model"
+          assert any(n.endswith("tree_wind.gdshader") for n in names), "missing tree wind shader"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
           print(f"APK OK: {len(names)} entries")
@@ -125,34 +129,35 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.1.0-apk
+          name: HelloCity-v0.2.0-apk
           path: |
-            dist/HelloCity-v0.1.0.apk
+            dist/HelloCity-v0.2.0.apk
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.1.0)
+      - name: Publish GitHub Release (v0.2.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.1.0 — Phase 1 (Tomorrow Games)"
+          name: "Hello City v0.2.0 — Trees · Rooftop · Helicopter · Explosion (Tomorrow Games)"
           body: |
-            **Hello City v0.1.0 (Phase 1)** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v0.2.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.1.0` · versionCode `1` · arm64-v8a · signed release APK
-            - Layered roads + curved 8 m overpass with driveable ramps and median-only pillars
-            - Mint CC0 downtown buildings, tevy.dev Police Station with 4 parked police cars
-            - Grab3D Casual Man player (rigged Walk/Run, arm-raised aim + recoil shooting)
-            - Patrol / chase / combat police officers, wanted level, enter/exit & drive 10 vehicles
-            - Clean 낮 / 노을 / 밤 time-of-day toggle (no neon theme)
-            - Headless self-test: 12/12 PASS (run log in Actions)
+            - `com.tomorrowgames.hellocity` · versionName `0.2.0` · versionCode `2` · arm64-v8a · signed release APK
+            - Real trees: tevy.dev Plane Tree (LOD1/LOD2) + Grab3D Date Palm, with custom GPU wind sway shader
+            - Dense city: 226 buildings, per-instance architectural colour tints, 86-building MultiMesh skyline ring
+            - Rooftop elevator to the 60 m glass landmark deck + skyfall FOV/wind streaks, landing dust/shake, cushioned fall damage
+            - Flyable tevy.dev Light Helicopter (rooftop + plaza pads): rotors, tilt, chase cam, ALT HUD, mobile 상승/하강 buttons
+            - Engine failure (K / test button / too high / out of bounds) → smoke/spark → explosion fireball + smoke + flash + charred wreck + respawn
+            - Real-device fixes: touch buttons work (emulate_mouse_from_touch), no stuck buttons/joystick, legs stop when idle, HUD readable, day exposure/gloss tuned, traffic collision avoidance
+            - Headless self-test: 22/22 PASS (run log in Actions)
 
-            Install on Android (arm64): download `HelloCity-v0.1.0.apk` and allow install from unknown sources.
+            Install on Android (arm64): download `HelloCity-v0.2.0.apk` and allow install from unknown sources.
             See `CREDITS.md` for CC0 / CC BY 4.0 asset attribution.
           files: |
-            dist/HelloCity-v0.1.0.apk
+            dist/HelloCity-v0.2.0.apk
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
