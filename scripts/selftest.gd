@@ -176,12 +176,14 @@ func _run() -> void:
 
 	# T11 buildings must not overlap each other (rects are grown by 0.4 m clearance already)
 	var overlaps := 0
+	var ov_detail := ""
 	for i in main.world.building_rects.size():
 		for j in range(i + 1, main.world.building_rects.size()):
 			var inter: Rect2 = main.world.building_rects[i].intersection(main.world.building_rects[j])
 			if inter.size.x > 1.0 and inter.size.y > 1.0:
 				overlaps += 1
-	_check(overlaps == 0, "T11 buildings_no_overlap", "overlaps=%d" % overlaps)
+				ov_detail += " [%s x %s]" % [str(main.world.building_rects[i].get_center()), str(main.world.building_rects[j].get_center())]
+	_check(overlaps == 0, "T11 buildings_no_overlap", "overlaps=%d%s" % [overlaps, ov_detail])
 
 	# T12 police cars parked neatly in the forecourt, spaced apart and clear of the station wall
 	var ok12 := true
@@ -198,6 +200,342 @@ func _run() -> void:
 				ok12 = false
 				detail12 += " tight"
 	_check(ok12 and spots.size() == 4, "T12 police_parking", "spots=%d%s" % [spots.size(), detail12])
+
+	# ================= v0.2 tests =================
+
+	# T13 trees (tevy plane tree + Grab3D date palm) with GPU wind shader, clear of roads/forecourt/ramps
+	var w = main.world
+	var wind_ok: bool = w.tree_wind_material_count >= 3
+	for k in w._tree_mat_cache.keys():
+		var tm = w._tree_mat_cache[k]
+		if not (tm is ShaderMaterial) or (tm as ShaderMaterial).shader == null or not String((tm as ShaderMaterial).shader.resource_path).contains("tree_wind"):
+			wind_ok = false
+	var tree_mesh_wind := 0
+	for mi_o in w.find_children("*", "MeshInstance3D", true, false):
+		var mi_t: MeshInstance3D = mi_o
+		if mi_t.mesh == null:
+			continue
+		for s in mi_t.mesh.get_surface_count():
+			var om = mi_t.get_surface_override_material(s)
+			if om is ShaderMaterial and (om as ShaderMaterial).shader != null and String((om as ShaderMaterial).shader.resource_path).contains("tree_wind"):
+				tree_mesh_wind += 1
+	var bad_trees := 0
+	for tp in w.tree_positions:
+		for rr in w.road_rects:
+			if (rr as Rect2).grow(0.4).has_point(Vector2(tp.x, tp.z)):
+				bad_trees += 1
+				break
+		if tp.x > -15.0 and tp.x < 15.0 and tp.z > 18.8 and tp.z < 64.0:
+			bad_trees += 1
+		if absf(tp.x) < 168.0 and absf(tp.z - w._ov_z(tp.x)) < 6.0:
+			bad_trees += 1
+	_check(w.tree_count >= 30 and w.palm_count >= 18 and w.plane_count >= 20 and wind_ok and tree_mesh_wind >= w.tree_count and bad_trees == 0, "T13 trees_wind_shader", "trees=%d palms=%d planes=%d mats=%d wind_surfaces=%d bad_spots=%d" % [w.tree_count, w.palm_count, w.plane_count, w.tree_wind_material_count, tree_mesh_wind, bad_trees])
+
+	# T14 dense skyline (core blocks + distant MultiMesh ring)
+	_check(w.building_count >= 200 and w.ring_building_count >= 55, "T14 dense_skyline", "buildings=%d ring=%d ring_tris=%d" % [w.building_count, w.ring_building_count, w.ring_triangles])
+
+	# T15 police cars grounded: lowest model vertex sits on top of the pavement (not sunk)
+	var grounded_ok := true
+	var gdetail := ""
+	for i in mini(4, main.vehicles.size()):
+		var pv = main.vehicles[i]
+		var spot: Dictionary = main.world.parked_police_spots[i]
+		var sp2: Vector2 = spot["pos"]
+		pv.global_position = Vector3(sp2.x, 0.3, sp2.y)
+		pv.heading = deg_to_rad(float(spot["yaw_deg"]))
+		pv.rotation = Vector3(0.0, pv.heading, 0.0)
+		pv.vel_fwd = 0.0
+		await _wait(0.1)
+		pv.snap_to_ground()
+		await _wait(0.05)
+		var min_y := 1e9
+		for mm in pv.find_children("*", "MeshInstance3D", true, false):
+			var mi_v: MeshInstance3D = mm
+			if mi_v.mesh == null:
+				continue
+			var wab: AABB = mi_v.global_transform * mi_v.get_aabb()
+			min_y = minf(min_y, wab.position.y)
+		var gap: float = min_y - pv.global_position.y
+		gdetail += " v%d:%.3f" % [i, gap]
+		if gap < 0.005 or gap > 0.08:
+			grounded_ok = false
+	_check(grounded_ok, "T15 police_cars_grounded", gdetail)
+
+	# T16 steering sign: LEFT input turns LEFT (+heading), RIGHT input turns RIGHT (-heading)
+	main.player.revive_full()
+	await _wait(0.15)
+	var sveh = main.vehicles[5]
+	main.player._enter_vehicle(sveh)
+	sveh.vel_fwd = 0.0
+	sveh.steer = 0.0
+	sveh.heading = PI * 0.5
+	sveh.rotation.y = sveh.heading
+	sveh.global_position = Vector3(-58.0, 0.4, 75.0)
+	sveh.snap_to_ground()
+	await _wait(0.15)
+	var h0: float = sveh.heading
+	var z0: float = sveh.global_position.z
+	Input.action_press("move_forward")
+	Input.action_press("move_left")
+	await _wait(0.8)
+	Input.action_release("move_left")
+	var h_left: float = sveh.heading
+	var z_left: float = sveh.global_position.z
+	Input.action_release("move_forward")
+	sveh.vel_fwd = 0.0
+	sveh.steer = 0.0
+	sveh.heading = PI * 0.5
+	sveh.rotation.y = sveh.heading
+	sveh.global_position = Vector3(-58.0, 0.4, 75.0)
+	sveh.snap_to_ground()
+	await _wait(0.15)
+	var z0b: float = sveh.global_position.z
+	Input.action_press("move_forward")
+	Input.action_press("move_right")
+	await _wait(0.8)
+	Input.action_release("move_right")
+	Input.action_release("move_forward")
+	var h_right: float = sveh.heading
+	var z_right: float = sveh.global_position.z
+	main.player._exit_vehicle()
+	await _wait(0.25)
+	_check(h_left > h0 + 0.08 and z_left < z0 - 0.25 and h_right < h0 - 0.08 and z_right > z0b + 0.25, "T16 steering_left_right", "left: heading %.2f->%.2f z %.1f->%.1f | right: heading ->%.2f z %.1f->%.1f" % [h0, h_left, z0, z_left, h_right, z0b, z_right])
+
+	# T17 touch fixes: emulate_mouse_from_touch on, standard Button responds to emulated tap,
+	# custom TouchButton ignores emulated mouse (single fire), joystick deadzone returns exact zero
+	var emulate_on: bool = bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch"))
+	var tap_ok := false
+	var tb = main.hud.time_btns["night"]
+	if tb != null:
+		var c: Vector2 = (tb as Button).get_global_rect().get_center()
+		var ev0 := InputEventMouseMotion.new()
+		ev0.position = c
+		ev0.global_position = c
+		ev0.device = InputEvent.DEVICE_ID_EMULATION
+		get_viewport().push_input(ev0, true)
+		var ev1 := InputEventMouseButton.new()
+		ev1.button_index = MOUSE_BUTTON_LEFT
+		ev1.pressed = true
+		ev1.button_mask = MOUSE_BUTTON_MASK_LEFT
+		ev1.position = c
+		ev1.global_position = c
+		ev1.device = InputEvent.DEVICE_ID_EMULATION
+		get_viewport().push_input(ev1, true)
+		await _wait(0.08)
+		var ev2 := InputEventMouseButton.new()
+		ev2.button_index = MOUSE_BUTTON_LEFT
+		ev2.pressed = false
+		ev2.position = c
+		ev2.global_position = c
+		ev2.device = InputEvent.DEVICE_ID_EMULATION
+		get_viewport().push_input(ev2, true)
+		await _wait(0.25)
+		tap_ok = main.env_ctrl.current == "night"
+	var TB = load("res://scripts/touch_button.gd")
+	var tbtn = TB.new()
+	tbtn.label = "T"
+	tbtn.hold = false
+	tbtn.size = Vector2(96, 96)
+	add_child(tbtn)
+	var tap_count := [0]
+	tbtn.tapped.connect(func(): tap_count[0] += 1)
+	var em := InputEventMouseButton.new()
+	em.button_index = MOUSE_BUTTON_LEFT
+	em.pressed = true
+	em.position = Vector2(48, 48)
+	em.device = InputEvent.DEVICE_ID_EMULATION
+	tbtn._gui_input(em)
+	var st_t := InputEventScreenTouch.new()
+	st_t.index = 0
+	st_t.pressed = true
+	st_t.position = Vector2(48, 48)
+	tbtn._gui_input(st_t)
+	var st_t2 := InputEventScreenTouch.new()
+	st_t2.index = 0
+	st_t2.pressed = false
+	st_t2.position = Vector2(48, 48)
+	tbtn._gui_input(st_t2)
+	var no_double: bool = tap_count[0] == 1
+	tbtn.queue_free()
+	var TJ = load("res://scripts/touch_joystick.gd")
+	var tjoy = TJ.new()
+	tjoy.size = Vector2(220, 220)
+	add_child(tjoy)
+	var jst := InputEventScreenTouch.new()
+	jst.index = 1
+	jst.pressed = true
+	jst.position = Vector2(110, 110)
+	tjoy._gui_input(jst)
+	var jd := InputEventScreenDrag.new()
+	jd.index = 1
+	jd.position = Vector2(116, 113)
+	tjoy._gui_input(jd)
+	var dead_zero: bool = tjoy.value == Vector2.ZERO
+	jd.position = Vector2(170, 110)
+	tjoy._gui_input(jd)
+	var alive_nonzero: bool = tjoy.value.x > 0.3
+	tjoy.queue_free()
+	_check(emulate_on and tap_ok and no_double and dead_zero and alive_nonzero, "T17 touch_buttons_deadzone", "emulate_mouse=%s night_btn_tap=%s screen_tap_once=%s deadzone_zero=%s drag_nonzero=%s" % [str(emulate_on), str(tap_ok), str(no_double), str(dead_zero), str(alive_nonzero)])
+	main.env_ctrl.select("day")
+	await _wait(1.6)
+
+	# T18 stand-still legs: no idle clip -> walk freezes & blends to neutral standing pose (no creeping legs)
+	main.player.revive_full()
+	Input.action_release("move_forward")
+	await _wait(0.5)
+	var prig = main.player.rig
+	var foot0: Vector3 = prig.skel.get_bone_global_pose(prig.b_foot_l).origin + prig.skel.get_bone_global_pose(prig.b_foot_r).origin
+	await _wait(0.6)
+	var foot1: Vector3 = prig.skel.get_bone_global_pose(prig.b_foot_l).origin + prig.skel.get_bone_global_pose(prig.b_foot_r).origin
+	var still_dist: float = foot0.distance_to(foot1)
+	var was_standing: bool = prig.standing
+	Input.action_press("move_forward")
+	await _wait(0.45)
+	var foot2: Vector3 = prig.skel.get_bone_global_pose(prig.b_foot_l).origin
+	await _wait(0.15)
+	var foot3: Vector3 = prig.skel.get_bone_global_pose(prig.b_foot_l).origin
+	Input.action_release("move_forward")
+	var walk_feet_move: float = foot2.distance_to(foot3)
+	await _wait(0.5)
+	_check(still_dist < 0.004 and was_standing and walk_feet_move > 0.02 and prig.has_stand_pose, "T18 idle_legs_stop", "stand_foot_drift=%.4f standing=%s walk_foot_move=%.3f has_stand=%s" % [still_dist, str(was_standing), walk_feet_move, str(prig.has_stand_pose)])
+
+	# T19 rooftop elevator teleport: ground door -> rooftop deck -> back to ground
+	main.player.revive_full()
+	await _wait(0.2)
+	var rf: Dictionary = main.world.roof_info
+	var elev_ok := false
+	var elev_detail := ""
+	if not rf.is_empty():
+		main.player.global_position = (rf["elevator_ground"] as Vector3) + Vector3(0.0, 0.2, 0.0)
+		main.player.velocity = Vector3.ZERO
+		main.player.in_vehicle_cooldown = 0.0
+		await _wait(0.15)
+		var it19 = main._find_interact()
+		var prompt_up: bool = String(it19["kind"]) == "elev_up"
+		main.handle_interact(main.player)
+		await _wait(0.95)
+		var py_roof: float = main.player.global_position.y
+		var on_floor_roof: bool = main.player.is_on_floor()
+		var er: Vector3 = rf["elevator_roof"]
+		var near_roof: bool = Vector2(main.player.global_position.x - er.x, main.player.global_position.z - er.z).length() < 2.2
+		main.player.in_vehicle_cooldown = 0.0
+		await _wait(0.15)
+		var it19b = main._find_interact()
+		var prompt_down: bool = String(it19b["kind"]) == "elev_down"
+		main.handle_interact(main.player)
+		await _wait(0.95)
+		var py_ground: float = main.player.global_position.y
+		elev_ok = prompt_up and prompt_down and py_roof > 59.0 and on_floor_roof and near_roof and py_ground < 1.5
+		elev_detail = "prompt_up=%s prompt_down=%s roof_y=%.2f on_floor=%s near_roof=%s ground_y=%.2f uses=%d" % [str(prompt_up), str(prompt_down), py_roof, str(on_floor_roof), str(near_roof), py_ground, main.elevator_uses]
+	_check(elev_ok, "T19 rooftop_elevator", elev_detail)
+
+	# T20 helicopter: enter, lift, fly forward, spin main + tail rotors, flight HUD
+	main.player.revive_full()
+	await _wait(0.2)
+	var heli = null
+	for h in main.helicopters:
+		if is_instance_valid(h) and h.pad_home.y < 5.0:
+			heli = h
+			break
+	var heli_ok := false
+	var heli_detail := ""
+	if heli != null:
+		main.player.global_position = heli.global_position + Vector3(3.6, 0.4, 0.0)
+		main.player.velocity = Vector3.ZERO
+		main.player.in_vehicle_cooldown = 0.0
+		await _wait(0.2)
+		var it20 = main._find_interact()
+		var near_heli: bool = String(it20["kind"]) == "heli"
+		main.handle_interact(main.player)
+		await _wait(0.15)
+		var entered: bool = main.player.piloting == heli
+		var main_angle0: float = heli.main_rotor_angle
+		var tail_angle0: float = heli.tail_rotor_angle
+		var start_pos: Vector3 = heli.global_position
+		Input.action_press("jump")
+		await _wait(1.4)
+		Input.action_release("jump")
+		var lift_alt: float = heli.altitude_m()
+		await _wait(0.2)
+		Input.action_press("move_forward")
+		await _wait(1.4)
+		Input.action_release("move_forward")
+		var moved: float = Vector2(heli.global_position.x - start_pos.x, heli.global_position.z - start_pos.z).length()
+		var main_ang_delta: float = absf(heli.main_rotor_angle - main_angle0)
+		var tail_ang_delta: float = absf(heli.tail_rotor_angle - tail_angle0)
+		await _wait(0.2)
+		heli_ok = near_heli and entered and lift_alt > 2.0 and moved > 2.0 and main_ang_delta > 2.0 and tail_ang_delta > 3.0 and main.hud.flight_mode
+		heli_detail = "near=%s entered=%s alt=%.1f moved=%.1f main_rotor=%.1f tail_rotor=%.1f flight_hud=%s" % [str(near_heli), str(entered), lift_alt, moved, main_ang_delta, tail_ang_delta, str(main.hud.flight_mode)]
+	_check(heli_ok, "T20 helicopter_fly", heli_detail)
+
+	# T21 engine failure -> smoke/spark -> explosion VFX state -> player respawn + helicopter pad recovery
+	var fail_ok := false
+	var fail_detail := ""
+	if heli != null and heli.state == 1:
+		var light_pre: bool = heli.flash_light != null and heli.flash_light.light_energy == 0.0
+		heli.trigger_engine_fail()
+		await _wait(0.1)
+		var state_fail: int = heli.state
+		var smoke_on: bool = heli.smoke_trail != null and heli.smoke_trail.emitting and heli.sparks != null and heli.sparks.emitting
+		var exploded := false
+		var t_ex := 0.0
+		while t_ex < 6.0 and not exploded:
+			await _wait(0.1)
+			t_ex += 0.1
+			if heli.explosion_count > 0:
+				exploded = true
+		var state_wreck: int = heli.state
+		var flash_now: float = heli.flash_energy
+		var player_dead_now: bool = main.player.dead
+		var override_set: bool = main.player.respawn_override != null
+		await _wait(3.4)
+		var alive_after: bool = (not main.player.dead) and main.player.hp >= main.player.max_hp - 0.01
+		var near_respawn: bool = main.player.global_position.distance_to(main.ground_respawn_point) < 2.5
+		await _wait(3.6)
+		var heli_back: bool = heli.state == 0 and heli.global_position.distance_to(heli.pad_home) < 0.5 and not heli._charred
+		fail_ok = light_pre and state_fail == 2 and smoke_on and exploded and state_wreck == 3 and flash_now > 0.0 and player_dead_now and override_set and alive_after and near_respawn and heli_back
+		fail_detail = "light_pre=%s state_fail=%d smoke_spark=%s exploded=%s wreck=%d flash=%.1f dead=%s override=%s alive=%s near_respawn=%s heli_back=%s t_explode=%.1f" % [str(light_pre), state_fail, str(smoke_on), str(exploded), state_wreck, flash_now, str(player_dead_now), str(override_set), str(alive_after), str(near_respawn), str(heli_back), t_ex]
+	_check(fail_ok, "T21 engine_fail_explosion_recovery", fail_detail)
+
+	# T22 traffic collision avoidance: crossing yield (no overlap, no deadlock) + braking behind a car
+	var tr_ok := false
+	var tr_detail := ""
+	if main.traffic.size() >= 4:
+		var t0 = main.traffic[0]
+		var t2 = main.traffic[2]
+		t0.global_position = Vector3(-62.0, 0.05, 8.7)
+		t0.cur_speed = t0.speed
+		t2.global_position = Vector3(-43.2, 0.05, -12.0)
+		t2.cur_speed = t2.speed
+		t0.overlap_count = 0
+		t2.overlap_count = 0
+		await _wait(0.1)
+		var min_d := 999.0
+		var overlap_seen := 0
+		var tt := 0.0
+		while tt < 6.5:
+			await _wait(0.05)
+			tt += 0.05
+			var d: Vector3 = t0.global_position - t2.global_position
+			d.y = 0.0
+			min_d = minf(min_d, d.length())
+			overlap_seen += t0.overlap_count + t2.overlap_count
+		var crossed_x: bool = t0.global_position.x > -43.2
+		var crossed_z: bool = t2.global_position.z > 8.7
+		# same-lane follow: put a parked car ahead of traffic car 0 and verify it brakes instead of passing through
+		var suv = main.vehicles[1]
+		suv.global_position = Vector3(40.0, 0.2, 8.7)
+		suv.heading = PI * 0.5
+		suv.rotation = Vector3(0.0, PI * 0.5, 0.0)
+		t0.global_position = Vector3(22.0, 0.05, 8.7)
+		t0.cur_speed = t0.speed
+		t0.overlap_count = 0
+		await _wait(3.2)
+		var follow_gap: float = absf(t0.global_position.x - 40.0)
+		var gap_ok: bool = t0.global_position.x < 40.0 and follow_gap > 3.6 and t0.overlap_count == 0
+		tr_ok = min_d > 4.2 and overlap_seen == 0 and crossed_x and crossed_z and gap_ok
+		tr_detail = "min_dist=%.1f overlaps=%d crossed(x=%s z=%s) follow_gap=%.1f stopped=%s" % [min_d, overlap_seen, str(crossed_x), str(crossed_z), follow_gap, str(gap_ok)]
+	_check(tr_ok, "T22 traffic_collision_avoidance", tr_detail)
 
 	# T13 render budget summary (instances counted as drawn, before culling)
 	var tris := 0

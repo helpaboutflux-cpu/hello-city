@@ -1,6 +1,8 @@
 extends CharacterBody3D
 # Third-person player: WASD/virtual stick movement, jump, orbit camera, arm-raised aiming +
-# recoil shooting with raycast hits, enter/exit vehicles.
+# recoil shooting with raycast hits, enter/exit vehicles, helicopters & rooftop elevators.
+# v0.2: skyfall feel (FOV widen + wind streaks), landing shake/dust + cushioned fall damage,
+#       clean stop (no creeping legs), helicopter piloting, elevator teleport support.
 
 const RigScript = preload("res://scripts/rig_character.gd")
 const LAYER_WORLD := 1
@@ -18,6 +20,7 @@ var pitch: float = -0.22
 var mouse_aim: bool = false
 var aiming: bool = false
 var driving = null
+var piloting = null
 var sprinting: bool = false
 
 var hp: float = 100.0
@@ -32,11 +35,25 @@ var hits_landed: int = 0
 var spawn_pos: Vector3 = Vector3(-8.0, 0.4, 23.5)
 var spawn_yaw: float = PI
 var in_vehicle_cooldown: float = 0.0
+var respawn_override = null    # optional Vector3 one-shot respawn point (helicopter crash)
+
+# skyfall / landing feel
+var cam_shake: float = 0.0
+var _shake_t: float = 0.0
+var _falling_fast: bool = false
+var _fall_fov_target: float = 0.0
+var _fov_cur: float = 68.0
+var _was_airborne: bool = false
+var _prev_vy: float = 0.0
+var _land_count: int = 0
+var wind_streaks: CPUParticles3D
+var landing_dust: CPUParticles3D
 
 const WALK_SPEED := 4.2
 const RUN_SPEED := 7.6
 const GRAVITY := 22.0
 const STEP_HEIGHT := 0.36
+const BASE_FOV := 68.0
 
 
 func setup(main_node) -> void:
@@ -73,7 +90,7 @@ func setup(main_node) -> void:
 	spring.shape = sph
 	cam_pivot.add_child(spring)
 	cam = Camera3D.new()
-	cam.fov = 68.0
+	cam.fov = BASE_FOV
 	cam.near = 0.08
 	cam.far = 700.0
 	spring.add_child(cam)
@@ -83,6 +100,88 @@ func setup(main_node) -> void:
 	spawn_yaw = rotation.y
 	yaw = spawn_yaw
 	cam_pivot.global_position = global_position + Vector3(0.0, 1.55, 0.0)
+
+	# Skyfall wind streaks (world-space vertical streaks rushing upward while falling fast)
+	wind_streaks = _make_wind_streaks()
+	cam_pivot.add_child(wind_streaks)
+
+	# Landing dust puff (one-shot, pre-created — no runtime allocation on landing)
+	landing_dust = _make_dust_puff()
+	add_child(landing_dust)
+
+
+func _make_streak_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.92, 0.96, 1.0, 0.42)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = false
+	return m
+
+
+func _make_wind_streaks() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.name = "WindStreaks"
+	p.amount = 26
+	p.lifetime = 0.30
+	p.emitting = false
+	p.one_shot = false
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(6.5, 4.0, 6.5)
+	p.direction = Vector3(0.0, 1.0, 0.0)
+	p.spread = 5.0
+	p.initial_velocity_min = 22.0
+	p.initial_velocity_max = 34.0
+	p.gravity = Vector3.ZERO
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.5
+	var q := QuadMesh.new()
+	q.size = Vector2(0.035, 1.7)
+	q.material = _make_streak_material()
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-16, -22, -16), Vector3(32, 44, 32))
+	return p
+
+
+func _make_dust_puff() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.name = "LandingDust"
+	p.amount = 16
+	p.lifetime = 0.75
+	p.emitting = false
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.4
+	p.direction = Vector3(0.0, 1.0, 0.0)
+	p.spread = 78.0
+	p.initial_velocity_min = 1.6
+	p.initial_velocity_max = 3.8
+	p.gravity = Vector3(0.0, -2.2, 0.0)
+	p.scale_amount_min = 1.0
+	p.scale_amount_max = 2.0
+	var q := QuadMesh.new()
+	q.size = Vector2(0.55, 0.55)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.albedo_color = Color(0.86, 0.84, 0.78, 0.5)
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	dm.vertex_color_use_as_albedo = true
+	q.material = dm
+	p.mesh = q
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.86, 0.84, 0.78, 0.7))
+	grad.set_color(1, Color(0.86, 0.84, 0.78, 0.0))
+	p.color_ramp = grad
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-6, -2, -6), Vector3(12, 8, 12))
+	return p
 
 
 func _input(event: InputEvent) -> void:
@@ -103,6 +202,9 @@ func _add_look(d: Vector2) -> void:
 func _process(delta: float) -> void:
 	if main == null or cam_pivot == null:
 		return
+	if piloting != null:
+		# helicopter camera takes over while piloting
+		return
 	# touch look from HUD
 	if main.hud != null:
 		var ld: Vector2 = main.hud.look_delta
@@ -120,7 +222,28 @@ func _process(delta: float) -> void:
 	else:
 		cam_pivot.global_position = cam_pivot.global_position.lerp(global_position + Vector3(0.0, 1.55, 0.0), clampf(delta * 16.0, 0.0, 1.0))
 	cam_pivot.rotation.y = yaw
-	spring.rotation.x = pitch
+
+	# skyfall FOV widen + slight downward camera tilt while falling fast
+	var fall_w: float = clampf(_fall_fov_target / 12.0, 0.0, 1.0)
+	spring.rotation.x = pitch - 0.10 * fall_w
+	_fov_cur = lerpf(_fov_cur, BASE_FOV + _fall_fov_target, clampf(delta * 4.5, 0.0, 1.0))
+	if absf(cam.fov - _fov_cur) > 0.01:
+		cam.fov = _fov_cur
+
+	# landing camera shake
+	if cam_shake > 0.001:
+		_shake_t += delta * 46.0
+		cam_shake = maxf(0.0, cam_shake - delta * 1.9)
+		cam.h_offset = sin(_shake_t) * cam_shake * 0.30
+		cam.v_offset = sin(_shake_t * 1.37 + 1.0) * cam_shake * 0.26
+	elif cam.h_offset != 0.0 or cam.v_offset != 0.0:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+		cam_shake = 0.0
+
+
+func shake_camera(amount: float) -> void:
+	cam_shake = maxf(cam_shake, amount)
 
 
 func _physics_process(delta: float) -> void:
@@ -135,12 +258,17 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var hud = main.hud if main != null else null
-	# enter / exit vehicle
+	# enter / exit vehicle, helicopter, elevators — dispatched by main
 	var want_interact: bool = Input.is_action_just_pressed("interact")
 	if hud != null and hud.consume_interact():
 		want_interact = true
-	if want_interact and in_vehicle_cooldown <= 0.0:
-		_toggle_vehicle()
+	if want_interact and in_vehicle_cooldown <= 0.0 and main != null:
+		main.handle_interact(self)
+
+	if piloting != null:
+		global_position = piloting.global_position
+		velocity = Vector3.ZERO
+		return
 
 	if driving != null:
 		global_position = driving.global_position
@@ -163,6 +291,8 @@ func _physics_process(delta: float) -> void:
 	var vin := Vector2(ix, iz)
 	if vin.length() > 1.0:
 		vin = vin.normalized()
+	if vin.length() < 0.01:
+		vin = Vector2.ZERO
 	var cam_fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var cam_right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var dir := cam_right * vin.x + cam_fwd * vin.y
@@ -194,6 +324,12 @@ func _physics_process(delta: float) -> void:
 	var acc := 30.0 if is_on_floor() else 9.0
 	velocity.x = move_toward(velocity.x, hv.x, acc * delta)
 	velocity.z = move_toward(velocity.z, hv.z, acc * delta)
+	if vin == Vector2.ZERO and is_on_floor():
+		# hard-stop any micro-residual so the character stands truly still (no creeping legs)
+		if absf(velocity.x) < 0.06:
+			velocity.x = 0.0
+		if absf(velocity.z) < 0.06:
+			velocity.z = 0.0
 
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
@@ -209,21 +345,83 @@ func _physics_process(delta: float) -> void:
 	# --- Curb / sidewalk step-up ---
 	if is_on_floor() and Vector2(dir.x, dir.z).length() > 0.1:
 		_try_step(Vector3(dir.x, 0.0, dir.z).normalized())
+	_was_airborne = not is_on_floor()
+	_prev_vy = velocity.y
 	move_and_slide()
+	if _was_airborne and is_on_floor():
+		_on_landed(absf(_prev_vy))
+
+	# --- On-foot collision with traffic cars: gentle push out instead of ghosting through ---
+	if main != null:
+		for tc in main.traffic:
+			if not is_instance_valid(tc):
+				continue
+			var dd: Vector3 = global_position - tc.global_position
+			dd.y = 0.0
+			if dd.length() > 5.0:
+				continue
+			var tf: Vector3 = tc.global_transform.basis.z
+			var tr: Vector3 = tc.global_transform.basis.x
+			var df: float = dd.dot(tf)
+			var dr: float = dd.dot(tr)
+			if absf(df) < tc.length * 0.5 + 0.45 and absf(dr) < tc.width * 0.5 + 0.38:
+				var push_side: float = signf(dr) if absf(dr) > 0.01 else 1.0
+				var out_d: float = tc.width * 0.5 + 0.42 - absf(dr)
+				global_position += tr * push_side * maxf(out_d, 0.05)
+				velocity += tr * push_side * 2.5
+
+	# --- Falling feel (high above ground, dropping fast) ---
+	var falling := (not is_on_floor()) and velocity.y < -9.0 and global_position.y > 5.0
+	_falling_fast = falling
+	if falling:
+		_fall_fov_target = clampf((-velocity.y - 9.0) * 0.55, 0.0, 12.0)
+	else:
+		_fall_fov_target = 0.0
+	if wind_streaks != null:
+		wind_streaks.emitting = falling
 
 	# --- Animation ---
 	var hs := Vector2(velocity.x, velocity.z).length()
+	if hs < 0.08:
+		hs = 0.0
 	rig.update_locomotion(hs, sprinting and hs > 5.0)
 
 	# --- Fire ---
 	var want_fire: bool = Input.is_action_pressed("fire") or (hud != null and bool(hud.btn_fire))
-	if want_fire and fire_cd <= 0.0:
+	if want_fire and fire_cd <= 0.0 and not aiming_disabled():
 		_fire()
 
 	# safety bounds / fell off world
 	if global_position.y < -6.0 or absf(global_position.x) > 320.0 or absf(global_position.z) > 320.0:
 		global_position = spawn_pos
 		velocity = Vector3.ZERO
+
+
+func aiming_disabled() -> bool:
+	return piloting != null
+
+
+func _on_landed(impact_speed: float) -> void:
+	_land_count += 1
+	if impact_speed > 7.0:
+		# camera shake + dust puff scaled with impact speed
+		var strength: float = clampf((impact_speed - 6.0) / 26.0, 0.18, 1.0)
+		shake_camera(maxf(0.35, strength * 1.1))
+		if landing_dust != null:
+			landing_dust.global_position = global_position + Vector3(0.0, 0.12, 0.0)
+			landing_dust.restart()
+			landing_dust.emitting = true
+	if impact_speed > 15.0:
+		# cushioned fall damage: hurts and shakes the screen, but a fall from full health leaves at least 1 HP
+		var dmg: float = (impact_speed - 15.0) * 3.0
+		var new_hp: float = maxf(hp - dmg, 1.0)
+		if new_hp < hp:
+			hp = new_hp
+			if main != null and main.hud != null:
+				main.hud.set_health(hp, max_hp)
+				main.hud.flash_damage()
+			if main != null and hp <= 12.0:
+				main.hud.show_toast("쿠션 착지! HP %d" % int(round(hp)), 1.8)
 
 
 func _try_step(dir: Vector3) -> void:
@@ -279,15 +477,6 @@ func _fire() -> void:
 		main.spawn_tracer(rig.muzzle_world(), end, Color(1.0, 0.85, 0.5))
 
 
-func _toggle_vehicle() -> void:
-	if driving != null:
-		_exit_vehicle()
-	else:
-		var veh = main.get_nearest_vehicle(global_position, 3.6)
-		if veh != null:
-			_enter_vehicle(veh)
-
-
 func _enter_vehicle(veh) -> void:
 	driving = veh
 	veh.set_driver(self)
@@ -324,7 +513,69 @@ func _exit_vehicle() -> void:
 		main.on_player_exited_vehicle(veh)
 
 
+func _enter_helicopter(heli) -> void:
+	piloting = heli
+	rig.visible = false
+	rig.aim_target = false
+	rig.aim_weight = 0.0
+	velocity = Vector3.ZERO
+	collision_layer = 0
+	collision_mask = 0
+	mouse_aim = false
+	in_vehicle_cooldown = 0.45
+	if cam != null:
+		cam.clear_current()
+	heli.set_pilot(self)
+	if main != null:
+		main.on_player_entered_helicopter(heli)
+
+
+func _exit_helicopter(heli) -> void:
+	if heli == null:
+		return
+	var exit_pos: Vector3 = heli.get_exit_position()
+	piloting = null
+	heli.clear_pilot()
+	global_position = exit_pos
+	rotation.y = heli.yaw + PI
+	velocity = Vector3.ZERO
+	collision_layer = LAYER_PLAYER
+	collision_mask = LAYER_WORLD
+	rig.visible = true
+	yaw = heli.yaw + PI
+	pitch = -0.22
+	in_vehicle_cooldown = 0.5
+	if cam != null:
+		cam.make_current()
+	if main != null:
+		main.on_player_exited_helicopter(heli)
+
+
+func on_heli_crashed(crash_pos: Vector3, respawn_pt: Vector3) -> void:
+	piloting = null
+	dead = true
+	respawn_timer = 3.0
+	hp = 0.0
+	respawn_override = respawn_pt
+	rig.visible = false
+	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	global_position = crash_pos
+	if cam_pivot != null:
+		cam_pivot.global_position = global_position + Vector3(0.0, 1.55, 0.0)
+	if cam != null:
+		cam.make_current()
+	if main != null:
+		if main.hud != null:
+			main.hud.set_health(0.0, max_hp)
+			main.hud.show_toast("헬기 폭발! 잠시 후 부활", 2.4)
+		main.on_player_died()
+
+
 func get_vehicle_input() -> Dictionary:
+	# Steering semantics: joystick/A LEFT -> steer +1 -> heading increases -> car turns LEFT
+	# (model forward is +Z, positive yaw rotates +Z toward +X which is the driver's left).
 	var throttle := 0.0
 	var steer_in := 0.0
 	var handbrake := false
@@ -347,7 +598,7 @@ func get_vehicle_input() -> Dictionary:
 
 
 func take_damage(amount: float, _from_pos: Vector3 = Vector3.ZERO, _from = null) -> void:
-	if dead:
+	if dead or piloting != null:
 		return
 	var dmg := amount
 	if driving != null:
@@ -377,14 +628,22 @@ func _die() -> void:
 func _respawn() -> void:
 	dead = false
 	hp = max_hp
-	global_position = spawn_pos
+	if respawn_override != null:
+		global_position = respawn_override
+		rotation.y = 0.0
+		yaw = 0.0
+		respawn_override = null
+	else:
+		global_position = spawn_pos
+		rotation.y = spawn_yaw
+		yaw = spawn_yaw
 	velocity = Vector3.ZERO
-	rotation.y = spawn_yaw
-	yaw = spawn_yaw
 	pitch = -0.22
 	collision_layer = LAYER_PLAYER
 	collision_mask = LAYER_WORLD
 	rig.visible = true
+	if cam != null:
+		cam.make_current()
 	if main != null and main.hud != null:
 		main.hud.set_health(hp, max_hp)
 
@@ -392,6 +651,10 @@ func _respawn() -> void:
 func revive_full() -> void:
 	dead = false
 	hp = max_hp
+	if piloting != null:
+		return
+	if driving != null:
+		_exit_vehicle()
 	global_position = spawn_pos
 	velocity = Vector3.ZERO
 	rotation.y = spawn_yaw
@@ -400,5 +663,10 @@ func revive_full() -> void:
 	collision_layer = LAYER_PLAYER
 	collision_mask = LAYER_WORLD
 	rig.visible = true
+	_fall_fov_target = 0.0
+	if cam != null:
+		cam.make_current()
+		cam.fov = BASE_FOV
+	_fov_cur = BASE_FOV
 	if main != null and main.hud != null:
 		main.hud.set_health(hp, max_hp)

@@ -8,22 +8,22 @@ const ORDER := ["day", "sunset", "night"]
 
 const PRESETS := {
 	"day": {
-		"sun_pitch": -50.0, "sun_yaw": 28.0,
-		"sun_color": Color(1.0, 0.965, 0.90), "sun_energy": 1.45,
-		"sky_top": Color(0.16, 0.42, 0.78), "sky_horizon": Color(0.74, 0.85, 0.96),
-		"ground_horizon": Color(0.72, 0.80, 0.86), "ground_bottom": Color(0.26, 0.30, 0.34),
-		"ambient_color": Color(0.62, 0.72, 0.86), "ambient_energy": 0.62,
-		"fog_color": Color(0.76, 0.85, 0.94), "fog_density": 0.0010,
-		"exposure": 1.0, "night": 0.0, "sky_energy": 1.0,
+		"sun_pitch": -52.0, "sun_yaw": 28.0,
+		"sun_color": Color(1.0, 0.965, 0.90), "sun_energy": 1.12,
+		"sky_top": Color(0.13, 0.35, 0.72), "sky_horizon": Color(0.60, 0.77, 0.93),
+		"ground_horizon": Color(0.55, 0.66, 0.76), "ground_bottom": Color(0.22, 0.26, 0.30),
+		"ambient_color": Color(0.54, 0.66, 0.84), "ambient_energy": 0.44,
+		"fog_color": Color(0.68, 0.80, 0.92), "fog_density": 0.0009,
+		"exposure": 0.95, "night": 0.0, "sky_energy": 1.0,
 	},
 	"sunset": {
 		"sun_pitch": -13.0, "sun_yaw": 72.0,
-		"sun_color": Color(1.0, 0.62, 0.36), "sun_energy": 1.15,
-		"sky_top": Color(0.20, 0.27, 0.52), "sky_horizon": Color(1.0, 0.62, 0.42),
-		"ground_horizon": Color(0.98, 0.66, 0.48), "ground_bottom": Color(0.22, 0.20, 0.26),
-		"ambient_color": Color(0.78, 0.60, 0.58), "ambient_energy": 0.52,
-		"fog_color": Color(0.96, 0.70, 0.54), "fog_density": 0.0020,
-		"exposure": 1.05, "night": 0.35, "sky_energy": 1.0,
+		"sun_color": Color(1.0, 0.60, 0.34), "sun_energy": 1.0,
+		"sky_top": Color(0.17, 0.24, 0.50), "sky_horizon": Color(1.0, 0.60, 0.40),
+		"ground_horizon": Color(0.94, 0.62, 0.44), "ground_bottom": Color(0.18, 0.17, 0.24),
+		"ambient_color": Color(0.70, 0.54, 0.54), "ambient_energy": 0.40,
+		"fog_color": Color(0.92, 0.66, 0.50), "fog_density": 0.0020,
+		"exposure": 1.0, "night": 0.35, "sky_energy": 1.0,
 	},
 	"night": {
 		"sun_pitch": -52.0, "sun_yaw": -38.0,
@@ -32,7 +32,7 @@ const PRESETS := {
 		"ground_horizon": Color(0.08, 0.10, 0.17), "ground_bottom": Color(0.02, 0.03, 0.05),
 		"ambient_color": Color(0.30, 0.38, 0.60), "ambient_energy": 0.36,
 		"fog_color": Color(0.07, 0.10, 0.18), "fog_density": 0.0028,
-		"exposure": 1.12, "night": 1.0, "sky_energy": 0.85,
+		"exposure": 1.18, "night": 1.0, "sky_energy": 0.85,
 	},
 }
 
@@ -59,10 +59,17 @@ func setup(lights: Array) -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.62, 0.72, 0.86)
-	env.ambient_light_energy = 0.62
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
+	env.ambient_light_color = Color(0.54, 0.66, 0.84)
+	env.ambient_light_energy = 0.44
+	# ACES tonemapping (supported by Godot 4.3 GL Compatibility) rolls off bright highlights instead of clipping white.
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.95
+	# sky reflections for glossy glass / vehicle paint (Compatibility-safe; no SSR/SDFGI)
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# subtle global contrast / saturation so daytime reads rich instead of washed out
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.04
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_light_color = Color(0.76, 0.85, 0.94)

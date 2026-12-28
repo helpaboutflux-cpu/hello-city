@@ -35,12 +35,24 @@ var wanted_label: Label
 var pips: Array = []
 var health_bar: ProgressBar
 var speed_label: Label
+var alt_label: Label
+var toast_label: Label
 var prompt_label: Label
 var hint_label: Label
 var time_btns: Dictionary = {}
 var pause_overlay: Control
 var damage_rect: ColorRect
+var fade_rect: ColorRect
 var title_box: Control
+var heli_up_btn
+var heli_down_btn
+var heli_fail_btn
+var btn_heli_up: bool = false
+var btn_heli_down: bool = false
+var _heli_fail_q: bool = false
+var flight_mode: bool = false
+var _toast_tween: Tween
+var _fade_tween: Tween
 var _look_touch_id: int = -1
 var _dmg_tween: Tween
 
@@ -83,31 +95,46 @@ func _mk_label(text: String, size: int, color: Color, font: Font, bold: bool = f
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	if bold:
-		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+		# dark outline + drop shadow so white text stays readable over bright sky/buildings
+		l.add_theme_constant_override("outline_size", maxi(3, int(size * 0.12)))
+		l.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.10, 0.82))
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
 		l.add_theme_constant_override("shadow_offset_x", 0)
 		l.add_theme_constant_override("shadow_offset_y", 2)
 	return l
 
 
 func _build_top_left() -> void:
+	# subtle translucent dark backdrop panel so the white title never washes out on bright sky
+	var panel := PanelContainer.new()
+	panel.name = "TopLeftPanel"
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.offset_left = 14.0
+	panel.offset_top = 12.0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.03, 0.06, 0.12, 0.44)
+	psb.set_corner_radius_all(14)
+	psb.content_margin_left = 14.0
+	psb.content_margin_right = 18.0
+	psb.content_margin_top = 8.0
+	psb.content_margin_bottom = 10.0
+	panel.add_theme_stylebox_override("panel", psb)
+	game_ui.add_child(panel)
+
 	var box := VBoxContainer.new()
 	box.name = "TopLeft"
-	box.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	box.offset_left = 26.0
-	box.offset_top = 18.0
-	box.offset_right = 420.0
-	box.offset_bottom = 210.0
 	box.add_theme_constant_override("separation", 6)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	game_ui.add_child(box)
+	panel.add_child(box)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(row)
-	var title := _mk_label("HELLO CITY", 24, Color(1, 1, 1, 0.96), f_bold, true)
+	var title := _mk_label("HELLO CITY", 24, Color(1, 1, 1, 0.98), f_bold, true)
 	row.add_child(title)
-	var sub := _mk_label("TOMORROW GAMES", 11, Color(1, 1, 1, 0.62), f_med)
+	var sub := _mk_label("TOMORROW GAMES", 11, Color(1, 1, 1, 0.74), f_med)
 	sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(sub)
 
@@ -230,15 +257,44 @@ func _build_center_bottom() -> void:
 	prompt_label.add_theme_stylebox_override("normal", psb)
 	game_ui.add_child(prompt_label)
 
-	hint_label = _mk_label("WASD 이동 · Shift 달리기 · Space 점프 · 마우스 사격/우클릭 조준 · E 탑승 · T 낮/노을/밤 · Esc 일시정지", 13, Color(1, 1, 1, 0.72), f_med)
+	hint_label = _mk_label("WASD 이동 · Shift 달리기 · Space 점프 · 마우스 사격/우클릭 조준 · E 탑승/옥상 · T 낮/노을/밤 · Esc 일시정지", 13, Color(1, 1, 1, 0.76), f_med)
 	hint_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint_label.offset_left = 26.0
-	hint_label.offset_right = 760.0
+	hint_label.offset_right = 920.0
 	hint_label.offset_top = -36.0
 	hint_label.offset_bottom = -12.0
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_label.visible = not touch_mode
 	game_ui.add_child(hint_label)
+
+	# Flight altimeter chip (top-centre, only shown while piloting the helicopter)
+	alt_label = _mk_label("ALT 0 m", 20, Color(1, 1, 1, 0.96), f_bold, true)
+	alt_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	alt_label.offset_left = -150.0
+	alt_label.offset_right = 150.0
+	alt_label.offset_top = 20.0
+	alt_label.offset_bottom = 58.0
+	alt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	alt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var asb := StyleBoxFlat.new()
+	asb.bg_color = Color(0.03, 0.06, 0.12, 0.5)
+	asb.set_corner_radius_all(16)
+	asb.content_margin_top = 4
+	asb.content_margin_bottom = 4
+	alt_label.add_theme_stylebox_override("normal", asb)
+	alt_label.visible = false
+	game_ui.add_child(alt_label)
+
+	toast_label = _mk_label("", 22, Color(1.0, 0.86, 0.52, 1.0), f_bold, true)
+	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_label.offset_left = -280.0
+	toast_label.offset_right = 280.0
+	toast_label.offset_top = 76.0
+	toast_label.offset_bottom = 116.0
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_label.visible = false
+	game_ui.add_child(toast_label)
 
 
 func _build_touch_controls() -> void:
@@ -263,6 +319,33 @@ func _build_touch_controls() -> void:
 	enter_btn.tapped.connect(func(): _interact_q = true)
 	sprint_btn = _mk_touch_button("달리기", false, -376.0, -154.0, 84.0)
 	sprint_btn.tapped.connect(_on_sprint_tapped)
+
+	# Flight-only buttons (shown while piloting the helicopter)
+	heli_up_btn = _mk_touch_button("상승", true, -160.0, -170.0, 116.0)
+	heli_up_btn.down_changed.connect(func(d): btn_heli_up = d)
+	heli_down_btn = _mk_touch_button("하강", true, -286.0, -160.0, 110.0)
+	heli_down_btn.down_changed.connect(func(d): btn_heli_down = d)
+	heli_fail_btn = _mk_touch_button("엔진고장", false, -168.0, -278.0, 108.0)
+	heli_fail_btn.tapped.connect(func(): _heli_fail_q = true)
+	_set_flight_buttons_visible(false)
+
+
+func _set_flight_buttons_visible(on: bool) -> void:
+	if heli_up_btn == null:
+		return
+	heli_up_btn.visible = on
+	heli_down_btn.visible = on
+	heli_fail_btn.visible = on
+	if fire_btn != null:
+		fire_btn.visible = not on
+		aim_btn.visible = not on
+		jump_btn.visible = not on
+		sprint_btn.visible = not on
+	if not on:
+		btn_heli_up = false
+		btn_heli_down = false
+		heli_up_btn.reset_state()
+		heli_down_btn.reset_state()
 
 
 func _mk_touch_button(text: String, hold: bool, off_l: float, off_t: float, sz: float):
@@ -296,6 +379,14 @@ func _build_overlays() -> void:
 	damage_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(damage_rect)
 
+	# Elevator / teleport fade overlay (black, alpha tweened)
+	fade_rect = ColorRect.new()
+	fade_rect.name = "FadeOverlay"
+	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade_rect.color = Color(0.02, 0.03, 0.06, 0.0)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fade_rect)
+
 	# Title intro
 	title_box = CenterContainer.new()
 	title_box.name = "TitleIntro"
@@ -310,7 +401,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.1.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v0.2.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -334,7 +425,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  Phase 1  ·  v0.1.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v0.2.0", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()
@@ -342,8 +433,10 @@ func _build_overlays() -> void:
 	pv.add_child(sp)
 	for line in [
 		"PC  —  WASD 이동 · Shift 달리기 · Space 점프 · 마우스 좌클릭 사격 · 우클릭 조준",
-		"          E 탑승/하차 · T 낮/노을/밤 · Esc 일시정지",
+		"          E 탑승/하차 · 옥상 엘리베이터 · T 낮/노을/밤 · Esc 일시정지",
+		"헬기  —  W/S 전후 · A/D 좌우 회전 · Space 상승 · Shift 하강 · K 엔진 고장 · E 하차",
 		"모바일  —  왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 버튼으로 발사/조준/점프/탑승",
+		"          헬기: 조이스틱 기울기 · 상승/하강 · 엔진고장 버튼",
 	]:
 		var pl := _mk_label(line, 15, Color(1, 1, 1, 0.82), f_med)
 		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -413,6 +506,49 @@ func set_enter_button_label(text: String) -> void:
 		enter_btn.queue_redraw()
 
 
+func set_flight_mode(on: bool) -> void:
+	if flight_mode == on:
+		return
+	flight_mode = on
+	_set_flight_buttons_visible(on)
+	if not on:
+		alt_label.visible = false
+		btn_heli_up = false
+		btn_heli_down = false
+
+
+func set_altitude(alt_m: float, kmh: float) -> void:
+	if alt_m < 0.0:
+		alt_label.visible = false
+		return
+	alt_label.visible = true
+	alt_label.text = "ALT %d m  ·  %d km/h" % [int(round(alt_m)), int(round(kmh))]
+
+
+func show_toast(text: String, secs: float = 2.4) -> void:
+	toast_label.text = text
+	toast_label.visible = true
+	toast_label.modulate.a = 1.0
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_toast_tween.tween_interval(secs)
+	_toast_tween.tween_property(toast_label, "modulate:a", 0.0, 0.45)
+	_toast_tween.tween_callback(func(): toast_label.visible = false)
+
+
+func fade_teleport(callback: Callable) -> void:
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_tween = create_tween()
+	_fade_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_fade_tween.tween_property(fade_rect, "color:a", 1.0, 0.18)
+	_fade_tween.tween_callback(callback)
+	_fade_tween.tween_interval(0.06)
+	_fade_tween.tween_property(fade_rect, "color:a", 0.0, 0.26)
+
+
 func set_time(preset: String) -> void:
 	for k in time_btns.keys():
 		_style_button(time_btns[k], k == preset)
@@ -427,6 +563,35 @@ func flash_damage() -> void:
 	_dmg_tween.tween_property(damage_rect, "color:a", 0.0, 0.45)
 
 
+func reset_touch_state() -> void:
+	_look_touch_id = -1
+	look_delta = Vector2.ZERO
+	move_vec = Vector2.ZERO
+	btn_fire = false
+	btn_aim_held = false
+	sprint_held = false
+	btn_heli_up = false
+	btn_heli_down = false
+	_jump_q = false
+	_interact_q = false
+	_handbrake_q = false
+	_heli_fail_q = false
+	for b in [fire_btn, aim_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
+		if b != null:
+			b.reset_state()
+	if joystick != null:
+		joystick.reset_state()
+	if sprint_btn != null:
+		sprint_btn.active_state = false
+		sprint_btn.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED \
+			or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		reset_touch_state()
+
+
 func _on_time_pressed(preset: String) -> void:
 	if main != null and main.env_ctrl != null:
 		main.env_ctrl.select(preset)
@@ -437,6 +602,7 @@ func toggle_pause() -> void:
 		return
 	if main.selftest_running:
 		return
+	reset_touch_state()
 	is_paused = not is_paused
 	get_tree().paused = is_paused
 	pause_overlay.visible = is_paused
@@ -447,7 +613,7 @@ func toggle_pause() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-# --- queued one-shot inputs consumed by Player ---
+# --- queued one-shot inputs consumed by Player / Helicopter ---
 
 func consume_jump() -> bool:
 	var q := _jump_q
@@ -467,6 +633,24 @@ func consume_handbrake() -> bool:
 	return q
 
 
+func consume_heli_fail() -> bool:
+	var q := _heli_fail_q
+	_heli_fail_q = false
+	return q
+
+
+func _point_over_control(p: Vector2) -> bool:
+	if joystick != null and joystick.visible and joystick.get_global_rect().has_point(p):
+		return true
+	for b in [fire_btn, aim_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
+		if b != null and b.visible and b.get_global_rect().has_point(p):
+			return true
+	for tb in time_btns.values():
+		if tb != null and tb.visible and tb.get_global_rect().has_point(p):
+			return true
+	return false
+
+
 # --- touch look drag (events that miss every control) ---
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -479,9 +663,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
+			if _point_over_control(st.position):
+				return   # never steal a touch that started on a button / joystick
 			if _look_touch_id == -1:
 				_look_touch_id = st.index
-		elif st.index == _look_touch_id:
+		elif st.index == _look_touch_id or _look_touch_id == -1:
 			_look_touch_id = -1
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag

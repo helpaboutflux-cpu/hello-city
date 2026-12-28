@@ -1,5 +1,11 @@
 extends Control
 # Touch / mouse round action button drawn with _draw (no theme assets).
+# Mobile-safe (v0.2):
+#  - handles InputEventScreenTouch directly and IGNORES emulated mouse events
+#    (emulate_mouse_from_touch=true generates both, which would double-fire!)
+#  - desktop real mouse (device 0) still works for editor testing
+#  - resets its pressed state on focus loss / app pause / visibility change so a dropped
+#    finger index can never leave the button stuck white.
 
 signal down_changed(is_down: bool)
 signal tapped()
@@ -19,6 +25,22 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED \
+			or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		reset_state()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		reset_state()
+
+
+func reset_state() -> void:
+	_touch_id = -1
+	if is_down:
+		is_down = false
+		down_changed.emit(false)
+	queue_redraw()
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
@@ -26,10 +48,14 @@ func _gui_input(event: InputEvent) -> void:
 			if _touch_id == -1:
 				_touch_id = st.index
 				_press()
-		elif st.index == _touch_id:
-			_touch_id = -1
-			_release()
+		else:
+			# accept own finger release, or a stray release to unstick a lost finger index
+			if st.index == _touch_id or _touch_id == -1:
+				_touch_id = -1
+				_release()
 	elif event is InputEventMouseButton:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return   # touch is already handled above — never double-fire
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:

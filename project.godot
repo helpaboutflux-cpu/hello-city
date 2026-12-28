@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="Hello City"
-config/description="Hello City v0.1.0 — open-world city sandbox. A Tomorrow Games production."
+config/description="Hello City v0.2.0 — open-world city sandbox. A Tomorrow Games production."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 boot_splash/bg_color=Color(0.0705882, 0.101961, 0.168627, 1)
@@ -23,7 +23,7 @@ window/energy_saving/keep_screen_on=true
 
 [input_devices]
 
-pointing/emulate_mouse_from_touch=false
+pointing/emulate_mouse_from_touch=true
 pointing/emulate_touch_from_mouse=false
 
 [physics]

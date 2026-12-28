@@ -8,6 +8,19 @@ extends Node3D
 
 const TEX := "res://assets/textures/"
 const MDL := "res://assets/models/"
+const TREE_WIND_SHADER := "res://scripts/tree_wind.gdshader"
+const BUILDING_PALETTE := [
+	Color(1.0, 0.95, 0.86),   # warm cream / limestone
+	Color(0.94, 0.87, 0.76),  # sandstone beige
+	Color(0.84, 0.82, 0.78),  # pale stone
+	Color(0.80, 0.87, 0.98),  # cool slate blue glazing
+	Color(0.90, 0.94, 1.0),   # silver glass
+	Color(0.62, 0.64, 0.68),  # charcoal concrete
+	Color(0.88, 0.71, 0.58),  # muted terracotta / brick
+	Color(0.78, 0.85, 0.78),  # soft sage grey
+	Color(0.76, 0.70, 0.64),  # taupe stone
+	Color(0.97, 0.90, 0.78),  # pale ochre
+]
 
 const AVE_HALF := 15.0
 const MEDIAN_HALF := 6.0
@@ -54,6 +67,22 @@ var building_count: int = 0
 var prop_count: int = 0
 var parked_police_spots: Array = []   # [{pos: Vector2, yaw_deg: float}]
 
+# v0.2: dense skyline, tinted buildings, trees, rooftop access & helipads
+var reserved_rects: Array[Rect2] = []
+var tree_positions: Array[Vector3] = []
+var tree_count: int = 0
+var palm_count: int = 0
+var plane_count: int = 0
+var tree_wind_material_count: int = 0
+var ring_building_count: int = 0
+var ring_triangles: int = 0
+var roof_info: Dictionary = {}
+var ground_heli_pad: Vector3 = Vector3.ZERO
+var ground_pad_yaw: float = 0.0
+var _tree_mat_cache: Dictionary = {}
+var _tint_counter: int = 0
+var _rng_fill := RandomNumberGenerator.new()
+
 var geo_root: Node3D
 var buildings_root: Node3D
 var furniture_root: Node3D
@@ -70,6 +99,11 @@ var mat_median: StandardMaterial3D
 var mat_white: StandardMaterial3D
 var mat_yellow: StandardMaterial3D
 var mat_rail: StandardMaterial3D
+var mat_pad: StandardMaterial3D
+var mat_pad_line: StandardMaterial3D
+var mat_glow: StandardMaterial3D
+var mat_dark_metal: StandardMaterial3D
+var mat_ledge: StandardMaterial3D
 
 
 func build() -> void:
@@ -89,8 +123,12 @@ func build() -> void:
 	_build_ground_and_roads()
 	_build_road_markings()
 	_build_buildings()
+	_build_landmark_rooftop()
+	_build_ground_helipad()
+	_build_skyline_ring()
 	_build_overpass()
 	_build_street_furniture()
+	_build_trees()
 	_build_props()
 	_build_static_collision()
 
@@ -124,14 +162,32 @@ func _flatmat(c: Color) -> StandardMaterial3D:
 
 
 func _build_materials() -> void:
-	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.80, 0.80, 0.82), 0.20, "asphalt-normal.jpg", 0.95)
-	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.94, 0.94, 0.94), 0.42, "pavers-normal.jpg", 0.9)
-	mat_concrete = _texmat("concrete-albedo.jpg", Color(0.92, 0.92, 0.90), 0.28, "concrete-normal.jpg", 0.88)
-	mat_grass = _texmat("grass-albedo.jpg", Color(0.78, 0.86, 0.72), 0.07)
-	mat_median = _texmat("grass-albedo.jpg", Color(0.86, 0.93, 0.80), 0.33)
-	mat_white = _flatmat(Color(0.93, 0.93, 0.89))
-	mat_yellow = _flatmat(Color(0.96, 0.78, 0.22))
-	mat_rail = _texmat("concrete-albedo.jpg", Color(1.0, 1.0, 0.98), 0.5, "concrete-normal.jpg", 0.85)
+	# v0.2: darker, contrastier ground albedos + subtle glossy road catchlight (day no longer blows out white).
+	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.66, 0.67, 0.70), 0.20, "asphalt-normal.jpg", 0.68)
+	mat_asphalt.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	mat_asphalt.metallic_specular = 0.55
+	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.72, 0.71, 0.69), 0.42, "pavers-normal.jpg", 0.86)
+	mat_concrete = _texmat("concrete-albedo.jpg", Color(0.76, 0.76, 0.74), 0.28, "concrete-normal.jpg", 0.86)
+	mat_grass = _texmat("grass-albedo.jpg", Color(0.58, 0.70, 0.50), 0.07)
+	mat_median = _texmat("grass-albedo.jpg", Color(0.60, 0.72, 0.50), 0.33)
+	mat_white = _flatmat(Color(0.78, 0.78, 0.73))
+	mat_yellow = _flatmat(Color(0.83, 0.66, 0.20))
+	mat_rail = _texmat("concrete-albedo.jpg", Color(0.80, 0.80, 0.78), 0.5, "concrete-normal.jpg", 0.85)
+	mat_ledge = _texmat("concrete-albedo.jpg", Color(0.70, 0.71, 0.72), 0.5, "concrete-normal.jpg", 0.8)
+	mat_pad = StandardMaterial3D.new()
+	mat_pad.albedo_color = Color(0.16, 0.17, 0.19)
+	mat_pad.roughness = 0.78
+	mat_pad.metallic = 0.05
+	mat_pad_line = _flatmat(Color(0.88, 0.88, 0.84))
+	mat_glow = StandardMaterial3D.new()
+	mat_glow.albedo_color = Color(0.72, 0.95, 1.0)
+	mat_glow.emission_enabled = true
+	mat_glow.emission = Color(0.40, 0.86, 1.0)
+	mat_glow.emission_energy_multiplier = 2.6
+	mat_dark_metal = StandardMaterial3D.new()
+	mat_dark_metal.albedo_color = Color(0.11, 0.13, 0.16)
+	mat_dark_metal.roughness = 0.38
+	mat_dark_metal.metallic = 0.55
 
 
 # ---------------------------------------------------------------------------
@@ -350,6 +406,53 @@ func _model_aabb(inst: Node3D) -> AABB:
 	return out
 
 
+func _gloss_for(file: String) -> Dictionary:
+	# Realistic matte-vs-shiny contrast: glass towers glossy, stone/brick matte.
+	if file.contains("glass_skyscraper"):
+		return {"rough": 0.16, "metal": 0.55, "spec": 0.62}
+	if file.contains("modern_office"):
+		return {"rough": 0.26, "metal": 0.36, "spec": 0.58}
+	if file.contains("japanese"):
+		return {"rough": 0.76, "metal": 0.06, "spec": 0.45}
+	if file.contains("kenney"):
+		return {"rough": 0.56, "metal": 0.14, "spec": 0.5}
+	return {"rough": 0.8, "metal": 0.05, "spec": 0.45}
+
+
+func _next_tint() -> Color:
+	# Deterministic palette walk so neighbouring buildings never share the same tint.
+	var i: int = (_tint_counter * 3 + int(_tint_counter / 2)) % BUILDING_PALETTE.size()
+	_tint_counter += 1
+	return BUILDING_PALETTE[i]
+
+
+func _apply_tint(inst: Node3D, tint: Color, gloss: Dictionary) -> void:
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var src: Material = mi.mesh.surface_get_material(s)
+			if src is StandardMaterial3D:
+				var sm: StandardMaterial3D = src as StandardMaterial3D
+				var mat: StandardMaterial3D = sm.duplicate()
+				var c: Color = sm.albedo_color
+				mat.albedo_color = Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a)
+				if gloss.has("rough"):
+					mat.roughness = float(gloss["rough"])
+				if gloss.has("metal"):
+					mat.metallic = float(gloss["metal"])
+				if gloss.has("spec"):
+					mat.metallic_specular = float(gloss["spec"])
+				mi.set_surface_override_material(s, mat)
+			elif src == null:
+				var mat2 := StandardMaterial3D.new()
+				mat2.albedo_color = tint
+				mat2.roughness = float(gloss.get("rough", 0.8))
+				mat2.metallic = float(gloss.get("metal", 0.05))
+				mi.set_surface_override_material(s, mat2)
+
+
 func _place_model(path: String, cx: float, cz: float, yaw_deg: float, target_h: float, opts: Dictionary = {}) -> Dictionary:
 	var scn: PackedScene = load(path)
 	if scn == null:
@@ -362,6 +465,8 @@ func _place_model(path: String, cx: float, cz: float, yaw_deg: float, target_h: 
 	var s: float = target_h / ab.size.y
 	inst.scale = Vector3(s, s, s)
 	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s, -ab.get_center().z * s)
+	if opts.has("tint") or opts.has("gloss"):
+		_apply_tint(inst, opts.get("tint", Color.WHITE), opts.get("gloss", {}))
 	var holder := Node3D.new()
 	var gy: float = float(opts.get("ground_y", SIDEWALK_Y))
 	holder.position = Vector3(cx, gy, cz)
@@ -400,8 +505,10 @@ func _add_box_collider(pos: Vector3, size: Vector3, yaw: float = 0.0, layer_body
 	(layer_body if layer_body != null else world_body).add_child(cs)
 
 
-func _place_building(file: String, cx: float, cz: float, yaw_deg: float, h: float, collide_h: float = -1.0) -> Dictionary:
-	var d := _place_model(MDL + "buildings/" + file, cx, cz, yaw_deg, h, {"collide": true, "collide_h": (collapse_h(collide_h, h))})
+func _place_building(file: String, cx: float, cz: float, yaw_deg: float, h: float, collide_h: float = -1.0, tint: Color = Color(0, 0, 0, 0)) -> Dictionary:
+	var use_tint: Color = tint if tint.a > 0.0 else _next_tint()
+	var gloss := _gloss_for(file)
+	var d := _place_model(MDL + "buildings/" + file, cx, cz, yaw_deg, h, {"collide": true, "collide_h": (collapse_h(collide_h, h)), "tint": use_tint, "gloss": gloss})
 	building_count += 1
 	return d
 
@@ -411,9 +518,26 @@ func collapse_h(collide_h: float, h: float) -> float:
 
 
 func _build_buildings() -> void:
-	# --- Central north: Glass Skyscraper landmark + plaza ---
-	_place_building("mint_glass_skyscraper.glb", 0.0, -45.0, 0.0, 60.0)
-	_place_building("mint_japanese_building.glb", 23.0, -28.0, 0.0, 18.0)
+	_tint_counter = 0
+	# --- Central north: 60 m glass landmark + fountain plaza (front faces +Z toward the plaza) ---
+	var landmark := _place_building("mint_glass_skyscraper.glb", 0.0, -45.0, 0.0, 60.0, -1.0, Color(0.88, 0.94, 1.0))
+	_place_building("mint_japanese_building.glb", 23.0, -28.0, 0.0, 18.0, -1.0, Color(0.98, 0.86, 0.72))
+	# Dense downtown infill around the glass tower (fountain plaza & tower entrance stay clear)
+	_place_building("mint_modern_office.glb", -21.0, -56.0, 0.0, 40.0, -1.0, Color(0.74, 0.82, 0.94))
+	_place_building("mint_japanese_building.glb", -24.2, -41.5, 0.0, 19.0, -1.0, Color(0.90, 0.72, 0.58))
+	_place_building("mint_glass_skyscraper.glb", 21.5, -57.0, 0.0, 42.0, -1.0, Color(0.84, 0.90, 0.98))
+	_place_building("mint_japanese_building.glb", 24.2, -41.5, 0.0, 20.0, -1.0, Color(0.88, 0.84, 0.76))
+	var lw: float = float(landmark.get("w", 14.9))
+	var ld: float = float(landmark.get("d", 15.2))
+	roof_info = {
+		"cx": 0.0, "cz": -45.0, "w": lw, "d": ld,
+		"top_y": SIDEWALK_Y + 60.0,           # building collider top
+		"deck_y": SIDEWALK_Y + 60.0 + 0.06,    # walkable roof deck top
+		"front_z": -45.0 + ld * 0.5,
+	}
+	# keep the plaza / fountain / tower entrance zone free of further buildings
+	reserved_rects.append(Rect2(-4.8, -45.0 + ld * 0.5 - 0.4, 9.6, 6.6))
+	reserved_rects.append(Rect2(-15.5, -35.5, 11.5, 11.0))
 
 	# --- Police Station (central south block) ---
 	var st_raw_h := 19.36
@@ -426,20 +550,40 @@ func _build_buildings() -> void:
 	# Police forecourt parking spots (cars parked neatly facing the avenue)
 	for px in [-7.4, -2.5, 2.5, 7.4]:
 		parked_police_spots.append({"pos": Vector2(px, 30.6), "yaw_deg": 180.0})
+	# Forecourt + driveway stay open: no buildings in this rectangle
+	reserved_rects.append(Rect2(-15.0, 20.0, 30.0, 42.0))
+	# Dense side buildings on the station block (west & east of the forecourt)
+	_place_building("mint_japanese_building.glb", -22.5, 34.0, 0.0, 18.0)
+	_place_building("mint_japanese_building.glb", -22.5, 55.0, 0.0, 20.0)
+	_place_building("mint_japanese_building.glb", 22.5, 34.0, 0.0, 17.0)
+	_place_building("mint_japanese_building.glb", 22.5, 55.0, 0.0, 21.0)
 
-	# --- Inner corner blocks ---
-	_place_building("mint_modern_office.glb", -74.0, -48.0, 0.0, 54.0)
-	_place_building("mint_japanese_building.glb", -55.5, -28.5, 0.0, 16.0)
-	_place_building("mint_modern_office.glb", 74.0, -48.0, 0.0, 54.0)
-	_place_building("mint_japanese_building.glb", 55.5, -28.5, 0.0, 16.0)
+	# --- Inner corner blocks (packed tight around the landmarks) ---
+	_place_building("mint_modern_office.glb", -74.0, -48.0, 0.0, 54.0, -1.0, Color(0.72, 0.80, 0.93))
+	_place_building("mint_japanese_building.glb", -55.5, -28.5, 0.0, 16.0, -1.0, Color(0.98, 0.85, 0.70))
+	_place_building("mint_japanese_building.glb", -56.8, -53.5, 0.0, 22.0)
+	_place_building("mint_japanese_building.glb", -67.0, -27.5, 0.0, 15.0)
+	_place_building("mint_japanese_building.glb", -84.5, -30.0, 0.0, 18.0)
 
-	_place_building("mint_glass_skyscraper.glb", -70.0, 44.0, 90.0, 58.0)
+	_place_building("mint_modern_office.glb", 74.0, -48.0, 0.0, 54.0, -1.0, Color(0.76, 0.83, 0.95))
+	_place_building("mint_japanese_building.glb", 55.5, -28.5, 0.0, 16.0, -1.0, Color(0.86, 0.74, 0.60))
+	_place_building("mint_japanese_building.glb", 57.0, -53.5, 0.0, 22.0)
+	_place_building("mint_japanese_building.glb", 67.0, -27.5, 0.0, 15.0)
+	_place_building("mint_japanese_building.glb", 84.5, -30.0, 0.0, 18.0)
+
+	_place_building("mint_glass_skyscraper.glb", -70.0, 44.0, 90.0, 58.0, -1.0, Color(0.78, 0.86, 0.98))
 	_place_building("mint_japanese_building.glb", -55.0, 59.0, 0.0, 18.0)
 	_place_building("mint_japanese_building.glb", -84.5, 27.5, 90.0, 14.0)
-	_place_building("mint_modern_office.glb", 74.0, 48.0, 0.0, 54.0)
-	_place_building("mint_japanese_building.glb", 55.0, 28.5, 0.0, 16.0)
+	_place_building("mint_japanese_building.glb", -81.5, 58.0, 0.0, 20.0)
+	_place_building("mint_japanese_building.glb", -56.0, 43.0, 0.0, 22.0)
+	_place_building("mint_japanese_building.glb", -66.0, 57.0, 0.0, 18.0)
 
-	# --- Outer blocks: filler skyline (deterministic RNG) ---
+	_place_building("mint_modern_office.glb", 74.0, 48.0, 0.0, 54.0, -1.0, Color(0.78, 0.80, 0.86))
+	_place_building("mint_japanese_building.glb", 55.0, 28.5, 0.0, 16.0)
+	_place_building("mint_japanese_building.glb", 57.0, 57.0, 0.0, 20.0)
+	_place_building("mint_glass_skyscraper.glb", 56.5, 43.0, 0.0, 38.0)
+
+	# --- Outer blocks: dense packed filler skyline (deterministic RNG) ---
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261228
 	var construction_blocks := [Vector2i(0, 3), Vector2i(4, 0)]
@@ -453,55 +597,366 @@ func _build_buildings() -> void:
 			_fill_outer_block(ci, ri, rng)
 
 
+var _model_size_cache: Dictionary = {}
+
+
+func _model_size(file: String) -> Vector3:
+	if _model_size_cache.has(file):
+		return _model_size_cache[file]
+	var scn: PackedScene = load(MDL + "buildings/" + file)
+	if scn == null:
+		return Vector3(1, 1, 1)
+	var inst: Node3D = scn.instantiate()
+	var ab := _model_aabb(inst)
+	inst.free()
+	var sz := Vector3(maxf(ab.size.x, 0.01), maxf(ab.size.y, 0.01), maxf(ab.size.z, 0.01))
+	_model_size_cache[file] = sz
+	return sz
+
+
 func _fill_outer_block(ci: int, ri: int, rng: RandomNumberGenerator) -> void:
+	# Rejection-packed dense block: mostly cheap Kenney mid/high-rise, at most one Mint Japanese building.
 	var usable := _usable(ci, ri)
-	var cell_w := usable.size.x * 0.5
-	var cell_d := usable.size.y * 0.5
+	var placed := 0
 	var used_japanese := false
-	for gy in 2:
-		for gx in 2:
-			if rng.randf() < 0.14:
-				continue  # leave a small plaza / parking gap
-			var cell := Rect2(usable.position.x + gx * cell_w, usable.position.y + gy * cell_d, cell_w, cell_d).grow(-2.8)
-			var cx := cell.position.x + cell.size.x * 0.5 + rng.randf_range(-1.5, 1.5)
-			var cz := cell.position.y + cell.size.y * 0.5 + rng.randf_range(-1.5, 1.5)
-			var use_jp := (not used_japanese) and rng.randf() < 0.55
-			if use_jp:
-				var h := rng.randf_range(15.0, 24.0)
-				var fp_w := 0.898 * (h / 1.857)
-				var fp_d := 0.630 * (h / 1.857)
-				# separation from neighbours in the same block
-				if _rect_free(Rect2(cx - fp_w * 0.5, cz - fp_d * 0.5, fp_w, fp_d).grow(2.0), usable):
-					_place_building("mint_japanese_building.glb", cx, cz, rng.randf_range(0, 3) * 90.0, h)
-					used_japanese = true
-				continue
-			var file: String = KENNEY_FILLERS[rng.randi() % KENNEY_FILLERS.size()]
-			var kh := rng.randf_range(11.0, 30.0)
-			if file.contains("skyscraper"):
-				kh = rng.randf_range(20.0, 38.0)
-			# measure quickly to keep inside cell
-			var scn: PackedScene = load(MDL + "buildings/" + file)
-			if scn == null:
-				continue
-			var inst: Node3D = scn.instantiate()
-			var ab := _model_aabb(inst)
-			inst.free()
-			var s: float = kh / maxf(ab.size.y, 0.001)
-			var ww: float = ab.size.x * s
-			var dd: float = ab.size.z * s
-			var fr := Rect2(cx - ww * 0.5, cz - dd * 0.5, ww, dd)
-			if fr.position.x < usable.position.x or fr.position.y < usable.position.y or fr.end.x > usable.end.x or fr.end.y > usable.end.y:
-				continue
-			if not _rect_free(fr.grow(1.2), usable):
-				continue
-			_place_building(file, cx, cz, 0.0, kh)
+	var target: int = 10 + (ci * 3 + ri) % 3
+	for attempt in 320:
+		if placed >= target:
+			break
+		var use_jp := (not used_japanese) and rng.randf() < 0.11
+		var file := ""
+		var kh := 18.0
+		if use_jp:
+			file = "mint_japanese_building.glb"
+			kh = rng.randf_range(15.0, 26.0)
+		else:
+			var r := rng.randf()
+			if r < 0.18:
+				file = "kenney_low_detail_building_wide_a.glb"
+				kh = rng.randf_range(13.0, 24.0)
+			elif r < 0.40:
+				var low_names := ["a", "b", "c", "d", "e", "f"]
+				file = "kenney_low_detail_building_" + low_names[rng.randi() % 6] + ".glb"
+				kh = rng.randf_range(16.0, 30.0)
+			else:
+				var sk_names := ["a", "b", "c", "d", "e"]
+				file = "kenney_building_skyscraper_" + sk_names[rng.randi() % 5] + ".glb"
+				kh = rng.randf_range(22.0, 48.0)
+		var sz := _model_size(file)
+		var s: float = kh / sz.y
+		var ww: float = sz.x * s
+		var dd: float = sz.z * s
+		var yaw_deg: float = float(rng.randi() % 4) * 90.0
+		var ex := dd if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else ww
+		var ez := ww if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else dd
+		if ex > usable.size.x - 1.0 or ez > usable.size.y - 1.0:
+			continue
+		var cx := rng.randf_range(usable.position.x + ex * 0.5 + 0.5, usable.end.x - ex * 0.5 - 0.5)
+		var cz := rng.randf_range(usable.position.y + ez * 0.5 + 0.5, usable.end.y - ez * 0.5 - 0.5)
+		var fr := Rect2(cx - ex * 0.5, cz - ez * 0.5, ex, ez).grow(0.85)
+		if not _rect_free(fr, usable):
+			continue
+		_place_building(file, cx, cz, yaw_deg, kh)
+		placed += 1
+		if use_jp:
+			used_japanese = true
 
 
 func _rect_free(r: Rect2, usable: Rect2) -> bool:
+	if r.position.x < usable.position.x or r.position.y < usable.position.y or r.end.x > usable.end.x or r.end.y > usable.end.y:
+		return false
 	for br in building_rects:
 		if br.intersects(r):
 			return false
+	for rr in reserved_rects:
+		if rr.intersects(r):
+			return false
 	return true
+
+
+# ---------------------------------------------------------------------------
+# Rooftop access (glass landmark) + helipad visuals
+# ---------------------------------------------------------------------------
+
+func _add_helipad_visual(center: Vector3, radius: float) -> void:
+	# center = pad surface centre. All meshes are visual only (deck collider already handles standing).
+	var disc := MeshInstance3D.new()
+	var dc := CylinderMesh.new()
+	dc.top_radius = radius
+	dc.bottom_radius = radius
+	dc.height = 0.05
+	dc.radial_segments = 28
+	disc.mesh = dc
+	disc.material_override = mat_pad
+	disc.position = center + Vector3(0.0, 0.03, 0.0)
+	buildings_root.add_child(disc)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 0.42
+	tm.outer_radius = radius - 0.18
+	tm.rings = 28
+	tm.ring_segments = 8
+	ring.mesh = tm
+	ring.material_override = mat_pad_line
+	ring.position = center + Vector3(0.0, 0.065, 0.0)
+	buildings_root.add_child(ring)
+	# White "H" marking lying flat on the pad
+	for sx in [-1.0, 1.0]:
+		var bar := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(0.42, 0.03, radius * 0.95)
+		bar.mesh = bb
+		bar.material_override = mat_pad_line
+		bar.position = center + Vector3(sx * radius * 0.24, 0.07, 0.0)
+		buildings_root.add_child(bar)
+	var cross := MeshInstance3D.new()
+	var cb := BoxMesh.new()
+	cb.size = Vector3(radius * 0.48, 0.03, 0.42)
+	cross.mesh = cb
+	cross.material_override = mat_pad_line
+	cross.position = center + Vector3(0.0, 0.07, 0.0)
+	buildings_root.add_child(cross)
+
+
+func _build_landmark_rooftop() -> void:
+	if roof_info.is_empty():
+		return
+	var cx: float = float(roof_info["cx"])
+	var cz: float = float(roof_info["cz"])
+	var w: float = float(roof_info["w"])
+	var d: float = float(roof_info["d"])
+	var deck_y: float = float(roof_info["deck_y"])
+	var front_z: float = cz + d * 0.5
+	var back_z: float = cz - d * 0.5
+
+	# --- Roof deck slab + collider ---
+	_slab(cx - w * 0.5 - 0.15, cz - d * 0.5 - 0.15, cx + w * 0.5 + 0.15, cz + d * 0.5 + 0.15, deck_y, 0.5, mat_concrete, buildings_root)
+	_add_box_collider(Vector3(cx, deck_y - 2.0, cz), Vector3(w + 0.3, 4.0, d + 0.3))
+
+	# --- Waist-high safety ledges (player jump clears them easily) ---
+	var ledge_h := 0.55
+	var ledge_t := 0.32
+	var lx := w * 0.5 + 0.1
+	var lz := d * 0.5 + 0.1
+	var ledge_defs := [
+		[Vector3(cx, deck_y + ledge_h * 0.5, cz - lz + ledge_t * 0.5), Vector3(w + 0.3, ledge_h, ledge_t)],
+		[Vector3(cx, deck_y + ledge_h * 0.5, cz + lz - ledge_t * 0.5), Vector3(w + 0.3, ledge_h, ledge_t)],
+		[Vector3(cx - lx + ledge_t * 0.5, deck_y + ledge_h * 0.5, cz), Vector3(ledge_t, ledge_h, d + 0.3)],
+		[Vector3(cx + lx - ledge_t * 0.5, deck_y + ledge_h * 0.5, cz), Vector3(ledge_t, ledge_h, d + 0.3)],
+	]
+	for ld in ledge_defs:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = ld[1]
+		mi.mesh = bm
+		mi.material_override = mat_ledge
+		mi.position = ld[0]
+		buildings_root.add_child(mi)
+		_add_box_collider(ld[0], ld[1])
+
+	# --- Helipad on the roof (rear half of the deck) ---
+	var pad_r := clampf(minf(w, d) * 0.5 - 1.6, 3.0, 4.4)
+	var pad_c := Vector3(cx, deck_y, back_z + 2.0 + pad_r)
+	_add_helipad_visual(pad_c, pad_r)
+	roof_info["pad_center"] = pad_c + Vector3(0.0, 0.02, 0.0)
+	roof_info["pad_yaw"] = 0.0
+
+	# --- Rooftop elevator hut (return to ground) ---
+	var hut_x := cx + 3.4
+	var hut_z := front_z - 1.7
+	var hut := MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(2.0, 2.5, 1.4)
+	hut.mesh = hb
+	hut.material_override = mat_dark_metal
+	hut.position = Vector3(hut_x, deck_y + 1.25, hut_z)
+	buildings_root.add_child(hut)
+	_add_box_collider(Vector3(hut_x, deck_y + 1.25, hut_z), Vector3(2.0, 2.5, 1.4))
+	var door := MeshInstance3D.new()
+	var db := BoxMesh.new()
+	db.size = Vector3(1.1, 2.0, 0.08)
+	door.mesh = db
+	door.material_override = mat_glow
+	door.position = Vector3(hut_x, deck_y + 1.05, hut_z - 0.72)
+	buildings_root.add_child(door)
+	var roof_ring := MeshInstance3D.new()
+	var rrc := CylinderMesh.new()
+	rrc.top_radius = 1.05
+	rrc.bottom_radius = 1.05
+	rrc.height = 0.04
+	rrc.radial_segments = 22
+	roof_ring.mesh = rrc
+	roof_ring.material_override = mat_glow
+	roof_ring.position = Vector3(hut_x, deck_y + 0.035, hut_z - 2.1)
+	buildings_root.add_child(roof_ring)
+	roof_info["elevator_roof"] = Vector3(hut_x, deck_y + 0.05, hut_z - 2.1)
+
+	# --- Ground-floor glowing elevator door + entry ring (plaza side of the tower) ---
+	var frame := MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(2.7, 3.3, 0.26)
+	frame.mesh = fb
+	frame.material_override = mat_dark_metal
+	frame.position = Vector3(cx, SIDEWALK_Y + 1.55, front_z + 0.14)
+	buildings_root.add_child(frame)
+	var gdoor := MeshInstance3D.new()
+	var gdb := BoxMesh.new()
+	gdb.size = Vector3(1.9, 2.7, 0.10)
+	gdoor.mesh = gdb
+	gdoor.material_override = mat_glow
+	gdoor.position = Vector3(cx, SIDEWALK_Y + 1.45, front_z + 0.30)
+	buildings_root.add_child(gdoor)
+	var lbl := Label3D.new()
+	lbl.text = "ROOF · 옥상"
+	lbl.font = load("res://assets/fonts/Pretendard-Bold.otf")
+	lbl.font_size = 48
+	lbl.pixel_size = 0.008
+	lbl.modulate = Color(0.85, 0.97, 1.0)
+	lbl.outline_size = 8
+	lbl.outline_modulate = Color(0.02, 0.06, 0.10)
+	lbl.position = Vector3(cx, SIDEWALK_Y + 3.75, front_z + 0.34)
+	buildings_root.add_child(lbl)
+	var gring := MeshInstance3D.new()
+	var grc := CylinderMesh.new()
+	grc.top_radius = 1.05
+	grc.bottom_radius = 1.05
+	grc.height = 0.04
+	grc.radial_segments = 22
+	gring.mesh = grc
+	gring.material_override = mat_glow
+	gring.position = Vector3(cx, SIDEWALK_Y + 0.035, front_z + 2.4)
+	buildings_root.add_child(gring)
+	roof_info["elevator_ground"] = Vector3(cx, SIDEWALK_Y + 0.05, front_z + 2.4)
+
+
+func _build_ground_helipad() -> void:
+	# Ground-level helipad on the plaza east side so the helicopter is easy to find on foot.
+	var c := Vector3(12.0, SIDEWALK_Y, -27.5)
+	_add_helipad_visual(c, 4.5)
+	# thin collision-free deck is the block slab itself (SIDEWALK_Y)
+	ground_heli_pad = c + Vector3(0.0, 0.02, 0.0)
+	ground_pad_yaw = 0.0
+	# keep the pad clear of buildings
+	reserved_rects.append(Rect2(c.x - 5.0, c.z - 5.0, 10.0, 10.0))
+
+
+# ---------------------------------------------------------------------------
+# Distant skyline ring (MultiMesh: 1 draw batch per model, low draw calls)
+# ---------------------------------------------------------------------------
+
+func _ring_file(key: String) -> String:
+	if key == "low_wide":
+		return "kenney_low_detail_building_wide_a.glb"
+	if key.begins_with("low_"):
+		return "kenney_low_detail_building_" + key.substr(4) + ".glb"
+	return "kenney_building_skyscraper_" + key.substr(4) + ".glb"
+
+
+func _build_skyline_ring() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026122902
+	var sk_models := ["a", "b", "c", "d", "e"]
+	var groups: Dictionary = {}
+	var placed_pos: Array = []
+	var tries := 0
+	var target := 86
+	while placed_pos.size() < target and tries < 5000:
+		tries += 1
+		var x := rng.randf_range(-345.0, 345.0)
+		var z := rng.randf_range(-305.0, 305.0)
+		if absf(x) < 174.0 and absf(z) < 150.0:
+			continue
+		if absf(z) < 30.0 and absf(x) < 250.0:
+			continue
+		if absf(absf(x) - 100.0) < 12.0 and absf(z) < 165.0:
+			continue
+		if absf(absf(z) - 75.0) < 12.0 and absf(x) < 185.0:
+			continue
+		var is_low := rng.randf() < 0.24
+		var key := ""
+		var h := 0.0
+		if is_low:
+			key = "low_wide" if rng.randf() < 0.5 else "low_" + ["a", "c", "e"][rng.randi() % 3]
+			h = rng.randf_range(16.0, 30.0)
+		else:
+			key = "sky_" + sk_models[rng.randi() % sk_models.size()]
+			var dist_fade: float = 1.0 - 0.28 * clampf((Vector2(x, z).length() - 175.0) / 190.0, 0.0, 1.0)
+			h = rng.randf_range(34.0, 86.0) * dist_fade
+		var sz := _model_size(_ring_file(key))
+		var s: float = h / sz.y
+		var fp: float = maxf(sz.x, sz.z) * s
+		var ok := true
+		for pp in placed_pos:
+			var pd: float = (pp["pos"] as Vector2).distance_to(Vector2(x, z))
+			var min_sep: float = maxf((fp + float(pp["fp"])) * 0.58 + 2.5, 12.0)
+			if pd < min_sep:
+				ok = false
+				break
+		if not ok:
+			continue
+		placed_pos.append({"pos": Vector2(x, z), "fp": fp})
+		if not groups.has(key):
+			groups[key] = []
+		var yaw_deg: float = float(rng.randi() % 4) * 90.0 + rng.randf_range(-8.0, 8.0)
+		groups[key].append({"x": x, "z": z, "yaw": deg_to_rad(yaw_deg), "s": s, "h": h, "tint": _next_tint()})
+	for key in groups.keys():
+		var file: String = _ring_file(key)
+		var items: Array = groups[key]
+		var scn: PackedScene = load(MDL + "buildings/" + file)
+		if scn == null:
+			continue
+		var tmp: Node3D = scn.instantiate()
+		var mi0: MeshInstance3D = null
+		for m in tmp.find_children("*", "MeshInstance3D", true, false):
+			mi0 = m
+			break
+		if mi0 == null or mi0.mesh == null:
+			tmp.free()
+			continue
+		var base_mesh: Mesh = mi0.mesh.duplicate()
+		var local_xf: Transform3D = mi0.transform
+		tmp.free()
+		var gloss := _gloss_for(file)
+		for s_i in base_mesh.get_surface_count():
+			var src: Material = base_mesh.surface_get_material(s_i)
+			if src is StandardMaterial3D:
+				var mat: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
+				mat.albedo_color = Color.WHITE
+				mat.vertex_color_use_as_albedo = true
+				mat.roughness = float(gloss.get("rough", 0.56))
+				mat.metallic = float(gloss.get("metal", 0.14))
+				mat.metallic_specular = float(gloss.get("spec", 0.5))
+				base_mesh.surface_set_material(s_i, mat)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = base_mesh
+		mm.instance_count = items.size()
+		var tris_per := 0
+		for s_i in base_mesh.get_surface_count():
+			var arrs = base_mesh.surface_get_arrays(s_i)
+			if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] != null:
+				tris_per += int((arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
+			elif arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] != null:
+				tris_per += int((arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
+		for i in items.size():
+			var it: Dictionary = items[i]
+			var b := Basis(Vector3.UP, float(it["yaw"])).scaled(Vector3(float(it["s"]), float(it["s"]), float(it["s"])))
+			mm.set_instance_transform(i, Transform3D(b, Vector3(float(it["x"]), 0.0, float(it["z"]))) * local_xf)
+			var tc: Color = it["tint"]
+			mm.set_instance_color(i, Color(tc.r, tc.g, tc.b, 1.0))
+			var sz := _model_size(file)
+			var ww: float = sz.x * float(it["s"])
+			var dd: float = sz.z * float(it["s"])
+			building_rects.append(Rect2(float(it["x"]) - ww * 0.5, float(it["z"]) - dd * 0.5, ww, dd).grow(0.4))
+			_add_box_collider(Vector3(float(it["x"]), float(it["h"]) * 0.5, float(it["z"])), Vector3(ww, float(it["h"]), dd))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Ring_" + key
+		mmi.multimesh = mm
+		buildings_root.add_child(mmi)
+		ring_building_count += items.size()
+		ring_triangles += tris_per * items.size()
+		building_count += items.size()
 
 
 # ---------------------------------------------------------------------------
@@ -835,17 +1290,7 @@ func _build_street_furniture() -> void:
 		_place_model(tl_path, xc + 7.4, -17.2, 180.0, 4.2, {"parent": furniture_root, "footprint": false})
 		_place_model(tl_path, xc - 7.4, 17.2, 0.0, 4.2, {"parent": furniture_root, "footprint": false})
 
-	# Palms along avenue sidewalks and downtown plaza
-	var palm_paths := [MDL + "props/tree_palm.glb", MDL + "props/tree_palm_tall.glb", MDL + "props/tree_palm_short.glb"]
-	var palm_pts := [
-		Vector2(-140.0, -17.6), Vector2(-87.0, -17.6), Vector2(-52.0, -17.6), Vector2(-17.0, -17.6), Vector2(17.0, -17.6), Vector2(52.0, -17.6), Vector2(87.0, -17.6), Vector2(140.0, -17.6),
-		Vector2(-140.0, 17.6), Vector2(-87.0, 17.6), Vector2(-52.0, 17.6), Vector2(-17.0, 17.6), Vector2(17.0, 17.6), Vector2(52.0, 17.6), Vector2(87.0, 17.6), Vector2(140.0, 17.6),
-		Vector2(-24.0, -26.0), Vector2(24.0, -36.0), Vector2(-24.0, -52.0), Vector2(20.0, -58.0), Vector2(-14.0, 25.0), Vector2(14.0, 25.0),
-	]
-	for i in palm_pts.size():
-		var pp: Vector2 = palm_pts[i]
-		var ph := 6.2 + float(i % 3) * 1.1
-		_place_model(palm_paths[i % palm_paths.size()], pp.x, pp.y, float((i * 67) % 360), ph, {"parent": furniture_root, "footprint": false})
+	# Trees (v0.2): tevy plane trees + Grab3D date palms with GPU wind shader are built in _build_trees()
 
 	# Plaza fountain (central north block, before the Glass Skyscraper)
 	_add_fountain(Vector3(-10.0, SIDEWALK_Y, -29.0))
@@ -903,6 +1348,164 @@ func _add_fountain(pos: Vector3) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Trees (v0.2): tevy plane trees + Grab3D date palms with GPU wind sway shader
+# ---------------------------------------------------------------------------
+
+func _tree_wind_material(src: StandardMaterial3D, role: String, kind: String) -> ShaderMaterial:
+	var key := kind + ":" + role
+	if _tree_mat_cache.has(key):
+		return _tree_mat_cache[key]
+	var mat := ShaderMaterial.new()
+	mat.shader = load(TREE_WIND_SHADER)
+	if src != null:
+		if src.albedo_texture != null:
+			mat.set_shader_parameter("use_texture", 1.0)
+			mat.set_shader_parameter("albedo_tex", src.albedo_texture)
+		else:
+			mat.set_shader_parameter("use_texture", 0.0)
+		mat.set_shader_parameter("albedo_tint", src.albedo_color)
+		var sc := 0.0
+		if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+			sc = maxf(src.alpha_scissor_threshold, 0.35)
+		if sc <= 0.01 and kind == "plane" and role == "leaves":
+			# tevy plane-tree leaves are an alpha-masked leaf atlas — always scissor-cut them
+			sc = 0.5
+		mat.set_shader_parameter("alpha_scissor", sc)
+	else:
+		mat.set_shader_parameter("use_texture", 0.0)
+		mat.set_shader_parameter("albedo_tint", Color(0.32, 0.42, 0.24))
+	if kind == "plane":
+		mat.set_shader_parameter("height_start", 3.4)
+		mat.set_shader_parameter("height_full", 10.6)
+		mat.set_shader_parameter("wind_speed", 1.0)
+		mat.set_shader_parameter("sway_amp", 0.30)
+		mat.set_shader_parameter("flutter_amp", 0.06)
+		if role == "leaves":
+			mat.set_shader_parameter("sway_amp", 0.38)
+			mat.set_shader_parameter("flutter_amp", 0.075)
+		elif role == "branches":
+			mat.set_shader_parameter("flutter_amp", 0.015)
+		else:
+			mat.set_shader_parameter("sway_amp", 0.14)
+			mat.set_shader_parameter("flutter_amp", 0.0)
+		mat.set_shader_parameter("roughness", 0.82)
+		mat.set_shader_parameter("specular", 0.22)
+	else:
+		# Date palm: pin the trunk base, bend & sway the upper fronds more softly
+		mat.set_shader_parameter("height_start", 1.7)
+		mat.set_shader_parameter("height_full", 7.4)
+		mat.set_shader_parameter("wind_speed", 0.9)
+		mat.set_shader_parameter("sway_amp", 0.44)
+		mat.set_shader_parameter("flutter_amp", 0.10)
+		mat.set_shader_parameter("roughness", 0.82)
+		mat.set_shader_parameter("specular", 0.20)
+	_tree_mat_cache[key] = mat
+	tree_wind_material_count += 1
+	return mat
+
+
+func _apply_tree_wind(inst: Node3D, kind: String) -> int:
+	var count := 0
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var nm := String(mi.name).to_lower()
+		var role := "leaves"
+		if nm.contains("trunk"):
+			role = "trunk"
+		elif nm.contains("branch"):
+			role = "branches"
+		for s in mi.mesh.get_surface_count():
+			var src = mi.mesh.surface_get_material(s)
+			var sm: StandardMaterial3D = (src as StandardMaterial3D) if src is StandardMaterial3D else null
+			var wm := _tree_wind_material(sm, role, kind)
+			mi.set_surface_override_material(s, wm)
+			count += 1
+	return count
+
+
+func _place_tree(file: String, kind: String, x: float, z: float, yaw_deg: float, target_h: float, ground_y: float = SIDEWALK_Y) -> void:
+	var path: String = MDL + "trees/" + file
+	var scn: PackedScene = load(path)
+	if scn == null:
+		push_error("WorldBuilder: missing tree " + path)
+		return
+	var inst: Node3D = scn.instantiate()
+	var ab := _model_aabb(inst)
+	if ab.size.y < 0.001:
+		ab = AABB(ab.position, Vector3(1.0, 1.0, 1.0))
+	var s: float = target_h / ab.size.y
+	inst.scale = Vector3(s, s, s)
+	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s, -ab.get_center().z * s)
+	var holder := Node3D.new()
+	holder.position = Vector3(x, ground_y, z)
+	holder.rotation_degrees.y = yaw_deg
+	holder.add_child(inst)
+	furniture_root.add_child(holder)
+	_apply_tree_wind(inst, kind)
+	tree_positions.append(Vector3(x, ground_y, z))
+	tree_count += 1
+	if kind == "palm":
+		palm_count += 1
+	else:
+		plane_count += 1
+
+
+func _tree_spot_blocked(p: Vector2, extra: Array) -> bool:
+	for rt in road_rects:
+		if rt.grow(0.8).has_point(p):
+			return true
+	# police station forecourt & driveway keep-clear (starts inside the block at z = 19)
+	if p.x > -15.0 and p.x < 15.0 and p.y > 18.8 and p.y < 64.0:
+		return true
+	# overpass deck / ramp footprint
+	if absf(p.x) < 168.0 and absf(p.y - _ov_z(p.x)) < 6.2:
+		return true
+	for e in extra:
+		if (e as Vector2).distance_to(p) < 5.0:
+			return true
+	for tp in tree_positions:
+		if Vector2(tp.x, tp.z).distance_to(p) < 5.0:
+			return true
+	return false
+
+
+func _build_trees() -> void:
+	# --- Grab3D date palms along the avenue sidewalks (north / south) + plaza ---
+	var palm_n := [-128.0, -88.0, -54.0, -20.0, 20.0, 54.0, 88.0, 128.0]
+	var palm_s := [-145.0, -110.0, -68.0, -28.0, 28.0, 68.0, 110.0, 145.0]
+	for i in palm_n.size():
+		_place_tree("grab3d_date_palm.glb", "palm", palm_n[i], -17.55, float((i * 73) % 360), 7.4 + float(i % 3) * 0.55)
+	for i in palm_s.size():
+		_place_tree("grab3d_date_palm.glb", "palm", palm_s[i], 17.55, float((i * 131 + 40) % 360), 7.3 + float((i + 1) % 3) * 0.60)
+	var plaza_palms := [Vector2(-24.0, -26.5), Vector2(26.0, -34.5), Vector2(-27.0, -32.5), Vector2(-26.0, 22.8)]
+	for i in plaza_palms.size():
+		var pp: Vector2 = plaza_palms[i]
+		_place_tree("grab3d_date_palm.glb", "palm", pp.x, pp.y, float((i * 97) % 360), 7.8 + float(i % 2) * 0.6)
+	# --- tevy plane trees: LOD1 on the central avenue, LOD2 along the secondary streets ---
+	var plane_lod1 := [
+		Vector2(-122.0, -17.6), Vector2(-12.0, -17.6), Vector2(12.0, -17.6), Vector2(122.0, -17.6),
+		Vector2(-134.0, 17.6), Vector2(-8.0, 17.6), Vector2(8.0, 17.6), Vector2(134.0, 17.6),
+	]
+	for i in plane_lod1.size():
+		var pp: Vector2 = plane_lod1[i]
+		_place_tree("tevy_plane_tree.glb", "plane", pp.x, pp.y, float((i * 113 + 25) % 360), 10.2 + float(i % 2) * 0.6)
+	var plane_lod2: Array = []
+	for x in [-134.0, -70.0, -20.0, 20.0, 70.0, 134.0]:
+		plane_lod2.append(Vector2(x, 67.3))
+		plane_lod2.append(Vector2(x, -67.3))
+	for x in [-134.0, -20.0, 20.0, 134.0]:
+		plane_lod2.append(Vector2(x, 82.7))
+		plane_lod2.append(Vector2(x, -82.7))
+	for i in plane_lod2.size():
+		var pp: Vector2 = plane_lod2[i]
+		if _tree_spot_blocked(pp, plane_lod1):
+			continue
+		_place_tree("tevy_plane_tree_lod2.glb", "plane", pp.x, pp.y, float((i * 59 + 13) % 360), 9.4 + float(i % 3) * 0.5)
+
+
+# ---------------------------------------------------------------------------
 # Props (CC0 tevy/Kenney + CC BY 4.0 NVIDIA SimReady)
 # ---------------------------------------------------------------------------
 
@@ -927,12 +1530,12 @@ func _build_props() -> void:
 	_prop("cafe_chair.glb", -22.6, -35.2, 250.0, 0.88)
 	_prop("picnic_table.glb", 16.0, -37.5, 75.0, 0.80)
 	_prop("cafe_chair.glb", 19.2, -36.2, 200.0, 0.88)
-	_prop("trashcan_blue.glb", 12.5, -30.0, 0.0, 1.05)
-	_prop("trashcan_blue.glb", -6.5, -44.0, 0.0, 1.05)
+	_prop("trashcan_blue.glb", 17.2, -22.0, 0.0, 1.05)
+	_prop("trashcan_blue.glb", -12.8, -32.2, 0.0, 1.05)
 	_prop("plant_bush.glb", -26.0, -24.5, 0.0, 1.2)
 	_prop("plant_bush.glb", 27.0, -50.0, 40.0, 1.2)
-	_prop("plant_bush.glb", -27.0, -60.0, 80.0, 1.2)
-	_prop("plant_bush.glb", 10.0, -24.0, 15.0, 1.2)
+	_prop("plant_bush.glb", 16.5, -21.0, 80.0, 1.2)
+	_prop("plant_bush.glb", -28.5, -46.0, 15.0, 1.2)
 
 	# Sidewalk furniture along the avenue
 	_prop("trashcan_blue.glb", -34.0, -17.4, 0.0, 1.05)

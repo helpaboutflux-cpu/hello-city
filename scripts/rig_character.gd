@@ -17,6 +17,8 @@ var b_upper_l: int = -1
 var b_fore_l: int = -1
 var b_hand_l: int = -1
 var b_head: int = -1
+var b_foot_l: int = -1
+var b_foot_r: int = -1
 
 var idle_anim: String = ""
 var walk_anim: String = ""
@@ -24,6 +26,15 @@ var run_anim: String = ""
 var cur_anim: String = ""
 var has_idle: bool = false
 var anim_speed: float = 0.0
+
+# v0.2: rigs without an idle clip (Grab3D Casual Man) freeze the walk cycle when standing
+# and blend back to a captured neutral standing pose — legs stop mid-stride forever bug fix.
+var standing: bool = false
+var stand_blend: float = 0.0
+var has_stand_pose: bool = false
+var stand_rot: Array = []
+var stand_pos: Array = []
+var neutral_time: float = 0.0
 
 # aim / recoil
 var aim_target: bool = false
@@ -77,6 +88,8 @@ func setup(model_path: String, opts: Dictionary = {}) -> void:
 		cur_anim = idle_anim if has_idle else walk_anim
 		anim.play(cur_anim)
 		anim.advance(0.0)
+		if not has_idle:
+			_build_stand_pose()
 
 
 func _pick(list: Array, cands: Array, fallback: String) -> String:
@@ -98,6 +111,45 @@ func _bind_bones() -> void:
 	b_fore_l = _find(names, ["leftforearm", "forearm_l"])
 	b_hand_l = _find(names, ["lefthand", "hand_l"])
 	b_head = _find(names, ["head"])
+	b_foot_l = _find(names, ["leftfoot", "foot_l", "left_foot"])
+	b_foot_r = _find(names, ["rightfoot", "foot_r", "right_foot"])
+
+
+func _build_stand_pose() -> void:
+	# Sample the walk cycle and pick the passing pose where both feet line up (legs together),
+	# then cache that neutral skeleton pose for standing still.
+	if skel == null or anim == null or walk_anim == "":
+		return
+	if b_foot_l < 0 or b_foot_r < 0:
+		return
+	var an: Animation = anim.get_animation(walk_anim)
+	if an == null:
+		return
+	var dur: float = maxf(an.length, 0.05)
+	var best_t := 0.0
+	var best_score := 1e9
+	var samples := 24
+	for i in samples:
+		var t: float = dur * float(i) / float(samples)
+		anim.play(walk_anim)
+		anim.seek(t, true)
+		var pl: Vector3 = skel.get_bone_global_pose(b_foot_l).origin
+		var pr: Vector3 = skel.get_bone_global_pose(b_foot_r).origin
+		var score: float = absf(pl.z - pr.z) + absf(pl.y - pr.y) * 1.4 + absf(pl.x - pr.x) * 0.2
+		if score < best_score:
+			best_score = score
+			best_t = t
+	anim.play(walk_anim)
+	anim.seek(best_t, true)
+	stand_rot.clear()
+	stand_pos.clear()
+	for i in skel.get_bone_count():
+		stand_rot.append(skel.get_bone_pose_rotation(i))
+		stand_pos.append(skel.get_bone_pose_position(i))
+	has_stand_pose = true
+	neutral_time = best_t
+	anim.play(walk_anim)
+	anim.seek(0.0, true)
 
 
 func _find(names: Array, cands: Array) -> int:
@@ -244,6 +296,7 @@ func update_locomotion(speed: float, running: bool) -> void:
 	if not is_rig or anim == null or walk_anim == "":
 		return
 	if speed < 0.25:
+		standing = true
 		if has_idle:
 			cur_anim = idle_anim
 			anim_speed = 1.0
@@ -251,9 +304,11 @@ func update_locomotion(speed: float, running: bool) -> void:
 			cur_anim = walk_anim
 			anim_speed = 0.0
 	elif running and run_anim != "":
+		standing = false
 		cur_anim = run_anim
 		anim_speed = clampf(speed / 4.6, 0.6, 1.75)
 	else:
+		standing = false
 		cur_anim = walk_anim
 		anim_speed = clampf(speed / 1.55, 0.45, 1.75)
 	if anim.current_animation != cur_anim:
@@ -300,10 +355,20 @@ func _process(delta: float) -> void:
 	if anim != null:
 		if cur_anim != "" and anim.current_animation != cur_anim:
 			anim.play(cur_anim)
-		if anim_speed > 0.02:
-			anim.advance(delta * anim_speed)
+		if standing and not has_idle and has_stand_pose:
+			# freeze the walk cycle and blend the skeleton to the neutral standing pose
+			stand_blend = move_toward(stand_blend, 1.0, delta * 7.0)
 		else:
-			anim.advance(0.005)
+			if anim_speed > 0.02:
+				anim.advance(delta * anim_speed)
+			stand_blend = move_toward(stand_blend, 0.0, delta * 9.0)
+		if not has_idle and has_stand_pose and stand_blend > 0.001 and skel != null:
+			var sw: float = stand_blend * stand_blend * (3.0 - 2.0 * stand_blend)
+			for i in skel.get_bone_count():
+				if i < stand_rot.size():
+					var q: Quaternion = skel.get_bone_pose_rotation(i).slerp(stand_rot[i], sw)
+					skel.set_bone_pose_rotation(i, q)
+					skel.set_bone_pose_position(i, skel.get_bone_pose_position(i).lerp(stand_pos[i], sw))
 	if is_rig and (aim_weight > 0.001 or recoil > 0.001):
 		_apply_aim()
 	_update_attachments(delta)

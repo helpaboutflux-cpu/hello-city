@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.1.0 (Phase 1) by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.2.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -35,6 +35,14 @@ theme of Hello City.
 | `props/shipping_container.glb` | https://tevy.dev/models/shipping-container-20ft (5,752 tris) |
 | `props/cafe_chair.glb` | https://tevy.dev/models/bentwood-cafe-chair (2,124 tris) |
 | `props/picnic_table.glb` | https://tevy.dev/models/picnic-table (240 tris) |
+| `trees/tevy_plane_tree.glb` | https://tevy.dev/models/plane-tree (LOD1, 20,272 tris, 22.4 m tall mature London plane street tree) |
+| `trees/tevy_plane_tree_lod2.glb` | https://tevy.dev/models/plane-tree (LOD2, 4,736 tris — secondary-street distance trees) |
+| `vehicles/helicopter_light.glb` | https://tevy.dev/models/light-helicopter (LOD1, 21,926 tris, 9.8 m long, 10.4 m three-blade main rotor + tail rotor; separate `main_rotor` / `tail_rotor` parts spun in game) |
+
+### Grab3D — CC0 1.0 (https://grab3d.com/models/nature/)
+| In-game file | Source | Notes |
+|---|---|---|
+| `trees/grab3d_date_palm.glb` | Grab3D *Date Palm Tree* (`https://grab3d.com/dl/date-palm-tree/date-palm-tree.glb`, CC0 1.0, no login) | Avenue & plaza palm trees. Original: 19,728 tris, 3× 2048px JPEG textures, 1.7 MB. **Processed for mobile:** welded + simplified ratio 0.35 → **6,904 tris**, textures resized to **1024px** → 0.84 MB. |
 
 ### Grab3D — CC0 1.0 (https://grab3d.com/models/characters/man/)
 | In-game file | Source | Notes |
@@ -83,5 +91,14 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   `KHR_texture_basisu` (KTX2) which Godot 4.3's glTF importer cannot read directly. Each file was
   normalized offline with `gltf-transform` (`copy` → `ktxdecompress` with KTX-Software 4.4.2 `ktx` →
   `dequantize` → resize/JPEG/PNG re-encode). Output GLBs carry no required extensions.
+- **v0.2.0 trees & helicopter**: tevy.dev `plane-tree` (LOD1/LOD2) and `light-helicopter` (LOD1)
+  went through the same meshopt/KTX2 → standard GLB pipeline and were resized to 1024px textures
+  (`_tools/process_v02.sh`). The Grab3D date palm (plain glTF, no extensions) was resized to 1024px
+  and welded + simplified (ratio 0.35) with `gltf-transform`.
+- **Tree wind sway** is a custom Godot 4 vertex shader written for this project
+  (`scripts/tree_wind.gdshader`): height-weighted world-space sway + per-vertex leaf flutter, with a
+  per-instance phase taken from the tree's world position so trees never sway in unison. The tevy
+  plane-tree source carries a `_WIND` custom attribute and `COLOR_0` wind mask; the in-game shader
+  is a lightweight height-based approximation that runs on the GPU (GL Compatibility friendly).
 - Mint GLBs are standard glTF 2.0 (2048px JPEG); they are resized to 1024px for the APK.
-- All audio in the game (none in Phase 1) — not applicable.
+- All audio in the game (none yet) — not applicable.

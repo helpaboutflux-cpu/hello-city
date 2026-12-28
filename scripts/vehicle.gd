@@ -1,6 +1,9 @@
 extends Node3D
 # Arcade car: 4-wheel ground ray sampling (handles the curved overpass & ramps), steering,
 # slope gravity, wheel spin, headlights. Forward is local +Z.
+# Steering sign: input steer +1 = LEFT (heading increases -> +Z turns toward +X = driver's left).
+
+const CarMaterials := preload("res://scripts/car_materials.gd")
 
 var main
 var driver = null
@@ -44,7 +47,13 @@ func setup(main_node, model_path: String) -> void:
 		s = 4.7 / ab.size.z
 	if s != 1.0:
 		inst.scale = Vector3(s, s, s)
-	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s, -ab.get_center().z * s)
+	# Tire-contact lift: keeps the lowest tire rim cleanly ON TOP of the pavement (no clipping);
+	# the Mint Police SUV sits noticeably low so it gets a slightly larger bump.
+	var contact_lift := 0.02
+	if model_path.contains("police_suv"):
+		contact_lift = 0.05
+	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s + contact_lift, -ab.get_center().z * s)
+	CarMaterials.apply(inst)
 	model_root = Node3D.new()
 	model_root.name = "Model"
 	add_child(model_root)
@@ -230,6 +239,20 @@ func _physics_process(delta: float) -> void:
 		heading = rotation.y
 		global_transform.basis = Basis(Vector3.UP, heading)
 	else:
+		# --- Traffic car collision: never ghost through NPC traffic ---
+		if main != null:
+			for tc in main.traffic:
+				if not is_instance_valid(tc):
+					continue
+				var dd: Vector3 = tc.global_position - new_pos
+				dd.y = 0.0
+				var df: float = dd.dot(yaw_basis.z)
+				var dr: float = absf(dd.dot(yaw_basis.x))
+				if absf(df) < length * 0.5 + 2.35 and dr < width * 0.5 + 1.25:
+					vel_fwd = -vel_fwd * 0.12
+					new_pos = global_position
+					heading = rotation.y
+					break
 		new_pos.y = float(g["h"])
 		global_position = new_pos
 		_align_basis(yaw_basis, g["normal"], clampf(delta * 9.0, 0.0, 1.0))
