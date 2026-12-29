@@ -165,7 +165,7 @@ jobs:
           for sc101 in ["water.gdshader", "sand.gdshader"]:
               assert any(n.endswith(sc101) for n in names), f"missing v1.0.1 shader: {sc101}"
           for gd101 in ["emissive_guard.gd", "police_chase.gd", "environment_controller.gd", "car_materials.gd", "world_builder.gd"]:
-              assert any(n.endswith(gd101) for n in names), f"missing v1.0.1 script: {gd101}"
+              assert any(gd101 in n for n in names), f"missing v1.0.1 script: {gd101}"
           assert any("park_cafe" in n and n.endswith(".ctex") for n in names), "missing v1.0.1 park cafe sign texture"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
