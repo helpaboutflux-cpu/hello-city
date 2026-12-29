@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.3.1.apk
-  RELEASE_TAG: v0.3.1
+  APK_NAME: HelloCity-v0.4.0.apk
+  RELEASE_TAG: v0.4.0
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (34 checks, touch UI)
+      - name: Headless self-test (39 checks, touch UI)
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
       - name: Export signed release APK
@@ -107,7 +107,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.3.1.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v0.4.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -115,6 +115,10 @@ jobs:
           assert any("helicopter_light" in n and n.endswith(".scn") for n in names), "missing helicopter model"
           assert any("tevy_plane_tree" in n and n.endswith(".scn") for n in names), "missing plane tree model"
           assert any("grab3d_date_palm" in n and n.endswith(".scn") for n in names), "missing date palm model"
+          assert any("tevy_sedan" in n and n.endswith(".scn") for n in names), "missing new sedan model"
+          assert any("tevy_bus" in n and n.endswith(".scn") for n in names), "missing new city bus model"
+          assert any("shutter.wav" in n and n.endswith(".sample") for n in names), "missing procedural audio"
+          assert any("engine_loop.wav" in n and n.endswith(".sample") for n in names), "missing engine loop audio"
           assert any(n.endswith("tree_wind.gdshader") for n in names), "missing tree wind shader"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
@@ -124,39 +128,41 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.3.1.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.4.0.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.3.1-apk
+          name: HelloCity-v0.4.0-apk
           path: |
-            dist/HelloCity-v0.3.1.apk
-            dist/SHA256SUMS-v0.3.1.txt
+            dist/HelloCity-v0.4.0.apk
+            dist/SHA256SUMS-v0.4.0.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.3.1)
+      - name: Publish GitHub Release (v0.4.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.3.1 — Touch Joystick Hotfix · Night Lighting · Unified Attack (Tomorrow Games)"
+          name: "Hello City v0.4.0 — Smartphone · 20 Vehicles · Night Car Lights · Procedural Sound · Traffic Signals (Tomorrow Games)"
           body: |
-            **Hello City v0.3.1** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v0.4.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.3.1` · versionCode `4` · arm64-v8a · signed release APK
-            - **Touch joystick hotfix (3 stacked bugs)**: HUD `_process()` now publishes `joystick.value` → `hud.move_vec` (it was never assigned); joystick Y axis fixed (screen-up = forward, no inversion); joystick + action buttons now take raw `InputEventScreenTouch/Drag` in `_input()` with multi-touch index tracking + `set_input_as_handled()` (emulated mouse still ignored, no double fire).
-            - **Night lighting**: 141 street-lamp heads get emissive warm bulbs (0 day → 1.07 sunset → 3.30 night) + a 12-light `OmniLight3D` pool that follows the player's nearest lamps (0.84 → 2.60); 9,296 warm yellow / cream window quads (5,080 early + 4,216 late) on per-floor building silhouettes across the whole city (day off, sunset partial dim, night full 2.3 emission); police-station emissive windows follow the same curve. No neon.
-            - **Unified 공격/조준 button**: separate 조준 + 발사 buttons replaced by one 148 px hold button — short tap (< 0.22 s) = 1 immediate shot; hold ≥ 0.22 s = aim while held (white highlight, label `조준`, arm raised); release = 1 shot + aim off; pause/focus loss/heli/reset cancel safely without firing.
-            - Direction checks: walk up=forward/down=back/left=left/right=right; car up=accelerate/left=left/right=right; helicopter up=fwd/left=left yaw/right=right yaw.
-            - Headless self-test: **34/34 PASS** (T1–T28 kept + T29 joystick up→forward & release stop, T30 joystick left→strafe, T31 점프 button, T32 attack tap single shot, T33 attack long-press aim → release shot, T34 day/sunset/night lighting).
-            - Render budget: 1.99 M MeshInstance triangles + 0.30 M MultiMesh = 2.29 M raw (+1.3 %: night-only window + bulb layers).
+            - `com.tomorrowgames.hellocity` · versionName `0.4.0` · versionCode `5` · arm64-v8a · signed release APK
+            - **In-game smartphone** (`scripts/phone_ui.gd` + `phone_button.gd`, `hud.gd`): 폰 toggle below the mini-map → dark phone frame slides up from bottom-right with clock, close ✕, back/home. 5 apps: 시간/날씨 (낮·노을·밤 synced), 빠른 이동 (경찰서 · 센트럴 파크 · 해변 부두 · 옥상 전망대 fade teleport with safe dismount), 차고 (24-entry catalog over 20 models, 6 per page, summon on clear ground in front, max 3 summoned), 카메라 (hides HUD → flash + shutter + `촬영 완료!`, PNG to user://shots/ on device), 설정 (sound mute, wanted clear, controls). Touch controls hide while the phone is open.
+            - **10 new CC0 tevy.dev vehicle models** (LOD2): family sedan, hatchback, SUV, city taxi, yellow taxi, delivery van, pickup, muscle car, city bus (12.4 m), ambulance (7.3 m) + realistic paint palette (silver/white/navy/black/beige/deep green/burgundy/taxi yellow). 20 distinct models total; real metric sizes (only Mint unit cars normalized).
+            - **NPC traffic 7 → 18 cars** (9 models) incl. cross street +40 and outer boulevard; **parked cars 10 → 25** (side streets, beach, park, residential).
+            - **Night vehicle lights**: headlight lenses 0 (day) → 2.6 (night), red tail 0.06 → 1.3 and 2.1 when braking/stopped; shared 8-SpotLight3D headlight pool (4 cars × 2 beams, shadow off) repositioned to the player's car + nearest 3; police light bars alternate red/blue every 0.35 s.
+            - **Procedural sound** (`scripts/sound_manager.gd`, `_tools/gen_audio.py`): 7 self-synthesized 16-bit mono WAVs (274.7 KiB) — footstep (walk/run cadence), gunshot, shutter, engine_loop (speed pitch), heli_loop, city_ambient (beach volume), ui_tap; mute in phone 설정 + pause overlay.
+            - **Working traffic signals** (`scripts/traffic_light.gd`): 4 downtown intersections at x = ±40, 20 s cycle (E-W green 8 s → yellow 2 s → red 10 s, N-S complementary), NPC cars brake smoothly to the stop line on red and pull away on green.
+            - Headless self-test: **39/39 PASS** (T1–T34 kept + T35 smartphone 5 apps, T36 catalog/traffic, T37 night vehicle lights + light bars, T38 sound manager, T39 traffic signals stop & go).
+            - Render budget: 1.70 k MeshInstance (~2.03 M tris) + 0.30 M MultiMesh = 2.33 M raw.
 
-            Install on Android (arm64): download `HelloCity-v0.3.1.apk` and allow install from unknown sources.
+            Install on Android (arm64): download `HelloCity-v0.4.0.apk` and allow install from unknown sources.
             See `CREDITS.md` for CC0 / CC BY 4.0 asset attribution.
           files: |
-            dist/HelloCity-v0.3.1.apk
-            dist/SHA256SUMS-v0.3.1.txt
+            dist/HelloCity-v0.4.0.apk
+            dist/SHA256SUMS-v0.4.0.txt
           fail_on_unmatched_files: true
