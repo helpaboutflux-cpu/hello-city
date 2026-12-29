@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.5.0.apk
-  RELEASE_TAG: v0.5.0
+  APK_NAME: HelloCity-v0.6.0.apk
+  RELEASE_TAG: v0.6.0
 
 jobs:
   build-android:
@@ -93,7 +93,8 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (44 checks, touch UI)
+      - name: Headless self-test (52 checks, touch UI)
+        timeout-minutes: 20
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
       - name: Export signed release APK
@@ -107,7 +108,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.5.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v0.6.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -115,15 +116,25 @@ jobs:
           assert any("helicopter_light" in n and n.endswith(".scn") for n in names), "missing helicopter model"
           assert any("tevy_plane_tree" in n and n.endswith(".scn") for n in names), "missing plane tree model"
           assert any("grab3d_date_palm" in n and n.endswith(".scn") for n in names), "missing date palm model"
-          assert any("tevy_sedan" in n and n.endswith(".scn") for n in names), "missing new sedan model"
-          assert any("tevy_bus" in n and n.endswith(".scn") for n in names), "missing new city bus model"
-          for needle in ["tevy_hospital", "tevy_fire_station", "tevy_town_hall", "tevy_korean_apartment_tower", "tevy_playground_slide_tower", "mint_shopping_mall", "mint_museum", "mint_library", "mint_hotel", "mint_cinema"]:
-              assert any(needle in n for n in names), f"missing v0.5.0 landmark model: {needle}"
-          assert not any("kenney_low_detail_building" in n or "kenney_building_skyscraper" in n for n in names), "boxy Kenney filler building still packed"
-          assert any("apt_gate" in n for n in names), "missing Korean sign texture"
-          assert any("shutter.wav" in n and n.endswith(".sample") for n in names), "missing procedural audio"
-          assert any("engine_loop.wav" in n and n.endswith(".sample") for n in names), "missing engine loop audio"
+          assert any("tevy_sedan" in n and n.endswith(".scn") for n in names), "missing sedan model"
+          # v0.6.0 — 11 new door-equipped CC0 tevy vehicles must be packed
+          for needle in ["tevy_fire_engine", "tevy_minivan", "tevy_supercar", "tevy_classic_coupe", "tevy_offroad_4x4", "tevy_kei_van", "tevy_tow_truck", "tevy_garbage_truck", "tevy_rally_car", "tevy_motorhome", "tevy_semi_truck"]:
+              assert any(needle in n and n.endswith(".scn") for n in names), f"missing v0.6.0 door vehicle model: {needle}"
+          for needle in ["tevy_fire_hydrant", "tevy_mailbox", "tevy_walk_signal", "tevy_blue_hydrangea", "tevy_lavender_clump", "tevy_hazel_shrub", "tevy_red_rose_bush"]:
+              assert any(needle in n and n.endswith(".scn") for n in names), f"missing v0.6.0 street prop: {needle}"
+          for needle in ["tevy_hospital", "tevy_fire_station", "tevy_town_hall", "tevy_korean_apartment_tower", "tevy_playground_slide_tower", "mint_museum", "mint_library", "mint_hotel", "mint_cinema"]:
+              assert any(needle in n for n in names), f"missing landmark model: {needle}"
+          # retired door-less / paper-thin / boxy assets must NOT be packed any more
+          for gone in ["police_bw", "police_suv", "police_futuristic", "sports_bluehour", "sports_skipjack", "tevy_bus", "tevy_hatchback", "tevy_taxi_yellow", "mint_shopping_mall", "storefront_module", "kenney_low_detail_building", "kenney_building_skyscraper"]:
+              assert not any(gone in n for n in names), f"retired asset still packed: {gone}"
+          for needle in ["apt_gate", "dir_city", "dir_hospital", "dir_fire", "dir_beach", "dir_apt", "dir_police", "mall_logo", "mall_ad1", "mall_ad2", "mall_ad3", "mall_ad4"]:
+              assert any(needle in n for n in names), f"missing v0.6.0 sign texture: {needle}"
+          for wav in ["shutter.wav", "engine_loop.wav", "door_open.wav", "door_close.wav"]:
+              assert any(wav in n and n.endswith(".sample") for n in names), f"missing procedural audio: {wav}"
           assert any(n.endswith("tree_wind.gdshader") for n in names), "missing tree wind shader"
+          assert any(n.endswith("sky_shader.gdshader") for n in names), "missing v0.6.0 sky shader"
+          for tex in ["asphalt-rough", "grass-rough", "pavers-rough", "Pretendard-Black"]:
+              assert any(tex in n for n in names), f"missing v0.6.0 resource: {tex}"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
           print(f"APK OK: {len(names)} entries")
@@ -132,47 +143,44 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.5.0.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.6.0.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.5.0-apk
+          name: HelloCity-v0.6.0-apk
           path: |
-            dist/HelloCity-v0.5.0.apk
-            dist/SHA256SUMS-v0.5.0.txt
+            dist/HelloCity-v0.6.0.apk
+            dist/SHA256SUMS-v0.6.0.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.5.0)
+      - name: Publish GitHub Release (v0.6.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.5.0 — Real Landmark Architecture · Korean Apartment Complex · Korean Signs · Streets Pass (Tomorrow Games)"
+          name: "Hello City v0.6.0 — Opening Doors · Big City Map · Street Detail · Korean Signal Poles · Dense NPC · Crisp Colours (Tomorrow Games)"
           body: |
-            **Hello City v0.5.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v0.6.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.5.0` · versionCode `6` · arm64-v8a · signed release APK
-            - **Real CC0 architecture replaces every boxy filler building** (0 Kenney low-detail / skyscraper placements left, files removed): tevy.dev metric LOD1/LOD2 landmarks — Hospital (6 floors, emergency canopy, rooftop helipad at 32.5 m), Fire Station (16 m hose tower + 3 red bays), Town Hall (6-column portico, 30 m clock tower, copper dome), Shopping Mall, Natural History Museum, Modern Library, Hotel, Modern School, Movie Theater, Pencil Building (9-floor retail), Korean Apartment Towers ×4 (20-storey 101–104동), Apartment Blocks, mixed-tenant blocks, villas, corner shops, supermarket shells, village shop, storefront modules, office tower, harbour offices, plus a parked tevy fire-engine model.
-            - **Korean apartment complex (동쪽 113×212 m parcel)**: 4 × 20-storey towers, central park (lawn · walks · pond with rim · pergola · 9 benches · 12 plane trees · 96 hedges · 8 planters · 10 lamps), children's playground (4 rubber safety tiles, slide tower, swing, seesaw, leg swing, benches), community center, low perimeter walls with 정문 (south) + 후문 (north) arch gates and guard house, gate-side shops (convenience · cafe · shop at 정문, restaurant · mart at 후문).
-            - **Korean sign panels** (`tools/gen_signs.py` → 22 PNG textures, 38 panels): 경찰서 · 소방서 · 응급실/병원 · 시청 · 쇼핑몰 · 박물관 · 도서관 · 호텔 · 학교 · 영화관 · 편의점 · 카페 · 마트 · 레스토랑 · 상가 · 커뮤니티 센터 · 101–104동 · HELLO 아파트 gates; matte by day → soft backlight at sunset / night.
-            - **Minimap landmark markers** P·F·H·C·S·M·L·A + apartment complex district; **smartphone 빠른 이동 now 10 destinations** (2-column grid): 경찰서 · 소방서 · 병원 · 시청 · 쇼핑몰 · 박물관 · 아파트 단지 · 센트럴 파크 · 해변 부두 · 옥상 전망대.
-            - **Street detail pass**: curbs on all 19 core blocks + 23 outer parcels, sidewalk hedge borders, parking bays (fire station yellow · hospital ambulance · curbside), 5 bus shelters, crosswalk bollards, 14 planters, 14 benches, 13 bins, 29 extra greenbelt / hills plane trees.
-            - **Real-device graphics fixes** (from the Galaxy S26 v0.4.0 video review):
-              1. street-lamp poles recoloured to charcoal metal (no more white needle pole) and ring lamp rows de-aligned;
-              2. vehicle head/tail lenses shrunk to 0.12·width × 0.055·height and tucked inside the AABB bumper plane (no protruding light boxes);
-              3. overpass deck & T-piers share one straight centerline over the median (z = 0) — every pier has deck above, caps stay inside the median, no lane blocking;
-              4. map detail pass (see above);
-              5. HUD: speed readout and `하차 · E` prompt are separate opaque dark pill chips with a 14 px gap.
-            - Hospital forecourt: 2 parked ambulances; fire-station bays: 2 parked fire engines.
-            - Headless self-test: **44/44 PASS** (T1–T39 kept, T40 real landmarks / apartment / no boxy fillers, T41 minimap markers + 6 new quick-travel spots, T42 sign & emissive night factor + render budget, T43 overpass deck–pier alignment, T44 lens AABB + HUD pills + detail counts).
-            - Render budget: 2,632 MeshInstance (2.40 M tris) + 1.35 M MultiMesh = 3.75 M raw triangles.
+            - `com.tomorrowgames.hellocity` · versionName `0.6.0` · versionCode `7` · arm64-v8a · signed release APK
+            - **문 열리는 차 (100%)**: 32 parked + 28 NPC traffic cars + 2 helicopters all carry real `door_*` pivots (11 new CC0 tevy.dev LOD2 models: fire engine, family minivan, supercar, classic coupe, off-road 4x4, kei van, tow truck, garbage truck, rally car, motorhome, semi truck; 15 door-less models retired). Enter/exit replays a 0.30 s driver-door open → seat → slam shut, with new Python-synthesized `door_open.wav` / `door_close.wav`. Two drivable fire engines in the fire-station bays.
+            - **NPC 차 탑승**: walk up to any of the 28 moving/parked NPC cars → `탑승 · E` → swap to a drivable Vehicle (same model/colour/position, door animation + sound), wanted +1, NPC car respawns far along the route so traffic density stays the same.
+            - **큰 지도**: tap the mini-map → full-screen city map (1024 px baked base, live traffic/officers/helicopters dots, player arrow), landmarks P·F·H·C·S·M·L·A + Korean labels + 센트럴 파크 / 해변 부두 — tap a marker to quick-travel there and close; ✕ or backdrop closes.
+            - **거리 디테일**: junction asphalt boxes fix the grass at intersection centres; zebra crosswalks + stop lines + 32 lane arrows + apartment gate crosswalks; hydrants, mailboxes, pedestrian signals, Korean direction signs, 12 night-glowing bollards (MultiMesh), clipped-hedge & flower-shrub MultiMesh; prop-vs-road clearance audit `road_prop_intrusion == 0`.
+            - **한국형 신호등**: sidewalk pole (6.4 m) + 5.4 m cantilever arm + horizontal RED·YELLOW·GREEN housing with visors + integrated street-lamp arm at 7.5 m (LED warm at night), 4 poles per junction; 20 s cycle unchanged.
+            - **NPC 밀도**: 30 citizens (downtown, mall front, civic plaza, hospital/fire station, Central Park, boardwalk/beach, apartment complex, midtown; culled at 140 m) + 28 traffic cars incl. Hello Ring loop (8) and the outer N–S boulevard in front of the apartment complex.
+            - **3인칭 사격**: camera-centre ray → target point → body faces it → muzzle ballistic ray/tracer; aim zoom; HUD crosshair (tightens when aiming) + 0.14 s hit-marker ✕; citizens & officers flinch, fall 85°, respawn ~13 s; citizen hit → wanted +1.
+            - **색 또렷하게**: custom sky shader (gradient + fbm cumulus + sun disc/halo + stars), ACES tonemap, contrast 1.12 / saturation 1.18, subtle glow, depth fog from 80–90 m; 4-split PSSM shadows to 220 m (bias 0.04, normal_bias 0.8, 2048 map, outer buildings cast shadows); Poly Haven CC0 PBR ground (asphalt 5 m / grass 4.5 m / pavers 3.2 m tiles, albedo+normal+roughness).
+            - **HELLO MALL**: 47 × 30 × 15.5 m wide box department store (stone podium + glass curtain wall + canopy), large HELLO MALL logo + 4 posters (FASHION·BEAUTY / FOOD COURT·CAFE / CINEMA·LOUNGE / HELLO GRAND OPEN), night backlight; all signs re-baked with Pretendard Black (900) + ExtraBold (800).
+            - **버그 수정**: paper-thin storefront sheets removed, bus shelters face the road + readable `BUS · 버스` on both sides, benches/dumpsters/bins moved off the carriageway, palm-base white discs covered with soil tree-pits, and the white rod at screen centre (WindStreaks particle rest quad on cam_pivot) hidden unless falling. No fake lens boxes — the GLB's own lamp materials glow at night / brake.
+            - Headless self-test: **52 checks** T1–T52. Render budget ≈ 3,190 MeshInstance · ≈ 4.0 M raw triangles (limit 5.2 M / 3200 / 1.9 M). Verified headless only — Galaxy S26 real-device frame rate not measured.
 
-            Install on Android (arm64): download `HelloCity-v0.5.0.apk` and allow install from unknown sources.
+            Install on Android (arm64): download `HelloCity-v0.6.0.apk` and allow install from unknown sources.
             See `CREDITS.md` for CC0 asset attribution.
           files: |
-            dist/HelloCity-v0.5.0.apk
-            dist/SHA256SUMS-v0.5.0.txt
+            dist/HelloCity-v0.6.0.apk
+            dist/SHA256SUMS-v0.6.0.txt
           fail_on_unmatched_files: true
