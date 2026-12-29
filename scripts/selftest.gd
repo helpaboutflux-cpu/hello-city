@@ -3799,7 +3799,7 @@ func _run_v10() -> void:
 		await _emu_tap_ui(main.hud.settings_btn)
 		await _wait(0.35)
 		var opened79: bool = st79.is_open and main.hud.settings_open and st79.panel.visible and st79.dim.visible
-		var version79: bool = st79.version_label != null and st79.version_label.text == "Hello City v1.0.0 · Tomorrow Games · Vulkan"
+		var version79: bool = st79.version_label != null and st79.version_label.text == String(st79.VERSION_STR) and st79.version_label.text.contains("Hello City v1.0.1")
 		var hidden79: bool = (not main.hud.joystick.visible) and (not main.hud.attack_btn.visible) and (not main.hud.crosshair.visible)
 		# scheme: joystick then back to wheel through real taps
 		await _tap_ui(st79.scheme_btns["joystick"], 42)
