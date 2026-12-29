@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.6.0.apk
-  RELEASE_TAG: v0.6.0
+  APK_NAME: HelloCity-v0.7.0.apk
+  RELEASE_TAG: v0.7.0
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (52 checks, touch UI)
+      - name: Headless self-test (63 checks, touch UI)
         timeout-minutes: 20
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
@@ -108,7 +108,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.6.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v0.7.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -129,10 +129,16 @@ jobs:
               assert not any(gone in n for n in names), f"retired asset still packed: {gone}"
           for needle in ["apt_gate", "dir_city", "dir_hospital", "dir_fire", "dir_beach", "dir_apt", "dir_police", "mall_logo", "mall_ad1", "mall_ad2", "mall_ad3", "mall_ad4"]:
               assert any(needle in n for n in names), f"missing v0.6.0 sign texture: {needle}"
-          for wav in ["shutter.wav", "engine_loop.wav", "door_open.wav", "door_close.wav"]:
+          for wav in ["shutter.wav", "engine_loop.wav", "door_open.wav", "door_close.wav", "crash.wav", "glass_break.wav", "explosion.wav"]:
               assert any(wav in n and n.endswith(".sample") for n in names), f"missing procedural audio: {wav}"
           assert any(n.endswith("tree_wind.gdshader") for n in names), "missing tree wind shader"
-          assert any(n.endswith("sky_shader.gdshader") for n in names), "missing v0.6.0 sky shader"
+          assert any(n.endswith("sky_shader.gdshader") for n in names), "missing sky shader fallback"
+          # v0.7.0 — 3 Poly Haven HDRI skies, procedural FX textures, legacy duplicate mall sign gone
+          for hdri in ["sky_day.hdr", "sky_sunset.hdr", "sky_night.hdr"]:
+              assert any(hdri in n and n.endswith(".ctex") for n in names), f"missing v0.7.0 HDRI sky: {hdri}"
+          for fx in ["blob_shadow", "glass_crack"]:
+              assert any(fx in n and n.endswith(".ctex") for n in names), f"missing v0.7.0 fx texture: {fx}"
+          assert not any("signs/mall.png" in n for n in names), "legacy duplicate HELLO MALL sign texture still packed"
           for tex in ["asphalt-rough", "grass-rough", "pavers-rough", "Pretendard-Black"]:
               assert any(tex in n for n in names), f"missing v0.6.0 resource: {tex}"
           bad = z.testzip()
@@ -143,44 +149,44 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.6.0.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.7.0.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.6.0-apk
+          name: HelloCity-v0.7.0-apk
           path: |
-            dist/HelloCity-v0.6.0.apk
-            dist/SHA256SUMS-v0.6.0.txt
+            dist/HelloCity-v0.7.0.apk
+            dist/SHA256SUMS-v0.7.0.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.6.0)
+      - name: Publish GitHub Release (v0.7.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.6.0 — Opening Doors · Big City Map · Street Detail · Korean Signal Poles · Dense NPC · Crisp Colours (Tomorrow Games)"
+          name: "Hello City v0.7.0 — Real HDRI Sky · Crash · Rollover · Glass · Explosion · NPC Hit · Light Cones · Blob Shadows · Speed FOV · Occlusion Culling · S26 P0 Fixes · Expressway Detail"
           body: |
-            **Hello City v0.6.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v0.7.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.6.0` · versionCode `7` · arm64-v8a · signed release APK
-            - **문 열리는 차 (100%)**: 32 parked + 28 NPC traffic cars + 2 helicopters all carry real `door_*` pivots (11 new CC0 tevy.dev LOD2 models: fire engine, family minivan, supercar, classic coupe, off-road 4x4, kei van, tow truck, garbage truck, rally car, motorhome, semi truck; 15 door-less models retired). Enter/exit replays a 0.30 s driver-door open → seat → slam shut, with new Python-synthesized `door_open.wav` / `door_close.wav`. Two drivable fire engines in the fire-station bays.
-            - **NPC 차 탑승**: walk up to any of the 28 moving/parked NPC cars → `탑승 · E` → swap to a drivable Vehicle (same model/colour/position, door animation + sound), wanted +1, NPC car respawns far along the route so traffic density stays the same.
-            - **큰 지도**: tap the mini-map → full-screen city map (1024 px baked base, live traffic/officers/helicopters dots, player arrow), landmarks P·F·H·C·S·M·L·A + Korean labels + 센트럴 파크 / 해변 부두 — tap a marker to quick-travel there and close; ✕ or backdrop closes.
-            - **거리 디테일**: junction asphalt boxes fix the grass at intersection centres; zebra crosswalks + stop lines + 32 lane arrows + apartment gate crosswalks; hydrants, mailboxes, pedestrian signals, Korean direction signs, 12 night-glowing bollards (MultiMesh), clipped-hedge & flower-shrub MultiMesh; prop-vs-road clearance audit `road_prop_intrusion == 0`.
-            - **한국형 신호등**: sidewalk pole (6.4 m) + 5.4 m cantilever arm + horizontal RED·YELLOW·GREEN housing with visors + integrated street-lamp arm at 7.5 m (LED warm at night), 4 poles per junction; 20 s cycle unchanged.
-            - **NPC 밀도**: 30 citizens (downtown, mall front, civic plaza, hospital/fire station, Central Park, boardwalk/beach, apartment complex, midtown; culled at 140 m) + 28 traffic cars incl. Hello Ring loop (8) and the outer N–S boulevard in front of the apartment complex.
-            - **3인칭 사격**: camera-centre ray → target point → body faces it → muzzle ballistic ray/tracer; aim zoom; HUD crosshair (tightens when aiming) + 0.14 s hit-marker ✕; citizens & officers flinch, fall 85°, respawn ~13 s; citizen hit → wanted +1.
-            - **색 또렷하게**: custom sky shader (gradient + fbm cumulus + sun disc/halo + stars), ACES tonemap, contrast 1.12 / saturation 1.18, subtle glow, depth fog from 80–90 m; 4-split PSSM shadows to 220 m (bias 0.04, normal_bias 0.8, 2048 map, outer buildings cast shadows); Poly Haven CC0 PBR ground (asphalt 5 m / grass 4.5 m / pavers 3.2 m tiles, albedo+normal+roughness).
-            - **HELLO MALL**: 47 × 30 × 15.5 m wide box department store (stone podium + glass curtain wall + canopy), large HELLO MALL logo + 4 posters (FASHION·BEAUTY / FOOD COURT·CAFE / CINEMA·LOUNGE / HELLO GRAND OPEN), night backlight; all signs re-baked with Pretendard Black (900) + ExtraBold (800).
-            - **버그 수정**: paper-thin storefront sheets removed, bus shelters face the road + readable `BUS · 버스` on both sides, benches/dumpsters/bins moved off the carriageway, palm-base white discs covered with soil tree-pits, and the white rod at screen centre (WindStreaks particle rest quad on cam_pivot) hidden unless falling. No fake lens boxes — the GLB's own lamp materials glow at night / brake.
-            - Headless self-test: **52 checks** T1–T52. Render budget ≈ 3,190 MeshInstance · ≈ 4.0 M raw triangles (limit 5.2 M / 3200 / 1.9 M). Verified headless only — Galaxy S26 real-device frame rate not measured.
+            - `com.tomorrowgames.hellocity` · versionName `0.7.0` · versionCode `8` · arm64-v8a · signed release APK
+            - **실사 HDRI 하늘 (낮/노을/밤)**: Poly Haven CC0 HDRI 3종(1024×512 Radiance HDR) → `PanoramaSkyMaterial` — `sky_day.hdr`(Kloofendal 48d Partly Cloudy: 파란 하늘+구름), `sky_sunset.hdr`(Qwantani Sunset: 금빛 지평선+짙은 남색 천정), `sky_night.hdr`(Kloppenheim 02: 별·달빛 밤하늘). `BG_SKY` + `AMBIENT_SOURCE_SKY` + `REFLECTION_SOURCE_SKY`로 차체·유리·창문에 실제 하늘이 반사됨. 태양 방향은 HDRI 태양 픽셀에서 측정해 일치(낮 -49°, 노을 -8°, 밤 -11.5°). 노출/글로우/안개 재조정(낮 exposure 0.80 · sky energy 1.05 · glow threshold 1.30 · fog 120 m부터)로 하늘이 새하얗게 날아가던 P0 버그 해결.
+            - **흰색 또렷하게**: ACES exposure ≤ 1.05 · `glow_hdr_threshold` ≥ 1.20 · depth fog 120 m 시작 · 대비/채도 유지 — 흰 건물이 파란 하늘 앞에서 칼같이 분리됨.
+            - **자글자글 P0 수정**: 모든 월드 텍스처(아스팔트·보도블록·잔디·콘크리트 + 간판 34종)에 밉맵 활성화 + 16× 이방성 필터링(`anisotropic_filtering_level=4`), 노멀 강도 1.1~1.25 → 0.40~0.45, 타일 스케일 완화, `msaa_3d` 0 (프레임 우선).
+            - **잔디 싱싱한 초록**: `grass-albedo.jpg`를 황갈색(151/131/89)에서 봄 초록(72/163/50)으로 색조 변환 (`tools/make_grass_green.py`).
+            - **프레임 드랍 P0 최적화**: `OccluderInstance3D` BoxOccluder 220개(HELLO MALL 포함) + occlusion culling ON; 소품 70~115 m · 가로등 150 m · 나무 210 m · 건물 170~300 m · 외곽 280 m · 스카이링 420 m 거리 컬링(718개); 소품 230개·가로등·지면·마킹 등 956개 그림자 캐스트 OFF; 그림자 범위 220 → 160 m; 교각 39개를 5개 메시로 병합(고가도로 90 → 22 MeshInstance), clipped hedge 96개 → MultiMesh 1개.
+            - **충돌·파괴·폭발**: 차량↔차량(SAT OBB) 넉백+스핀(최대 7.4 m/s), 양쪽 타격 피해, `crash.wav`; HP 0~100 단계(55 이하 흰 회색 연기 → 25 이하 검은 연기+불꽃 → 0 도달 3초 퓨즈 → 폭발: OmniLight 플래시, 블래스트/파편 파티클, 그을린 차체, 반경 8 m 충격파로 주변 차 밀림+피해·시민/경관 쓰러짐, `explosion.wav`, 탑승자 강제 탈출); 8.5 m/s 이상 충돌 시 창문 균열 텍스처+파편+`glass_break.wav`; 강한 측면 충돌 시 58° 이상 기울어 전복(180°), E 또는 4초 후 자동 복구; 3.2 m/s 이상으로 시민·경관 치면 넉백+쓰러짐+수배 +1.
+            - **모바일 그래픽 3종**: 헤드라이트 빛줄기(가산 `blend_add` 원뿔 220 인스턴스 MultiMesh, 노을/밤에만), 접촉 그림자(blob shadow: 나무·소품 193개 정적 MultiMesh + 전 차량 동적 MultiMesh), 고속 속도감(50 km/h부터 FOV +10° + HUD 스피드 라인).
+            - **검은 차 실루엣 수정**: 차체 도색 최소 명도 보장(0.115), roughness 0.26~0.40, metallic 0.42 + HDRI 하늘 반사.
+            - **야간 간판/몰 P0 수정**: 간판·포스터 `EMISSION_OP_MULTIPLY` × 원본 PNG(밤 0.95, 낮 0) — 밤에 새하얀 백지로 날아가던 문제 해결; HELLO MALL 유리 커튼월은 은은한 따뜻한 발광(0.28/0.46); 중복된 옛 작은 `HELLO MALL SHOPPING MALL` 간판(`mall.png`) 제거; HUD `낮/노을/밤/II` 버튼 모두 반투명 다크 필.
+            - **고가도로 디테일**: 박스거더 3열 + 파시아 + 신축이음 23개, 경사형 뉴저지 방호벽 + 스틸 안전난간 2줄(기둥 1,088개 병합) + 야간 반사판 182개, T형 교각(푸팅→모따기 원뿔형 기둥→가로보→받침 패드 + 노랑/검정 안전띠), 난간 대칭 가로등 180개 + 하부 다운라이트 39개(야간 발광), 상판 아스팔트 밉맵+이방성.
+            - Headless self-test: **63 checks** T1–T63 (T53 HDRI 하늘 3종·환경 설정·프리셋별 톤맵 색, T54 밉맵/이방성/노멀/초록 잔디, T55 도색 명도/반사, T56 오클루더/컬링/그림자/고가도로, T57 충돌 넉백, T58 유리 깨짐, T59 파손 단계/폭발, T60 전복/복구, T61 NPC 치기/수배, T62 빛줄기/접촉그림자/FOV/스피드라인, T63 야간 간판/중복 제거/HUD 필). Render budget ≈ 3,008 MeshInstance · ≈ 4.01 M raw triangles (limit 5.2 M / 3200 / 1.9 M). Verified headless only — Galaxy S26 real-device frame rate / visuals / audio loudness not measured in CI.
 
-            Install on Android (arm64): download `HelloCity-v0.6.0.apk` and allow install from unknown sources.
-            See `CREDITS.md` for CC0 asset attribution.
+            Install on Android (arm64): download `HelloCity-v0.7.0.apk` and allow install from unknown sources.
+            See `CREDITS.md` for CC0 asset attribution (Poly Haven HDRI skies included).
           files: |
-            dist/HelloCity-v0.6.0.apk
-            dist/SHA256SUMS-v0.6.0.txt
+            dist/HelloCity-v0.7.0.apk
+            dist/SHA256SUMS-v0.7.0.txt
           fail_on_unmatched_files: true
