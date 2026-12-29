@@ -108,6 +108,20 @@ var elevator_uses: int = 0
 var ground_respawn_point: Vector3 = Vector3.ZERO
 var _tracers: Array = []
 var _tracer_mat_cache: Dictionary = {}
+# v0.7.0 — headlight light-cone multimesh, vehicle blob-shadow multimesh, explosion shockwave counter
+var hcone_mmi: MultiMeshInstance3D
+var hcone_mat: ShaderMaterial
+var hcone_capacity: int = 220
+var hcone_count: int = 0
+var vblob_mmi: MultiMeshInstance3D
+var vblob_mat: StandardMaterial3D
+var vblob_capacity: int = 128
+var vblob_count: int = 0
+var vehicle_explosion_events: int = 0
+const HCONE_LEN := 6.4
+const HCONE_TOP_R := 0.16
+const HCONE_BOT_R := 1.9
+const VEHICLE_BLOB_ALPHA := 0.55
 
 
 func _ready() -> void:
@@ -137,6 +151,7 @@ func _ready() -> void:
 	_spawn_pedestrians()
 	_spawn_traffic()
 	_spawn_player()
+	_setup_vehicle_fx()
 	if not world.ground_heli_pad.is_zero_approx():
 		ground_respawn_point = world.ground_heli_pad + Vector3(0.0, 0.35, 5.5)
 
@@ -616,6 +631,9 @@ func handle_interact(p) -> void:
 			p._exit_helicopter(h)
 		return
 	if p.driving != null:
+		if bool(p.driving.get("is_flipped")) and not bool(p.driving.get("recovering")) and p.driving.has_method("recover_upright"):
+			p.driving.recover_upright()
+			return
 		p._exit_vehicle()
 		return
 	if p.dead or p.enter_pending != null or p.exit_pending:
@@ -687,6 +705,7 @@ func on_helicopter_exploded(_h, _pos: Vector3) -> void:
 func _process(delta: float) -> void:
 	_sync_vehicle_lights()
 	_update_headlight_pool(delta)
+	_update_vehicle_fx()
 	if sound != null:
 		sound.update_from_game(self)
 	# Wanted heat decay
@@ -709,13 +728,17 @@ func _process(delta: float) -> void:
 		elif player.driving != null:
 			hud.set_flight_mode(false)
 			hud.set_altitude(-1.0, 0.0)
-			hud.set_speed(player.driving.speed_kmh())
-			hud.set_interact("하차 · E")
-			hud.set_enter_button_label("하차")
+			var kmh: float = player.driving.speed_kmh()
+			hud.set_speed(kmh)
+			hud.set_speed_fx(kmh)
+			var flipped: bool = bool(player.driving.get("is_flipped")) and not bool(player.driving.get("recovering"))
+			hud.set_interact("복구 · E" if flipped else "하차 · E")
+			hud.set_enter_button_label("복구" if flipped else "하차")
 		else:
 			hud.set_flight_mode(false)
 			hud.set_altitude(-1.0, 0.0)
 			hud.set_speed(-1)
+			hud.set_speed_fx(0.0)
 			if not player.dead:
 				var it := _find_interact()
 				if String(it["kind"]) != "":
@@ -1027,3 +1050,187 @@ func spawn_tracer(from: Vector3, to: Vector3, color: Color = Color(1, 0.85, 0.5)
 	var mid: Vector3 = (from + to) * 0.5
 	mi.global_transform = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), mid)
 	_tracers.append({"node": mi, "t": 0.07})
+
+
+# ---------------------------------------------------------------------------
+# v0.7.0 — headlight light cones (additive volumetric look), vehicle blob shadows,
+#          explosion shockwave
+# ---------------------------------------------------------------------------
+
+func _setup_vehicle_fx() -> void:
+	# ---- headlight light cones: one additive cone per headlamp, all in a single MultiMesh (1 draw call) ----
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform vec4 cone_color : source_color = vec4(1.0, 0.92, 0.76, 1.0);
+uniform float intensity = 0.62;
+void fragment() {
+	float vf = pow(1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 1.5);
+	float fade = pow(clamp(1.0 - UV.y, 0.0, 1.0), 1.35);
+	float a = intensity * (0.20 + 0.55 * vf + 0.35 * fade) * (0.25 + 0.75 * fade);
+	ALBEDO = cone_color.rgb * a;
+	ALPHA = clamp(a, 0.0, 1.0);
+}
+"""
+	hcone_mat = ShaderMaterial.new()
+	hcone_mat.shader = sh
+	hcone_mat.set_shader_parameter("cone_color", Color(1.0, 0.92, 0.76))
+	hcone_mat.set_shader_parameter("intensity", 0.62)
+	var cone := CylinderMesh.new()
+	cone.top_radius = HCONE_TOP_R
+	cone.bottom_radius = HCONE_BOT_R
+	cone.height = HCONE_LEN
+	cone.radial_segments = 10
+	cone.rings = 1
+	cone.cap_top = false
+	cone.cap_bottom = false
+	cone.material = hcone_mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = cone
+	mm.instance_count = hcone_capacity
+	var zero := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -100.0, 0.0))
+	for i in hcone_capacity:
+		mm.set_instance_transform(i, zero)
+	hcone_mmi = MultiMeshInstance3D.new()
+	hcone_mmi.name = "HeadlightCones"
+	hcone_mmi.multimesh = mm
+	hcone_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hcone_mmi.custom_aabb = AABB(Vector3(-700.0, -60.0, -700.0), Vector3(1400.0, 320.0, 1400.0))
+	hcone_mmi.visibility_range_end = 120.0
+	add_child(hcone_mmi)
+
+	# ---- vehicle contact shadows (blob shadows) under every vehicle / traffic car: 1 dynamic MultiMesh ----
+	vblob_mat = StandardMaterial3D.new()
+	vblob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	vblob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	vblob_mat.albedo_color = Color(0.02, 0.035, 0.06, VEHICLE_BLOB_ALPHA)
+	vblob_mat.albedo_texture = load("res://assets/textures/blob_shadow.png")
+	vblob_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	vblob_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	vblob_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	vblob_mat.render_priority = 1
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.0, 1.0)
+	pm.material = vblob_mat
+	var mm2 := MultiMesh.new()
+	mm2.transform_format = MultiMesh.TRANSFORM_3D
+	mm2.mesh = pm
+	mm2.instance_count = vblob_capacity
+	for i in vblob_capacity:
+		mm2.set_instance_transform(i, zero)
+	vblob_mmi = MultiMeshInstance3D.new()
+	vblob_mmi.name = "VehicleBlobShadows"
+	vblob_mmi.multimesh = mm2
+	vblob_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vblob_mmi.custom_aabb = AABB(Vector3(-700.0, -20.0, -700.0), Vector3(1400.0, 80.0, 1400.0))
+	add_child(vblob_mmi)
+
+
+func _all_fx_cars() -> Array:
+	var out: Array = []
+	for v in vehicles:
+		if is_instance_valid(v):
+			out.append(v)
+	for t in traffic:
+		if is_instance_valid(t):
+			out.append(t)
+	return out
+
+
+func _update_vehicle_fx() -> void:
+	if hcone_mmi == null or vblob_mmi == null:
+		return
+	var cars := _all_fx_cars()
+	var night_on: bool = env_ctrl != null and env_ctrl.night_factor > 0.18
+	var zero := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -100.0, 0.0))
+	var hmm: MultiMesh = hcone_mmi.multimesh
+	var vmm: MultiMesh = vblob_mmi.multimesh
+	var hi := 0
+	var vi := 0
+	var cone_local := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, -(HCONE_LEN * 0.5 + 0.1)))
+	for car in cars:
+		var destroyed: bool = bool(car.get("destroyed"))
+		# ---- blob shadow ----
+		if vi < vblob_capacity:
+			if destroyed:
+				vmm.set_instance_transform(vi, zero)
+			else:
+				var yaw: float = car.rotation.y
+				var sx: float = float(car.width) * 1.65
+				var sz: float = float(car.length) * 1.18
+				var b := Basis(Vector3.UP, yaw).scaled(Vector3(sx, 1.0, sz))
+				var p: Vector3 = car.global_position + Vector3(0.0, 0.04, 0.0)
+				vmm.set_instance_transform(vi, Transform3D(b, p))
+			vi += 1
+		# ---- headlight cones (night / sunset only) ----
+		for side in [-1.0, 1.0]:
+			if hi < hcone_capacity:
+				if night_on and not destroyed:
+					var xf: Transform3D = car.headlight_local_xform(side)
+					hmm.set_instance_transform(hi, xf * cone_local)
+				else:
+					hmm.set_instance_transform(hi, zero)
+				hi += 1
+	while hi < hcone_capacity:
+		hmm.set_instance_transform(hi, zero)
+		hi += 1
+	while vi < vblob_capacity:
+		vmm.set_instance_transform(vi, zero)
+		vi += 1
+	hcone_count = cars.size() * 2
+	vblob_count = cars.size()
+	hcone_mmi.visible = night_on
+	vblob_mmi.visible = true
+
+
+func on_vehicle_exploded(veh) -> void:
+	# v0.7.0 explosion shockwave: nearby cars are blown away + damaged, people within the blast are knocked down
+	vehicle_explosion_events += 1
+	if veh == null or not is_instance_valid(veh):
+		return
+	var pos: Vector3 = veh.global_position
+	var radius := 8.0
+	for v in vehicles:
+		if not is_instance_valid(v) or v == veh:
+			continue
+		var d: Vector3 = v.global_position - pos
+		d.y = 0.0
+		if d.length() > radius:
+			continue
+		var dir: Vector3 = d.normalized() if d.length() > 0.05 else Vector3(1.0, 0.0, 0.0)
+		var fall: float = clampf(1.0 - d.length() / radius, 0.0, 1.0)
+		v.apply_impact(dir * (9.0 * fall + 3.0), 0.0, 14.0 * fall + 4.0)
+	for t in traffic:
+		if not is_instance_valid(t):
+			continue
+		var d2: Vector3 = t.global_position - pos
+		d2.y = 0.0
+		if d2.length() > radius:
+			continue
+		var dir2: Vector3 = d2.normalized() if d2.length() > 0.05 else Vector3(1.0, 0.0, 0.0)
+		var fall2: float = clampf(1.0 - d2.length() / radius, 0.0, 1.0)
+		t.apply_impact(dir2 * (8.0 * fall2 + 2.5), 0.0, 12.0 * fall2 + 3.0)
+	for p in pedestrians:
+		if not is_instance_valid(p) or p.down:
+			continue
+		var d3: Vector3 = p.global_position - pos
+		d3.y = 0.0
+		if d3.length() < radius:
+			p.take_damage(999.0, pos, veh)
+			p.hit_by_car_count += 1
+			p.knock_vel = (d3.normalized() if d3.length() > 0.05 else Vector3(1.0, 0.0, 0.0)) * 8.0 * clampf(1.0 - d3.length() / radius, 0.2, 1.0)
+	for o in officers:
+		if not is_instance_valid(o) or o.state == 3:
+			continue
+		var d4: Vector3 = o.global_position - pos
+		d4.y = 0.0
+		if d4.length() < radius:
+			o.take_damage(220.0, pos, veh)
+	if player != null and not player.dead and player.piloting == null and player.driving != veh:
+		var dp: Vector3 = player.global_position - pos
+		if dp.length() < radius:
+			var fallp: float = clampf(1.0 - dp.length() / radius, 0.0, 1.0)
+			player.shake_camera(0.7 + 0.5 * fallp)
+			if player.driving == null:
+				player.take_damage(22.0 * fallp)

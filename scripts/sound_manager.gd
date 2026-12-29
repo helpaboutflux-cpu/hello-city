@@ -6,9 +6,9 @@ extends Node
 # `muted` is the single user-facing switch (phone 설정 app + pause overlay).
 
 const AUDIO := "res://assets/audio/"
-const TRACKS := ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close"]
+const TRACKS := ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]
 const LOOP_TRACKS := ["engine_loop", "heli_loop", "city_ambient"]
-const ONE_SHOT_TRACKS := ["footstep", "gunshot", "shutter", "ui_tap", "door_open", "door_close"]
+const ONE_SHOT_TRACKS := ["footstep", "gunshot", "shutter", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]
 
 var muted: bool = false
 var streams: Dictionary = {}        # name -> AudioStream
@@ -147,6 +147,19 @@ func play_door_open() -> void:
 
 func play_door_close() -> void:
 	play("door_close", -3.0, 1.0)
+
+
+func play_crash(vol_db: float = -3.0) -> void:
+	# v0.7.0: vehicle collision crunch (pitch varies slightly so repeated hits don't machine-gun)
+	play("crash", vol_db, 0.94 + 0.10 * float(int(play_count.get("crash", 0)) % 3) / 2.0)
+
+
+func play_glass_break(vol_db: float = -4.0) -> void:
+	play("glass_break", vol_db, 0.96 + 0.08 * float(int(play_count.get("glass_break", 0)) % 3) / 2.0)
+
+
+func play_explosion(vol_db: float = 0.0) -> void:
+	play("explosion", vol_db, 1.0)
 
 
 func set_engine(active: bool, speed01: float = 0.0) -> void:

@@ -1,4 +1,4 @@
-# Hello City — v0.6.0
+# Hello City — v0.7.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,65 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.6.0` → `HelloCity-v0.6.0.apk` (versionCode 7)
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.7.0` → `HelloCity-v0.7.0.apk` (versionCode 8)
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.6.0 — 문 열리는 차 · 큰 지도 · 거리 디테일 · 한국형 신호등 · 촘촘한 NPC · 3인칭 사격
+## What's new in v0.7.0 — HDRI Sky · 충돌/전복/유리깨짐/폭발 · NPC 치기 · 빛줄기/접촉그림자/속도감 · 오클루전 컬링 · 실기기 P0 수정 · 고가도로
+
+> User requests: *"난 HDRI SKY가 꼭 되면 좋겠거든"*, *"충돌도 나고 차도 부셔지고 폭발도 되고 창문도 깨지고 차도 밀리고 뒤집어지고 npc 사람도 칠 수 있게 해줘"*, plus real-device Galaxy S26 feedback
+> (6058 / 6061 / 6064): *"그래픽은 괜찮은데 움직일때 자글자글한거랑 하늘이 안보이는 문제, 프레임이 좀 떨어지는 문제, 잔디를 초록색으로 바꿔줘"*, *"흰색을 또렷하게"*, *"다리도 좀 개선해줘"*.
+
+### 1) Real Poly Haven CC0 HDRI sky (day / sunset / night) — replaces the white-blown procedural sky
+- **3 real HDRI panoramas** (1024 × 512 Radiance HDR, half-float, CC0 — see `CREDITS.md`): `sky_day.hdr` (Kloofendal 48d Partly Cloudy: blue sky + cumulus + sun), `sky_sunset.hdr` (Qwantani Sunset: deep-blue zenith + golden-orange horizon), `sky_night.hdr` (Kloppenheim 02: dark navy night, stars, moon glow) on a **`PanoramaSkyMaterial`** (the `gl_compatibility`-safe path; the v0.6 procedural sky shader rendered pure white on the S26 and is kept only as automatic fallback).
+- **`background_mode = BG_SKY`, `ambient_light_source = AMBIENT_SOURCE_SKY`, `reflected_light_source = REFLECTION_SOURCE_SKY`** — car paint / glass / windows now mirror the real HDRI sky.
+- **Exposure / glow / fog retuned per preset** so the sky never blows out: day exposure 0.80 · sky energy 1.05 · glow threshold 1.30 · fog from 120 m / density 0.32 / `fog_sky_affect 0.04`; sunset energy 0.30 · exposure 0.95; night energy 0.50 · exposure 1.05. T53 tone-maps the actual HDR pixels per preset: day sky mean sRGB ≈ (153,168,197) blue with 2.9 % white cloud (was 100 % white), sunset horizon pixel warm (R>B) + deep-blue top, night mean ≈ (66,79,99) navy with 0.1 % white.
+- **Sun/moon direction matches the HDRI sun** (measured offline with `tools/hdr_tool.py`): day pitch −49° yaw 144.5°, sunset −8° yaw 176.4°, night −11.5° yaw 144.3°.
+- **Crisp whites**: ACES exposure ≤ 1.05, `glow_hdr_threshold ≥ 1.20` (walls/signs no longer bloom), saturation 1.18, contrast 1.10, depth fog starts at 120 m.
+- **HUD `낮 / 노을 / 밤 / II` buttons** now sit on translucent dark pills (active = emerald-dark with accent ring, white text) — always readable against the bright sky (T63).
+
+### 2) Anti-shimmer PBR ground + fresh emerald grass (real-device 6058 "자글자글")
+- **Mipmaps enabled on every world texture** (asphalt / pavers / grass / concrete albedo + normal + rough, and all 34 sign PNGs; they were `mipmaps/generate=false`) + **16× anisotropic filtering** (`texture_filter = LINEAR_WITH_MIPMAPS_ANISOTROPIC`, project `anisotropic_filtering_level = 4`) (T54).
+- **Normal strength softened 1.1–1.25 → 0.40–0.45**, ground tile scale relaxed (asphalt 5 → 6.2 m, pavers 3.2 → 4.2 m, grass 4.5 → 5.5 m, concrete 3.6 → 5 m); `msaa_3d` 1 → 0 (frame-rate first: mipmaps + aniso do the real anti-aliasing work).
+- **Fresh emerald grass**: `grass-albedo.jpg` hue-shifted from dry yellow-brown savanna (mean sRGB 151/131/89) to vivid spring green (mean 72/163/50) by `tools/make_grass_green.py`; median strips share the new turf (T54).
+
+### 3) Frame-rate pass (real-device "프레임이 좀 떨어지는 문제")
+- **`OccluderInstance3D` (`BoxOccluder3D`) × 220** behind core landmarks, HELLO MALL, outer districts and the skyline ring; `rendering/occlusion_culling/use_occlusion_culling = true` (T56).
+- **Distance culling everywhere**: street props 70 / 115 m, lamp poles & small furniture 70–150 m, hedges 120 m, trees 210 m, buildings 170–300 m, outer districts 280 m (was 560), ring 420 m, tree groves 220 m, benches 130 m, street lamps 320 m (was 540) — 718 world meshes culled (T56).
+- **Shadows only where they matter**: all 230 street props + 49 light poles + every ground slab / road marking no longer cast shadows (956 casters switched off); buildings / trees / vehicles keep them; **shadow range 220 → 160 m** (4-split PSSM, 2048 map, tighter near split).
+- **Merges**: 39 T-piers rebuilt into 5 merged meshes (overpass 90 → 22 MeshInstances), 96 clipped-hedge modules → 1 MultiMesh, headlight cones + vehicle blob shadows are 1 dynamic MultiMesh each. MeshInstance 3150 → ~3008.
+
+### 4) Vehicle crash physics: knock-back · rollover · glass · smoke → fire → explosion
+- **Vehicle ↔ vehicle collisions (SAT OBB)**: player car vs 28 NPC traffic cars and every parked/driven vehicle — impulse + yaw spin pushes the other car away (`knock_vel`, `knock_spin`, up to 7.4 m/s in T57), both take impact damage, `crash.wav` plays; no more "-12 % and stop".
+- **HP 0–100 with stages**: ≤ 55 grey-white smoke → ≤ 25 black smoke + flames → 0 HP starts a **3 s fuse** → **explosion**: pre-placed `OmniLight3D` flash (energy 11, decays 0.4 s), one-shot blast + shard `CPUParticles3D`, scorched charcoal body, **shockwave** (8 m: neighbour cars pushed + damaged, citizens/officers knocked down), `explosion.wav`, and the driving player is thrown out (+burn damage) (T59).
+- **Glass shatter** ≥ 8.5 m/s: every `glass` surface swaps to the spider-web `glass_crack.png` chart, shards burst, `glass_break.wav` (T58).
+- **Rollover**: strong lateral impact (> 4.5 m/s lateral impulse) or a high-speed wall hit tips the car past 58°, it flips (roll 180°), throttle is ignored while flipped, toast warns, and **E or 4 s auto-recovery** rights it upright (T60).
+- **Run over citizens / officers** (≥ 3.2 m/s): knocked down + thrown (slides ~2 m), `crash.wav`, wanted +1, car hit counter (T61).
+
+### 5) Mobile-friendly visuals: light cones · blob shadows · speed sensation
+- **Headlight light cones**: one additive `blend_add` Fresnel/distance-fade cone per headlamp in a single MultiMesh (220 instances), visible only at sunset / night, follows every car & traffic car (T62).
+- **Contact blob shadows**: one static MultiMesh of soft radial decals under 193 trees & props (`blob_shadow.png`, +0.035 m) + a dynamic MultiMesh under every vehicle (128 slots), replacing SSAO (T62).
+- **High-speed feel**: FOV opens +up to 10° from 50 km/h (full at 100 km/h) + subtle radial speed lines at the screen edges from the HUD (T62: 93 km/h → FOV 74.7° from 68°).
+
+### 6) Vehicle paint fix (real-device 6058/6061 "검은 차 완전 실루엣")
+- Paint albedo now has a guaranteed minimum brightness (cool graphite floor 0.115), `roughness` clamped 0.26–0.40, `metallic` 0.42; combined with HDRI sky reflections the dark-Navy police car and black 4×4 read as painted metal with highlights instead of `#000000` (T55).
+
+### 7) Night sign / HELLO MALL / duplicate sign fixes (real-device 6064 / 6061)
+- **Sign & poster material**: `emission_operator = EMISSION_OP_MULTIPLY` × the sign PNG (white-ADD had turned every poster/logo into a blank white sheet at night); night energy 0.95, day 0 — logos and posters stay sharp and colourful when backlit (T63).
+- **HELLO MALL curtain wall / show window**: soft warm interior glow (base 0.24 / 0.40 → 0.28 / 0.46 at night) instead of white wallpaper (T63).
+- **Duplicate small "HELLO MALL SHOPPING MALL" sign removed** (`mall.png` + `_build_signs` placement) — only the big HELLO MALL logo + 4 posters + side banners remain (T63).
+
+### 8) Expressway (고가도로) detail upgrade
+- **Box-girder deck**: 3 longitudinal concrete girders under the slab (4,896 tris), edge fascia lips, cross diaphragms, 23 expansion-joint bands on the deck.
+- **New-Jersey barriers + railings**: sloped concrete barriers, 2 rows of steel safety pipe + 1,088 posts (one merged mesh), 182 night reflector delineators.
+- **T-piers**: footing → chamfered collar → tapered column → cap beam → 4 rubber bearing pads, yellow/black hazard band, merged into 5 meshes (no per-pier nodes); colliders and `pillar_positions` unchanged (T43 still 39/39).
+- **Overpass lighting**: 180 symmetric railing lamp masts (emissive at night via `mat_ov_lamp`) + 39 under-bridge downlight strips; no extra real-time OmniLights. Deck asphalt uses the mipmapped 16× aniso material (T56).
+
+### Self-test (v0.7.0)
+- Headless `-- --selftest --touch-ui`: **63 checks** T1–T63 (T38/T42/T49 updated for the new tracks / HDRI sky / 160 m shadow range; new T53 HDRI sky + environment + per-preset tone-mapped colours, T54 mipmap/aniso/normal/grass green, T55 paint brightness + sky reflection, T56 occluders/culling/shadows/overpass detail, T57 collision knock-back, T58 glass break, T59 damage stages + explosion + shockwave, T60 rollover + recovery, T61 citizen hit + wanted, T62 light cones/blob shadows/FOV/speed lines, T63 night signs + no dup mall sign + HUD pills).
+- Render budget: ~3,008 MeshInstance · ~2.54 M tris + ~1.47 M MultiMesh ≈ 4.01 M raw triangles (limit 5.2 M / 3200 / 1.9 M).
+- Verified **headless only** (Godot 4.3 dummy renderer): real-device Galaxy S26 frame rate, visual appearance and audio loudness are NOT measured here.
+
+## What was new in v0.6.0 — 문 열리는 차 · 큰 지도 · 거리 디테일 · 한국형 신호등 · 촘촘한 NPC · 3인칭 사격
 
 > User requests: *"문 열리는 차"*, *"미니맵 눌러서 크게 보기"*, *"실제 거리처럼 만들어봐"*, *"Npc랑 차도 더 곳곳에 많이 돌아다니게 해줘"*, *"Npc차는 탑승이 안돼?"*, *"신호등도 한국 신호등처럼 가로등에 합쳐서"*, *"전체적으로 다 색을 또렷하게"*, *"도로에 잔디가 있어"*, *"캐릭터 머리 위 흰 막대기"* + 7 screenshot bugs.
 

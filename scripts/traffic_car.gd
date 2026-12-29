@@ -38,6 +38,16 @@ const HEAD_BASE_ENERGY := 2.2
 const TAIL_BASE_ENERGY := 1.25
 const BRAKE_TAIL_ENERGY := 2.0
 
+# v0.7.0 — knock-back (pushed / spun by a crashing player car or an explosion) + durability
+var hp: float = 100.0
+var destroyed: bool = false
+var knock_vel: Vector3 = Vector3.ZERO
+var knock_spin: float = 0.0
+var hit_count: int = 0
+var last_impact_speed: float = 0.0
+var glass_broken: bool = false
+var knock_dist: float = 0.0
+
 
 func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: float, p_speed: float, start_t: float = 0.0, p_index: int = 0, p_limit_lo: float = 0.0, p_limit_hi: float = 0.0, p_tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	main = main_node
@@ -223,8 +233,64 @@ func _obstacle_target(pos: Vector3, fwd: Vector3, right: Vector3, other_pos: Vec
 	return clampf((df - stop_dist) / 3.5, 0.0, 1.0) * speed
 
 
+func apply_impact(world_impulse: Vector3, spin: float, impact_speed: float) -> void:
+	# v0.7.0: knocked away by the player car / another car / explosion shockwave
+	if destroyed:
+		return
+	knock_vel += Vector3(world_impulse.x, 0.0, world_impulse.z)
+	knock_spin += spin
+	if impact_speed > 3.0:
+		last_impact_speed = maxf(last_impact_speed, impact_speed)
+		hit_count += 1
+		hp = maxf(0.0, hp - clampf((impact_speed - 3.6) * 2.2, 0.0, 60.0))
+		cur_speed = move_toward(cur_speed, 0.0, 8.0)
+		if main != null and main.sound != null and main.sound.has_method("play_crash"):
+			main.sound.play_crash(-5.0)
+		if impact_speed >= 8.5:
+			break_glass()
+		if hp <= 0.0:
+			destroyed = true
+			cur_speed = 0.0
+
+
+func break_glass() -> void:
+	if glass_broken:
+		return
+	glass_broken = true
+	var crack: Texture2D = null
+	if ResourceLoader.exists("res://assets/textures/glass_crack.png"):
+		crack = load("res://assets/textures/glass_crack.png")
+	for m in find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if mat is StandardMaterial3D:
+				var sm: StandardMaterial3D = mat as StandardMaterial3D
+				if String(sm.resource_name).to_lower().contains("glass") and not String(sm.resource_name).to_lower().contains("mirror"):
+					sm.albedo_texture = crack
+					sm.albedo_color = Color(1.0, 1.0, 1.0, 0.97) if crack != null else Color(0.72, 0.78, 0.82, 0.95)
+					sm.roughness = 0.55
+					sm.metallic = 0.05
+					mi.set_surface_override_material(si, sm)
+	if main != null and main.sound != null and main.sound.has_method("play_glass_break"):
+		main.sound.play_glass_break(-6.0)
+
+
 func _physics_process(delta: float) -> void:
 	if main == null:
+		return
+	if knock_vel.length() > 0.001:
+		knock_vel = knock_vel.move_toward(Vector3.ZERO, 7.5 * delta)
+	if absf(knock_spin) > 0.001:
+		knock_spin = move_toward(knock_spin, 0.0, 2.4 * delta)
+	if destroyed:
+		cur_speed = move_toward(cur_speed, 0.0, 12.0 * delta)
+		global_position += Vector3(knock_vel.x, 0.0, knock_vel.z) * delta
+		rotation.y += knock_spin * delta
 		return
 	var pos := global_position
 	var fwd := _fwd()
@@ -351,6 +417,13 @@ func _physics_process(delta: float) -> void:
 			cur_speed = 0.0
 			if df2 >= 0.0:
 				sep_pos -= fwd * minf(v_df - absf(df2), 0.55)
+	# v0.7.0 knock-back: pushed + spun by crashes / explosions
+	if knock_vel.length() > 0.001:
+		var kb: Vector3 = Vector3(knock_vel.x, 0.0, knock_vel.z) * delta
+		sep_pos += kb
+		knock_dist += kb.length()
+	if absf(knock_spin) > 0.001:
+		rotation.y += knock_spin * delta
 	global_position = sep_pos
 
 	wheel_spin += (cur_speed / 0.34) * delta

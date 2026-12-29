@@ -101,6 +101,49 @@ func _mesh_tris(m: Mesh) -> int:
 	return t
 
 
+func _srgb_ch(x: float) -> float:
+	x = clampf(x, 0.0, 1.0)
+	return 12.92 * x if x <= 0.0031308 else 1.055 * pow(x, 1.0 / 2.4) - 0.055
+
+
+func _aces_ch(v: float) -> float:
+	v = maxf(v, 0.0)
+	return clampf((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0.0, 1.0)
+
+
+func _sky_display(lin: Color, energy: float, exposure: float) -> Color:
+	# linear HDR pixel -> ACES tonemap -> sRGB (same chain as the renderer for the background sky)
+	var k: float = energy * exposure
+	return Color(_srgb_ch(_aces_ch(lin.r * k)), _srgb_ch(_aces_ch(lin.g * k)), _srgb_ch(_aces_ch(lin.b * k)))
+
+
+func _sky_stats(img: Image, energy: float, exposure: float) -> Dictionary:
+	# tone-mapped statistics of the upper sky dome (v 0..0.5) sampled on a sparse grid
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	var n := 0
+	var white := 0
+	var sum := Color(0, 0, 0)
+	var top_sum := Color(0, 0, 0)
+	var top_n := 0
+	for yy in range(0, int(h * 0.5), 8):
+		for xx in range(0, w, 16):
+			var c: Color = img.get_pixel(xx, yy)
+			var d: Color = _sky_display(c, energy, exposure)
+			sum.r += d.r; sum.g += d.g; sum.b += d.b
+			n += 1
+			if minf(d.r, minf(d.g, d.b)) > 0.92:
+				white += 1
+			if yy < int(h * 0.3):
+				top_sum.r += d.r; top_sum.g += d.g; top_sum.b += d.b
+				top_n += 1
+	var mean := Color(sum.r / float(maxi(n, 1)), sum.g / float(maxi(n, 1)), sum.b / float(maxi(n, 1)))
+	var topm := Color(top_sum.r / float(maxi(top_n, 1)), top_sum.g / float(maxi(top_n, 1)), top_sum.b / float(maxi(top_n, 1)))
+	var lum: float = mean.r * 0.2126 + mean.g * 0.7152 + mean.b * 0.0722
+	var top_lum: float = topm.r * 0.2126 + topm.g * 0.7152 + topm.b * 0.0722
+	return {"mean": mean, "top": topm, "lum": lum, "top_lum": top_lum, "white_frac": float(white) / float(maxi(n, 1)), "n": n}
+
+
 func _run() -> void:
 	await _wait(0.6)
 	print("[SELFTEST] buildings=", main.world.building_count, " props=", main.world.prop_count, " vehicles=", main.vehicles.size(), " officers=", main.officers.size(), " peds=", main.pedestrians.size(), " traffic=", main.traffic.size(), " pillars=", main.world.pillar_positions.size(), " pillars_skipped=", main.world.pillar_skipped, " building_rects=", main.world.building_rects.size())
@@ -1223,9 +1266,9 @@ func _run() -> void:
 	var t38_detail := "sound missing"
 	if sm != null:
 		var lens := []
-		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close"]:
+		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]:
 			lens.append("%s=%.2fs" % [n38, sm.streams[n38].get_length() if sm.streams.has(n38) else 0.0])
-		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 9 and sm.missing.is_empty() and sm.one_shots.size() == 6 and sm.loops.size() == 3 and sm.ambient_started
+		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 12 and sm.missing.is_empty() and sm.one_shots.size() == 9 and sm.loops.size() == 3 and sm.ambient_started
 		var bus_i: int = AudioServer.get_bus_index("Master")
 		var before38: bool = sm.muted
 		sm.set_muted(true)
@@ -1252,7 +1295,7 @@ func _run() -> void:
 		heli_ok38 = sm.heli_active == true
 		sm.set_heli(false, 0.0)
 		t38_ok = all_ok38 and muted_ok38 and trig_ok38 and unmuted_ok38 and loops_ok38 and end_ok38 and heli_ok38
-		t38_detail = "loaded=%d/9 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), " ".join(lens)]
+		t38_detail = "loaded=%d/12 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), " ".join(lens)]
 	_check(t38_ok, "T38 sound_manager_wavs", t38_detail)
 
 	# T39 traffic signals: green→yellow→red cycle + NPC cars brake at the stop line on red and leave on green
@@ -1743,7 +1786,8 @@ func _run() -> void:
 	var en49 = main.env_ctrl
 	var pbr49: bool = w48.mat_asphalt.albedo_texture != null and w48.mat_asphalt.normal_texture != null and w48.mat_asphalt.roughness_texture != null and w48.mat_pavers.albedo_texture != null and w48.mat_pavers.normal_texture != null and w48.mat_pavers.roughness_texture != null and w48.mat_grass.albedo_texture != null and w48.mat_grass.normal_texture != null and w48.mat_grass.roughness_texture != null and w48.mat_grass.uv1_triplanar and w48.mat_asphalt.uv1_triplanar
 	var sun49 = en49.sun
-	var shadow49: bool = sun49.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and sun49.directional_shadow_max_distance >= 200.0 and sun49.shadow_bias <= 0.05 and sun49.shadow_normal_bias >= 0.6 and sun49.shadow_normal_bias <= 1.0
+	# v0.7.0: shadow range re-balanced 220 m -> 160 m for frame rate (T56 checks the 150-170 m window)
+	var shadow49: bool = sun49.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and sun49.directional_shadow_max_distance >= 150.0 and sun49.directional_shadow_max_distance <= 170.0 and sun49.shadow_bias <= 0.05 and sun49.shadow_normal_bias >= 0.6 and sun49.shadow_normal_bias <= 1.0
 	var proj_shadow_size: int = int(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 0))
 	var outer_cast49 := 0
 	var outer_total49 := 0
@@ -1753,19 +1797,20 @@ func _run() -> void:
 			outer_cast49 += 1
 	var env49 = en49.env
 	var grade49: bool = env49.tonemap_mode == Environment.TONE_MAPPER_ACES and env49.adjustment_enabled and env49.adjustment_contrast >= 1.10 and env49.adjustment_contrast <= 1.15 and env49.adjustment_saturation >= 1.15 and env49.adjustment_saturation <= 1.22 and env49.fog_mode == Environment.FOG_MODE_DEPTH and env49.fog_depth_begin >= 70.0
-	var sky49: bool = en49.sky_mat != null and en49.sky.sky_material == en49.sky_mat and en49.env.background_mode == Environment.BG_SKY and en49.sky_mat.shader != null
-	# sky reacts to time of day (sunset horizon colour shifts to coral)
-	var day_top: Color = en49.sky_mat.get_shader_parameter("top_color")
+	# v0.7.0: real Poly Haven HDRI panorama sky (PanoramaSkyMaterial) instead of the v0.6 procedural shader
+	var sky49: bool = en49.sky_mat is PanoramaSkyMaterial and en49.sky != null and en49.sky.sky_material == en49.sky_mat and en49.env.background_mode == Environment.BG_SKY and (en49.sky_mat as PanoramaSkyMaterial).panorama != null
+	# sky reacts to time of day (preset switch swaps the HDRI panorama)
+	var day_top = (en49.sky_mat as PanoramaSkyMaterial).panorama
 	main.env_ctrl.select("sunset")
 	await _wait(1.65)
-	var sun_top: Color = en49.sky_mat.get_shader_parameter("top_color")
+	var sun_top = (en49.sky_mat as PanoramaSkyMaterial).panorama
 	main.env_ctrl.select("day")
 	await _wait(1.65)
 	var sky_anim49: bool = day_top != sun_top
 	# wind streak node must stay hidden on foot (the old white rod at screen centre)
 	var rod49: bool = main.player.wind_streaks != null and (not main.player.wind_streaks.visible) and (not main.player.wind_streaks.emitting)
 	var t49_ok: bool = pbr49 and shadow49 and proj_shadow_size >= 2048 and outer_total49 > 0 and outer_cast49 == outer_total49 and grade49 and sky49 and sky_anim49 and rod49
-	var t49_detail := "pbr(asphalt/pavers/grass albedo+normal+rough)=%s | sun: splits=%d max_dist=%.0f bias=%.3f normal_bias=%.2f proj_size=%d outer_cast=%d/%d | grade: ACES=%s contrast=%.2f saturation=%.2f fog=%s begin=%.0f | sky_shader=%s anim=%s | wind_streak_rod_hidden=%s" % [str(pbr49), sun49.directional_shadow_mode, sun49.directional_shadow_max_distance, sun49.shadow_bias, sun49.shadow_normal_bias, proj_shadow_size, outer_cast49, outer_total49, str(env49.tonemap_mode == Environment.TONE_MAPPER_ACES), env49.adjustment_contrast, env49.adjustment_saturation, str(env49.fog_mode == Environment.FOG_MODE_DEPTH), env49.fog_depth_begin, str(sky49), str(sky_anim49), str(rod49)]
+	var t49_detail := "pbr(asphalt/pavers/grass albedo+normal+rough)=%s | sun: splits=%d max_dist=%.0f bias=%.3f normal_bias=%.2f proj_size=%d outer_cast=%d/%d | grade: ACES=%s contrast=%.2f saturation=%.2f fog=%s begin=%.0f | sky_hdri_pano=%s anim=%s | wind_streak_rod_hidden=%s" % [str(pbr49), sun49.directional_shadow_mode, sun49.directional_shadow_max_distance, sun49.shadow_bias, sun49.shadow_normal_bias, proj_shadow_size, outer_cast49, outer_total49, str(env49.tonemap_mode == Environment.TONE_MAPPER_ACES), env49.adjustment_contrast, env49.adjustment_saturation, str(env49.fog_mode == Environment.FOG_MODE_DEPTH), env49.fog_depth_begin, str(sky49), str(sky_anim49), str(rod49)]
 	_check(t49_ok, "T49 pbr_textures_sky_grade_shadows", t49_detail)
 
 	# T50 — HELLO MALL wide box store (47x30x15.5 m, no road overlap), Pretendard Black banners/signs loaded, bus stop signs
@@ -1945,6 +1990,635 @@ func _run() -> void:
 	t52_ok = prompt52 and swapped52 and pos_ok52 and wanted52 and density52 and door52 and exit52 and safe52
 	t52_detail = "prompt=%s swap=%s model=%s pos_ok=%s wanted=%d density(traffic=%d vehicles=%d)=%s | door max_angle=%.1f open=%d close=%d wav +%d/+%d | exit=%s" % [str(prompt52), str(swapped52), String(model52).get_file(), str(pos_ok52), main.wanted, main.traffic.size(), main.vehicles.size(), str(density52), max_in52, (veh52.door_open_count if veh52 != null else -1), (veh52.door_close_count if veh52 != null else -1), int(sm52.play_count.get("door_open", 0)) - so0_52, int(sm52.play_count.get("door_close", 0)) - sc0_52, str(exit52)]
 	_check(t52_ok, "T52 npc_traffic_car_boarding_swap", t52_detail)
+
+	# ================= v0.7.0 tests (T53–T63) =================
+
+	# T53 — Poly Haven CC0 HDRI skies (day / sunset / night): 3 HDR panoramas on a PanoramaSkyMaterial,
+	# environment driven by the sky (BG_SKY + ambient SKY + reflection SKY), and tone-mapped sky colours are
+	# NOT blown-out white: day = blue sky with clouds, sunset = warm horizon + deep blue zenith, night = dark navy.
+	var en53 = main.env_ctrl
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var hdri_ok53: bool = en53.hdri_ok and en53.hdri_textures.size() == 3 and en53.hdri_textures.has("day") and en53.hdri_textures.has("sunset") and en53.hdri_textures.has("night")
+	var size_ok53 := true
+	var fmt_ok53 := true
+	var img53: Dictionary = {}
+	for k53 in ["day", "sunset", "night"]:
+		var t53: Texture2D = en53.hdri_textures.get(k53)
+		if t53 == null:
+			size_ok53 = false
+			fmt_ok53 = false
+			continue
+		var im53: Image = t53.get_image()
+		img53[k53] = im53
+		var w53: int = t53.get_width()
+		var h53: int = t53.get_height()
+		if w53 < 1024 or w53 > 2048 or h53 * 2 != w53:
+			size_ok53 = false
+		var f53: int = im53.get_format() if im53 != null else -1
+		if not (f53 == Image.FORMAT_RGBH or f53 == Image.FORMAT_RGBAH or f53 == Image.FORMAT_RGBE9995):
+			fmt_ok53 = false
+	var pano53: bool = en53.sky_mat is PanoramaSkyMaterial and en53.sky != null and en53.sky.sky_material == en53.sky_mat
+	var env53: bool = en53.env.background_mode == Environment.BG_SKY and en53.env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and en53.env.reflected_light_source == Environment.REFLECTION_SOURCE_SKY and float(en53.env.ambient_light_sky_contribution) >= 0.99
+	var day_stats: Dictionary = _sky_stats(img53["day"], float(en53.PRESETS["day"]["sky_energy"]), float(en53.PRESETS["day"]["exposure"]))
+	var day_ok53: bool = float((day_stats["mean"] as Color).b) > float((day_stats["mean"] as Color).r) + 0.03 and float(day_stats["white_frac"]) < 0.12 and float(day_stats["lum"]) > 0.35 and float(day_stats["lum"]) < 0.85 and float(day_stats["top_lum"]) < 0.90
+	# sunset: select and verify panorama swap + warm horizon pixel / deep blue zenith
+	en53.select("sunset")
+	await _wait(1.7)
+	var pano_sun53: bool = (en53.sky_mat as PanoramaSkyMaterial).panorama == en53.hdri_textures["sunset"]
+	var sun_stats: Dictionary = _sky_stats(img53["sunset"], float(en53.PRESETS["sunset"]["sky_energy"]), float(en53.PRESETS["sunset"]["exposure"]))
+	var im_sun: Image = img53["sunset"]
+	var sun_h_px: Color = im_sun.get_pixel(int(im_sun.get_width() * 0.60), int(im_sun.get_height() * 0.50))
+	var sun_h_disp: Color = _sky_display(sun_h_px, float(en53.PRESETS["sunset"]["sky_energy"]), float(en53.PRESETS["sunset"]["exposure"]))
+	var sunset_ok53: bool = float((sun_stats["white_frac"])) < 0.10 and float((sun_stats["top"] as Color).b) > float((sun_stats["top"] as Color).r) and float(sun_stats["top_lum"]) < 0.62 and sun_h_disp.r > sun_h_disp.b + 0.02
+	# night: dark navy, not white
+	en53.select("night")
+	await _wait(1.7)
+	var pano_ngt53: bool = (en53.sky_mat as PanoramaSkyMaterial).panorama == en53.hdri_textures["night"]
+	var ngt_stats: Dictionary = _sky_stats(img53["night"], float(en53.PRESETS["night"]["sky_energy"]), float(en53.PRESETS["night"]["exposure"]))
+	var night_ok53: bool = float(ngt_stats["lum"]) < 0.40 and float((ngt_stats["mean"] as Color).b) > float((ngt_stats["mean"] as Color).r) + 0.02 and float(ngt_stats["white_frac"]) < 0.02 and float(ngt_stats["top_lum"]) < 0.38
+	# glow threshold >= 1.15 everywhere (whites must not bloom), low fog-on-sky, exposure sane
+	var tune_ok53 := true
+	for k53b in ["day", "sunset", "night"]:
+		var pr53: Dictionary = en53.PRESETS[k53b]
+		if float(pr53.get("glow_threshold", 0.0)) < 1.15 or float(pr53.get("sky_haze_affect", 1.0)) > 0.1 or float(pr53.get("exposure", 9.0)) > 1.10:
+			tune_ok53 = false
+	en53.select("day")
+	await _wait(1.7)
+	var pano_day53: bool = (en53.sky_mat as PanoramaSkyMaterial).panorama == en53.hdri_textures["day"]
+	var t53_ok: bool = hdri_ok53 and size_ok53 and fmt_ok53 and pano53 and env53 and day_ok53 and pano_sun53 and sunset_ok53 and pano_ngt53 and night_ok53 and tune_ok53 and pano_day53
+	var t53_detail := "hdri=%s 3x1024x512=%s hdr_fmt=%s panorama=%s bg/amb/refl=SKY(%s) | day: mean=%s top=%s lum=%.2f white=%.1f%% -> %s | sunset: swapped=%s horizon_px=%s top=%s white=%.1f%% -> %s | night: swapped=%s mean=%s top_lum=%.2f white=%.2f%% -> %s | glow_thr>=1.15 & fog_sky_affect<=0.1 & exposure<=1.10=%s" % [str(hdri_ok53), str(size_ok53), str(fmt_ok53), str(pano53), str(env53), str(day_stats["mean"]), str(day_stats["top"]), float(day_stats["lum"]), float(day_stats["white_frac"]) * 100.0, str(day_ok53), str(pano_sun53), str(sun_h_disp), str(sun_stats["top"]), float(sun_stats["white_frac"]) * 100.0, str(sunset_ok53), str(pano_ngt53), str(ngt_stats["mean"]), float(ngt_stats["top_lum"]), float(ngt_stats["white_frac"]) * 100.0, str(night_ok53), str(tune_ok53)]
+	_check(t53_ok, "T53 hdri_sky_day_sunset_night_environment", t53_detail)
+
+	# T54 — anti-shimmer PBR pass: mipmaps on every world texture + 16x anisotropic filter + softened normal strength
+	# (0.30-0.55) + fresh emerald grass albedo + MSAA off for frame rate
+	var w54 = main.world
+	var mats54 := [w54.mat_asphalt, w54.mat_pavers, w54.mat_grass, w54.mat_concrete]
+	var aniso54 := true
+	var norm54 := true
+	var mip54 := true
+	var mip_names := ""
+	for mm54 in mats54:
+		var m54: StandardMaterial3D = mm54
+		if m54.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC:
+			aniso54 = false
+		if m54.normal_texture != null and (m54.normal_scale < 0.30 or m54.normal_scale > 0.55):
+			norm54 = false
+		for tex54 in [m54.albedo_texture, m54.normal_texture]:
+			if tex54 == null:
+				continue
+			var im54: Image = (tex54 as Texture2D).get_image()
+			var has_mip: bool = im54 != null and im54.has_mipmaps()
+			if not has_mip:
+				mip54 = false
+				mip_names += String((tex54 as Texture2D).resource_path).get_file() + " "
+	var aniso_lvl54: int = int(ProjectSettings.get_setting("rendering/textures/default_filters/anisotropic_filtering_level", 0))
+	var msaa54: int = int(ProjectSettings.get_setting("rendering/anti_aliasing/quality/msaa_3d", 0))
+	# fresh emerald grass: texture mean is green-dominant (G > R + 0.15 and G > B + 0.15, G > 0.45)
+	var gimg54: Image = w54.mat_grass.albedo_texture.get_image()
+	var gsum54 := Color(0, 0, 0)
+	var gn54 := 0
+	for gy54 in range(0, gimg54.get_height(), 32):
+		for gx54 in range(0, gimg54.get_width(), 32):
+			gsum54 += gimg54.get_pixel(gx54, gy54)
+			gn54 += 1
+	var gmean54 := Color(gsum54.r / float(gn54), gsum54.g / float(gn54), gsum54.b / float(gn54))
+	var grass_ok54: bool = gmean54.g > 0.45 and gmean54.g > gmean54.r + 0.15 and gmean54.g > gmean54.b + 0.15 and w54.mat_grass.albedo_color.g >= w54.mat_grass.albedo_color.r
+	var t54_ok: bool = aniso54 and norm54 and mip54 and aniso_lvl54 == 4 and msaa54 == 0 and grass_ok54
+	var t54_detail := "aniso_filter=%s normal_scale(%.2f/%.2f/%.2f/%.2f)=%s mipmaps=%s%s | project aniso_level=%d msaa_3d=%d | grass mean sRGB=(%d,%d,%d) -> green=%s" % [str(aniso54), w54.mat_asphalt.normal_scale, w54.mat_pavers.normal_scale, w54.mat_grass.normal_scale, w54.mat_concrete.normal_scale, str(norm54), str(mip54), mip_names, aniso_lvl54, msaa54, int(round(gmean54.r * 255.0)), int(round(gmean54.g * 255.0)), int(round(gmean54.b * 255.0)), str(grass_ok54)]
+	_check(t54_ok, "T54 pbr_mipmap_aniso_normal_grass_green", t54_detail)
+
+	# T55 — vehicle paint: no #000000 silhouettes — paint albedo minimum value, roughness 0.24-0.42, metallic <= 0.5
+	# and sky reflections (REFLECTION_SOURCE_SKY) so the bodywork picks up the HDRI sky
+	var paints55 := 0
+	var paint_dark55 := 0
+	var paint_rough_bad55 := 0
+	var paint_metal_bad55 := 0
+	var worst55 := 1.0
+	var cars55: Array = []
+	for v55 in main.vehicles:
+		cars55.append(v55)
+	for t55 in main.traffic:
+		cars55.append(t55)
+	for c55 in cars55:
+		if not is_instance_valid(c55):
+			continue
+		for m55 in c55.find_children("*", "MeshInstance3D", true, false):
+			var mi55: MeshInstance3D = m55
+			if mi55.mesh == null:
+				continue
+			for si55 in mi55.mesh.get_surface_count():
+				var mat55: Material = mi55.get_surface_override_material(si55)
+				if mat55 == null:
+					mat55 = mi55.mesh.surface_get_material(si55)
+				if not (mat55 is StandardMaterial3D):
+					continue
+				var sm55: StandardMaterial3D = mat55
+				var nm55: String = String(sm55.resource_name).to_lower()
+				if nm55.contains("paint") and not nm55.contains("rim"):
+					paints55 += 1
+					var mx55: float = maxf(sm55.albedo_color.r, maxf(sm55.albedo_color.g, sm55.albedo_color.b))
+					worst55 = minf(worst55, mx55)
+					if mx55 < 0.10:
+						paint_dark55 += 1
+					if sm55.roughness < 0.24 or sm55.roughness > 0.42:
+						paint_rough_bad55 += 1
+					if sm55.metallic > 0.50:
+						paint_metal_bad55 += 1
+	var refl55: bool = en53.env.reflected_light_source == Environment.REFLECTION_SOURCE_SKY
+	var t55_ok: bool = paints55 >= 40 and paint_dark55 == 0 and paint_rough_bad55 == 0 and paint_metal_bad55 == 0 and refl55
+	var t55_detail := "paint materials=%d darkest_max_channel=%.3f too_dark=%d rough_out_of_0.24-0.42=%d metallic>0.5=%d | reflection_source_sky=%s" % [paints55, worst55, paint_dark55, paint_rough_bad55, paint_metal_bad55, str(refl55)]
+	_check(t55_ok, "T55 vehicle_paint_brightness_sky_reflection", t55_detail)
+
+	# T56 — frame-rate pass: OccluderInstance3D boxes (incl. HELLO MALL) + occlusion culling ON, distance culling on
+	# props / furniture / outer districts / ring, small props cast no shadows, 160 m shadow range, overpass detail
+	var occ_total56: int = 0
+	var occ_mall56 := 0
+	var occ_node56: Node = w54.get_node_or_null("Occluders")
+	if occ_node56 != null:
+		for oc56 in occ_node56.get_children():
+			if oc56 is OccluderInstance3D and (oc56 as OccluderInstance3D).occluder is BoxOccluder3D:
+				occ_total56 += 1
+				if String(oc56.get_meta("occ_kind", "")) == "mall":
+					occ_mall56 += 1
+	var occ_setting56: bool = bool(ProjectSettings.get_setting("rendering/occlusion_culling/use_occlusion_culling", false))
+	var props_culled56 := 0
+	var props_total56 := 0
+	var props_shadow_on56 := 0
+	for m56 in w54.props_root.find_children("*", "MeshInstance3D", true, false):
+		var mi56: MeshInstance3D = m56
+		if mi56.mesh == null:
+			continue
+		props_total56 += 1
+		if mi56.visibility_range_end > 0.0 and mi56.visibility_range_end <= 120.0:
+			props_culled56 += 1
+		if mi56.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			props_shadow_on56 += 1
+	var furniture_culled56 := 0
+	var furniture_total56 := 0
+	var furniture_shadow56 := 0
+	for m56b in w54.furniture_root.find_children("*", "MeshInstance3D", true, false):
+		var mi56b: MeshInstance3D = m56b
+		if mi56b.mesh == null:
+			continue
+		furniture_total56 += 1
+		if mi56b.visibility_range_end > 0.0 and mi56b.visibility_range_end <= 220.0:
+			furniture_culled56 += 1
+		if mi56b.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			furniture_shadow56 += 1
+	var outer_vis_ok56 := true
+	var outer_n56 := 0
+	for mmi56 in main.find_children("Outer_*", "MultiMeshInstance3D", true, false):
+		outer_n56 += 1
+		if (mmi56 as MultiMeshInstance3D).visibility_range_end <= 0.0 or (mmi56 as MultiMeshInstance3D).visibility_range_end > 300.0:
+			outer_vis_ok56 = false
+	var ring_vis_ok56 := true
+	for mmi56b in main.find_children("Ring_*", "MultiMeshInstance3D", true, false):
+		if (mmi56b as MultiMeshInstance3D).visibility_range_end <= 0.0 or (mmi56b as MultiMeshInstance3D).visibility_range_end > 440.0:
+			ring_vis_ok56 = false
+	var shadow_dist56: float = en53.sun.directional_shadow_max_distance
+	var mesh_count56: int = main.find_children("*", "MeshInstance3D", true, false).size()
+	var od56: Dictionary = w54.overpass_detail
+	var overpass_mi56: int = w54.overpass_root.find_children("*", "MeshInstance3D", true, false).size()
+	var overpass_ok56: bool = int(od56.get("girder_tris", 0)) >= 3000 and int(od56.get("joints", 0)) >= 15 and int(od56.get("posts", 0)) >= 400 and int(od56.get("delineators", 0)) >= 80 and int(od56.get("lamps", 0)) >= 60 and int(od56.get("downlights", 0)) >= 20 and int(od56.get("piers", 0)) >= 30 and overpass_mi56 <= 30
+	var t56_ok: bool = occ_total56 >= 100 and occ_mall56 == 1 and occ_setting56 and props_total56 > 100 and props_culled56 == props_total56 and props_shadow_on56 == 0 and furniture_culled56 == furniture_total56 and outer_n56 > 0 and outer_vis_ok56 and ring_vis_ok56 and shadow_dist56 <= 170.0 and int(w54.shadow_off_small_count) >= 500 and int(w54.culled_mesh_count) >= 400 and mesh_count56 <= 3200 and overpass_ok56
+	var t56_detail := "occluders=%d (mall=%d) setting_on=%s | props cull=%d/%d cast_on=%d | furniture cull=%d/%d cast_on=%d | outer=%d vis<=300=%s ring vis<=440=%s | shadow_dist=%.0f m shadow_off=%d culled=%d mesh_instances=%d | overpass meshes=%d detail=%s -> %s" % [occ_total56, occ_mall56, str(occ_setting56), props_culled56, props_total56, props_shadow_on56, furniture_culled56, furniture_total56, furniture_shadow56, outer_n56, str(outer_vis_ok56), str(ring_vis_ok56), shadow_dist56, int(w54.shadow_off_small_count), int(w54.culled_mesh_count), mesh_count56, overpass_mi56, str(od56), str(overpass_ok56)]
+	_check(t56_ok, "T56 occluders_culling_shadow_optimization_overpass_detail", t56_detail)
+
+	# T57 — vehicle ↔ NPC-car collision: knock-back (pushed), both take damage, crash.wav plays, no ghosting
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	await _wait(0.2)
+	var veh57 = main.vehicles[5]
+	var tc57 = main.traffic[0]
+	var tc57_pos0: Vector3 = tc57.global_position
+	var tc57_rot0: float = tc57.rotation.y
+	var tc57_speed0: float = tc57.speed
+	var veh57_rot0: float = veh57.rotation.y
+	var veh57_pos0: Vector3 = veh57.global_position
+	var crash0_57: int = int(main.sound.play_count.get("crash", 0))
+	veh57.global_position = Vector3(-110.0, 0.5, 346.0)
+	veh57.heading = PI * 0.5
+	veh57.rotation.y = PI * 0.5
+	veh57.snap_to_ground()
+	veh57.vel_fwd = 0.0
+	tc57.global_position = Vector3(-102.5, 0.05, 346.0)
+	tc57.rotation.y = PI * 0.5
+	tc57.speed = 0.0
+	tc57.cur_speed = 0.0
+	tc57.knock_vel = Vector3.ZERO
+	main.player._enter_vehicle_commit(veh57)
+	await _wait(0.1)
+	veh57.vel_fwd = 15.0
+	var max_knock57 := 0.0
+	var tt57 := 0.0
+	while tt57 < 1.2 and (tc57.hit_count == 0 or tt57 < 0.5):
+		max_knock57 = maxf(max_knock57, tc57.knock_vel.length())
+		await _wait(0.04)
+		tt57 += 0.04
+	var knock57: bool = tc57.hit_count >= 1 and tc57.knock_dist > 0.15 and max_knock57 > 0.5
+	var dmg57: bool = veh57.hp < 100.0 and tc57.hp < 100.0 and veh57.last_impact_speed > 4.0
+	var sfx57: bool = int(main.sound.play_count.get("crash", 0)) > crash0_57
+	var stop57: bool = veh57.vel_fwd < 12.0
+	var t57_ok: bool = knock57 and dmg57 and sfx57 and stop57
+	var t57_detail := "traffic hits=%d knock_dist=%.2f m max_knock_vel=%.1f m/s | hp car=%.0f traffic=%.0f impact=%.1f m/s | crash.wav +%d | car speed 15->%.1f km/h" % [tc57.hit_count, tc57.knock_dist, max_knock57, veh57.hp, tc57.hp, veh57.last_impact_speed, int(main.sound.play_count.get("crash", 0)) - crash0_57, veh57.speed_kmh()]
+	_check(t57_ok, "T57 vehicle_collision_knockback_damage_crash_sfx", t57_detail)
+	main.player.revive_full()
+	# restore the traffic car to its lane & route
+	tc57.speed = tc57_speed0
+	tc57.global_position = tc57_pos0
+	tc57.rotation.y = tc57_rot0
+	tc57.cur_speed = 4.0
+	tc57.knock_vel = Vector3.ZERO
+	tc57.knock_spin = 0.0
+	veh57.global_position = veh57_pos0
+	veh57.rotation.y = veh57_rot0
+	veh57.heading = veh57_rot0
+	veh57.vel_fwd = 0.0
+	veh57.snap_to_ground()
+	await _wait(0.2)
+
+	# T58 — glass shatter: impact >= 8.5 m/s swaps glass materials to the cracked-glass chart, shards burst, sound
+	var veh58 = main.vehicles[13]
+	veh58.glass_broken = false
+	veh58.glass_break_count = 0
+	veh58.hp = 100.0
+	veh58.destroyed = false
+	veh58.fuse_t = -1.0
+	var gb0_58: int = int(main.sound.play_count.get("glass_break", 0))
+	veh58.apply_impact(Vector3(0.0, 0.0, -6.0), 0.0, 10.0)
+	await _wait(0.1)
+	var crack58: Texture2D = load("res://assets/textures/glass_crack.png")
+	var glass_tex_ok58 := false
+	for e58 in veh58.glass_entries:
+		var gm58: StandardMaterial3D = (e58 as Dictionary)["mat"]
+		if gm58 != null and gm58.albedo_texture == crack58:
+			glass_tex_ok58 = true
+	var shards58: bool = veh58.shard_particles != null and (veh58.shard_particles.emitting or veh58.shard_particles.is_emitting())
+	var t58_ok: bool = veh58.glass_broken and veh58.glass_break_count == 1 and glass_tex_ok58 and veh58.glass_entries.size() >= 1 and shards58 and int(main.sound.play_count.get("glass_break", 0)) == gb0_58 + 1 and veh58.hp < 100.0
+	var t58_detail := "broken=%s count=%d glass_surfaces=%d cracked_texture_applied=%s shard_particles=%s glass_break.wav +%d hp=%.0f" % [str(veh58.glass_broken), veh58.glass_break_count, veh58.glass_entries.size(), str(glass_tex_ok58), str(shards58), int(main.sound.play_count.get("glass_break", 0)) - gb0_58, veh58.hp]
+	_check(t58_ok, "T58 glass_break_crack_texture_shards_sfx", t58_detail)
+
+	# T59 — staged damage: <=55 hp smoke (light) → <=25 hp black smoke + fire → 0 hp 3 s fuse → explosion
+	# (flash light, blast particles, charred body, shockwave pushes/damages a neighbour car, knocks a citizen down,
+	#  the driving player is thrown out, explosion.wav plays)
+	main.player.revive_full()
+	main.wanted = 0
+	main.hud.set_wanted(0)
+	await _wait(0.2)
+	var veh59 = main.vehicles[11]
+	var nb59 = main.vehicles[12]
+	var veh59_pos0: Vector3 = veh59.global_position
+	var nb59_pos0: Vector3 = nb59.global_position
+	veh59.hp = 100.0
+	veh59.destroyed = false
+	veh59.fuse_t = -1.0
+	veh59.damage_level = 0
+	veh59.explosion_count = 0
+	veh59.knock_vel = Vector3.ZERO
+	nb59.hp = 100.0
+	nb59.destroyed = false
+	nb59.fuse_t = -1.0
+	nb59.knock_vel = Vector3.ZERO
+	veh59.rotation.y = PI * 0.5
+	veh59.heading = PI * 0.5
+	veh59.global_position = Vector3(26.0, 0.4, 40.0)
+	veh59.snap_to_ground()
+	nb59.rotation.y = PI * 0.5
+	nb59.heading = PI * 0.5
+	nb59.global_position = Vector3(29.2, 0.4, 40.0)
+	nb59.snap_to_ground()
+	var ped59 = null
+	for p59 in main.pedestrians:
+		if is_instance_valid(p59) and not p59.down:
+			ped59 = p59
+			break
+	var ped59_pos0: Vector3 = ped59.global_position
+	var ped59_pts0: Array = ped59.points
+	var ped59_home0: Vector3 = ped59._home
+	ped59.global_position = Vector3(22.8, 0.18, 40.0)
+	ped59.points = [ped59.global_position, ped59.global_position + Vector3(0.05, 0.0, 0.0)]
+	ped59.wait = 6.0
+	ped59.speed = 0.0
+	ped59.idx = 1
+	main.player._enter_vehicle_commit(veh59)
+	await _wait(0.1)
+	# stage 1 — grey-white smoke
+	veh59.damage(50.0)
+	await _wait(0.1)
+	var stage1_59: bool = veh59.damage_level == 1 and veh59.smoke_particles.emitting and not veh59.fire_particles.emitting and veh59.smoke_particles.color_ramp == veh59._smoke_grad_light
+	# stage 2 — black smoke + flames
+	veh59.damage(30.0)
+	await _wait(0.1)
+	var stage2_59: bool = veh59.damage_level == 2 and veh59.smoke_particles.emitting and veh59.fire_particles.emitting and veh59.smoke_particles.color_ramp == veh59._smoke_grad_dark
+	var ex0_59: int = int(main.sound.play_count.get("explosion", 0))
+	var ev0_59: int = main.vehicle_explosion_events
+	# stage 3 — 0 hp → 3 s fuse → explosion
+	veh59.damage(30.0)
+	var fuse_ok59: bool = veh59.hp <= 0.0 and veh59.fuse_t > 2.5 and veh59.destroyed == false and veh59.explosion_count == 0
+	var flash_energy59 := 0.0
+	var flash_vis59 := false
+	var blast_em59 := false
+	var tt59 := 0.0
+	while tt59 < 4.5 and veh59.explosion_count == 0:
+		await _wait(0.04)
+		tt59 += 0.04
+	if veh59.explosion_count > 0:
+		flash_energy59 = veh59._flash_light.light_energy
+		flash_vis59 = veh59._flash_light.visible
+		blast_em59 = veh59.blast_particles.emitting
+	var explode_ok59: bool = veh59.destroyed and veh59.explosion_count == 1 and absf(tt59 - 3.0) < 0.6 and flash_vis59 and flash_energy59 > 2.0 and blast_em59 and int(main.sound.play_count.get("explosion", 0)) == ex0_59 + 1 and main.vehicle_explosion_events == ev0_59 + 1
+	await _wait(0.3)
+	var shock_ok59: bool = nb59.hp < 100.0 and nb59.last_impact_speed > 3.0 and nb59.knock_vel.length() > 0.5
+	var ped_down59: bool = ped59.down and ped59.hit_by_car_count >= 1
+	var ejected59: bool = main.player.driving != veh59
+	# charred body: first body paint surface is charcoal
+	var charred59 := false
+	for m59 in veh59.find_children("*", "MeshInstance3D", true, false):
+		var mi59: MeshInstance3D = m59
+		if mi59.mesh == null:
+			continue
+		for si59 in mi59.mesh.get_surface_count():
+			var mat59: Material = mi59.get_surface_override_material(si59)
+			if mat59 is StandardMaterial3D:
+				var cc59: Color = (mat59 as StandardMaterial3D).albedo_color
+				if maxf(cc59.r, maxf(cc59.g, cc59.b)) < 0.09 and (mat59 as StandardMaterial3D).albedo_texture == null and (mat59 as StandardMaterial3D).roughness > 0.9:
+					charred59 = true
+					break
+		if charred59:
+			break
+	var t59_ok: bool = stage1_59 and stage2_59 and fuse_ok59 and explode_ok59 and shock_ok59 and ped_down59 and ejected59 and charred59
+	var t59_detail := "stage1 smoke_light=%s stage2 dark+fire=%s fuse3s=%s | explode t=%.2fs count=%d flash=%.1f visible=%s blast=%s explosion.wav +%d | shockwave neighbour hp=%.0f impact=%.1f knock=%.1f | ped down=%s | player ejected=%s | charred=%s" % [str(stage1_59), str(stage2_59), str(fuse_ok59), tt59, veh59.explosion_count, flash_energy59, str(flash_vis59), str(blast_em59), int(main.sound.play_count.get("explosion", 0)) - ex0_59, nb59.hp, nb59.last_impact_speed, nb59.knock_vel.length(), str(ped_down59), str(ejected59), str(charred59)]
+	_check(t59_ok, "T59 damage_stages_smoke_fire_explosion_shockwave", t59_detail)
+	main.player.revive_full()
+	# restore props used by T59
+	ped59._respawn()
+	ped59.global_position = ped59_pos0
+	ped59.points = ped59_pts0
+	ped59._home = ped59_home0
+	ped59.speed = 1.2
+	ped59.wait = 0.0
+	for v59b in [veh59, nb59]:
+		v59b.destroyed = false
+		v59b.hp = 100.0
+		v59b.fuse_t = -1.0
+		v59b.knock_vel = Vector3.ZERO
+		v59b.knock_spin = 0.0
+		v59b.roll_angle = 0.0
+		v59b.roll_vel = 0.0
+		v59b.is_flipped = false
+		v59b.recovering = false
+		v59b.damage_level = -1
+		v59b._update_damage_stage()
+		if v59b.smoke_particles != null:
+			v59b.smoke_particles.emitting = false
+		if v59b.fire_particles != null:
+			v59b.fire_particles.emitting = false
+	veh59.global_position = veh59_pos0
+	veh59.rotation.y = 0.0
+	veh59.heading = 0.0
+	veh59.snap_to_ground()
+	nb59.global_position = nb59_pos0
+	nb59.rotation.y = 0.0
+	nb59.heading = 0.0
+	nb59.snap_to_ground()
+	await _wait(0.2)
+
+	# T60 — rollover on a strong lateral impact: car tips past 58°, flips (roll_angle ≈ 180°), E/auto recovery rights it
+	var veh60 = main.vehicles[14]
+	veh60.hp = 100.0
+	veh60.destroyed = false
+	veh60.roll_angle = 0.0
+	veh60.roll_vel = 0.0
+	veh60.is_flipped = false
+	veh60.recovering = false
+	veh60.roll_recover_t = -1.0
+	veh60.roll_count = 0
+	veh60.recover_count = 0
+	veh60.knock_vel = Vector3.ZERO
+	veh60.knock_spin = 0.0
+	var lat60: Vector3 = veh60.global_transform.basis.x * 15.0
+	veh60.apply_impact(lat60, 0.0, 15.0)
+	var tt60 := 0.0
+	while tt60 < 3.0 and not veh60.is_flipped:
+		await _wait(0.05)
+		tt60 += 0.05
+	var flip60: bool = veh60.is_flipped and veh60.roll_count == 1 and absf(absf(veh60.roll_angle) - PI) < 0.05 and veh60.roll_recover_t > 0.0
+	var flipped_deg60: float = rad_to_deg(veh60.roll_angle)
+	# E-button recovery
+	veh60.recover_upright()
+	await _wait(1.3)
+	var btn60: bool = (not veh60.is_flipped) and (not veh60.recovering) and absf(veh60.roll_angle) < 0.02 and veh60.recover_count == 1
+	# auto recovery after ROLL_RECOVER_SEC
+	veh60.apply_impact(veh60.global_transform.basis.x * 15.0, 0.0, 15.0)
+	tt60 = 0.0
+	while tt60 < 3.0 and not veh60.is_flipped:
+		await _wait(0.05)
+		tt60 += 0.05
+	var tt60b := 0.0
+	while tt60b < 6.5 and (veh60.is_flipped or veh60.recovering or absf(veh60.roll_angle) > 0.02):
+		await _wait(0.05)
+		tt60b += 0.05
+	var auto60: bool = (not veh60.is_flipped) and (not veh60.recovering) and absf(veh60.roll_angle) < 0.02 and veh60.recover_count == 2 and veh60.roll_count >= 2
+	var t60_ok: bool = flip60 and btn60 and auto60
+	var t60_detail := "lateral 15 m/s -> flipped=%s in %.2fs roll=%.0f deg count=%d | E-recover=%s | auto-recover after %.2fs=%s (recover_count=%d roll_count=%d)" % [str(flip60), tt60, flipped_deg60, veh60.roll_count, str(btn60), tt60b, str(auto60), veh60.recover_count, veh60.roll_count]
+	_check(t60_ok, "T60 rollover_lateral_impact_recovery", t60_detail)
+	veh60.hp = 100.0
+
+	# T61 — NPC person hit by car: citizen knocked down + thrown, wanted +1, crash sound, car hit counter
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	await _wait(0.2)
+	var veh61 = main.vehicles[15]
+	var veh61_pos0: Vector3 = veh61.global_position
+	var veh61_rot0: float = veh61.rotation.y
+	var ped61 = null
+	for p61 in main.pedestrians:
+		if is_instance_valid(p61) and not p61.down:
+			ped61 = p61
+			break
+	var ped61_pos0: Vector3 = ped61.global_position
+	var ped61_pts0: Array = ped61.points
+	var ped61_home0: Vector3 = ped61._home
+	var ped61_speed0: float = ped61.speed
+	veh61.rotation.y = PI * 0.5
+	veh61.heading = PI * 0.5
+	veh61.global_position = Vector3(-40.0, 0.4, 40.0)
+	veh61.snap_to_ground()
+	veh61.vel_fwd = 0.0
+	veh61.hit_ped_count = 0
+	veh61.hp = 100.0
+	veh61.destroyed = false
+	veh61.fuse_t = -1.0
+	ped61.global_position = Vector3(-33.2, 0.18, 40.0)
+	ped61.points = [ped61.global_position, ped61.global_position + Vector3(0.05, 0.0, 0.0)]
+	ped61.idx = 1
+	ped61.wait = 6.0
+	ped61.speed = 0.0
+	ped61.hit_by_car_count = 0
+	ped61.down_count = 0
+	ped61._home = ped61.global_position
+	var crash0_61: int = int(main.sound.play_count.get("crash", 0))
+	main.player._enter_vehicle_commit(veh61)
+	await _wait(0.1)
+	veh61.vel_fwd = 13.0
+	var tt61 := 0.0
+	while tt61 < 1.6 and not ped61.down:
+		await _wait(0.04)
+		tt61 += 0.04
+	await _wait(0.3)
+	var ped_moved61: float = Vector2(ped61.global_position.x - (-33.2), ped61.global_position.z - 40.0).length()
+	var t61_ok: bool = ped61.down and ped61.down_count >= 1 and ped61.hit_by_car_count == 1 and ped61.is_fallen() and ped_moved61 > 0.3 and main.wanted == 1 and veh61.hit_ped_count == 1 and int(main.sound.play_count.get("crash", 0)) > crash0_61
+	var t61_detail := "down=%s fallen=%.0f deg hit_by_car=%d moved=%.2f m | wanted=%d | car hit_ped=%d | crash.wav +%d" % [str(ped61.down), rad_to_deg(absf(ped61.rig.rotation.x)), ped61.hit_by_car_count, ped_moved61, main.wanted, veh61.hit_ped_count, int(main.sound.play_count.get("crash", 0)) - crash0_61]
+	_check(t61_ok, "T61 npc_hit_by_car_knockdown_wanted", t61_detail)
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	ped61._respawn()
+	ped61.global_position = ped61_pos0
+	ped61.points = ped61_pts0
+	ped61._home = ped61_home0
+	ped61.speed = ped61_speed0
+	ped61.wait = 0.0
+	veh61.global_position = veh61_pos0
+	veh61.rotation.y = veh61_rot0
+	veh61.heading = veh61_rot0
+	veh61.vel_fwd = 0.0
+	veh61.snap_to_ground()
+	await _wait(0.2)
+
+	# T62 — mobile-friendly graphics: additive headlight light cones (night only), vehicle blob shadows,
+	# speed-sense FOV (+up to 10° at >= 50 km/h) and HUD speed lines
+	var cone_ok62: bool = main.hcone_mmi != null and main.hcone_mat != null and main.hcone_mat.shader != null and main.hcone_mat.shader.code.contains("blend_add") and main.hcone_mmi.multimesh.instance_count >= (main.vehicles.size() + main.traffic.size()) * 2
+	var blob_ok62: bool = w54.blob_shadow_count >= 100 and w54.blob_shadow_mmi != null and w54.blob_shadow_mmi.multimesh.instance_count == w54.blob_shadow_count and main.vblob_mmi != null and main.vblob_mmi.multimesh.instance_count >= (main.vehicles.size() + main.traffic.size())
+	# headlight cones only at night/sunset
+	en53.select("day")
+	await _wait(1.7)
+	var cone_off62: bool = not main.hcone_mmi.visible
+	en53.select("night")
+	await _wait(1.7)
+	var cone_on62: bool = main.hcone_mmi.visible
+	# check an actual cone instance is non-zero scale at night
+	var nz_xf62 := false
+	for i62 in mini(8, main.hcone_mmi.multimesh.instance_count):
+		if main.hcone_mmi.multimesh.get_instance_transform(i62).basis.get_scale().length() > 0.1:
+			nz_xf62 = true
+			break
+	en53.select("day")
+	await _wait(1.7)
+	# FOV + speed lines while driving fast along the beach straight
+	var veh62 = main.vehicles[10]
+	var veh62_pos0: Vector3 = veh62.global_position
+	var veh62_rot0: float = veh62.rotation.y
+	veh62.rotation.y = PI * 0.5
+	veh62.heading = PI * 0.5
+	veh62.global_position = Vector3(-70.0, 0.5, 344.0)
+	veh62.snap_to_ground()
+	veh62.vel_fwd = 0.0
+	veh62.hp = 100.0
+	veh62.destroyed = false
+	veh62.fuse_t = -1.0
+	main.player.revive_full()
+	main.player._enter_vehicle_commit(veh62)
+	await _wait(0.1)
+	Input.action_press("move_forward")
+	var tt62 := 0.0
+	var max_kmh62 := 0.0
+	while tt62 < 3.0:
+		await _wait(0.05)
+		tt62 += 0.05
+		max_kmh62 = maxf(max_kmh62, veh62.speed_kmh())
+		if veh62.speed_kmh() >= 85.0 and tt62 > 1.8:
+			break
+	await _wait(0.4)
+	var kmh62: float = veh62.speed_kmh()
+	var fov62: float = main.player.cam.fov
+	var sl_int62: float = main.hud.speed_lines.intensity if main.hud.speed_lines != null else 0.0
+	var sl_ok62: bool = main.hud.speed_lines != null and main.hud.speed_lines.visible and sl_int62 > 0.35
+	var fov_widen62: bool = fov62 >= main.player.BASE_FOV + 4.0 and fov62 <= main.player.BASE_FOV + 12.5
+	Input.action_release("move_forward")
+	veh62.vel_fwd = 0.0
+	await _wait(1.8)
+	var fov_back62: bool = main.player.cam.fov <= main.player.BASE_FOV + 1.6
+	var sl_off62: bool = (not main.hud.speed_lines.visible) and main.hud.speed_lines.intensity < 0.05
+	var t62_ok: bool = cone_ok62 and blob_ok62 and cone_off62 and cone_on62 and nz_xf62 and sl_ok62 and fov_widen62 and fov_back62 and sl_off62
+	var t62_detail := "cones=%s visible day/night=%s/%s live_xf=%s | blob static=%d + vehicle mm=%d=%s | drive %.0f km/h -> fov=%.1f (base %.0f) speed_lines=%.2f | released -> fov=%.1f lines_off=%s" % [str(cone_ok62), str(not cone_off62), str(cone_on62), str(nz_xf62), w54.blob_shadow_count, main.vblob_mmi.multimesh.instance_count, str(blob_ok62), kmh62, fov62, main.player.BASE_FOV, sl_int62, main.player.cam.fov, str(sl_off62)]
+	_check(t62_ok, "T62 headlight_cones_blob_shadows_speed_fov_lines", t62_detail)
+	main.player.revive_full()
+	veh62.global_position = veh62_pos0
+	veh62.rotation.y = veh62_rot0
+	veh62.heading = veh62_rot0
+	veh62.vel_fwd = 0.0
+	veh62.snap_to_ground()
+	await _wait(0.2)
+
+	# T63 — night sign / white-crisp fixes: mall logo & posters use EMISSION_OP_MULTIPLY × their own PNG (never blank
+	# white), legacy duplicate small HELLO MALL sign is gone, mall glass glows softly, HUD time buttons use dark pills
+	var sign_mult_ok63 := 0
+	var sign_total_ok63 := 0
+	var mall_keys63 := ["mall_logo", "mall_ad1", "mall_ad2", "mall_ad3", "mall_ad4"]
+	for sr63 in w54.sign_mats:
+		var key63: String = String((sr63 as Dictionary)["key"])
+		var sm63: StandardMaterial3D = (sr63 as Dictionary)["mat"]
+		if key63 == "mall":
+			continue
+		if mall_keys63.has(key63):
+			sign_total_ok63 += 1
+			if sm63.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY and sm63.emission_texture != null and sm63.emission_enabled:
+				sign_mult_ok63 += 1
+	var legacy_mall63 := false
+	for sr63b in w54.sign_mats:
+		if String((sr63b as Dictionary)["key"]) == "mall":
+			legacy_mall63 = true
+	for rr63 in w54.sign_records:
+		if String((rr63 as Dictionary)["key"]) == "mall":
+			legacy_mall63 = true
+	# night emission values: signs ~0.95 (own colours), mall glass soft (<= 0.8), glow threshold high
+	en53.select("night")
+	await _wait(1.8)
+	var sign_e63 := 0.0
+	for sr63c in w54.sign_mats:
+		if mall_keys63.has(String((sr63c as Dictionary)["key"])):
+			sign_e63 = maxf(sign_e63, ((sr63c as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	var glass_e63: float = (w54.mall_info["glass_mat"] as StandardMaterial3D).emission_energy_multiplier
+	var glow_thr63: float = en53.env.glow_hdr_threshold
+	var night_sign_ok63: bool = sign_e63 >= 0.9 and sign_e63 <= 1.0 and glass_e63 > 0.05 and glass_e63 <= 0.8 and glow_thr63 >= 1.15
+	en53.select("day")
+	await _wait(1.7)
+	var sign_day63: float = 0.0
+	for sr63d in w54.sign_mats:
+		sign_day63 = maxf(sign_day63, ((sr63d as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	# HUD time buttons: always a translucent dark pill (active = emerald-dark), white text
+	var pill_ok63 := true
+	var pill_cols63 := ""
+	for k63 in ["day", "sunset", "night"]:
+		var btn63: Button = main.hud.time_btns[k63]
+		var sb63 = btn63.get_theme_stylebox("normal")
+		if not (sb63 is StyleBoxFlat):
+			pill_ok63 = false
+			continue
+		var bg63: Color = (sb63 as StyleBoxFlat).bg_color
+		var lum63: float = bg63.r * 0.2126 + bg63.g * 0.7152 + bg63.b * 0.0722
+		pill_cols63 += "%s(a=%.2f lum=%.2f) " % [k63, bg63.a, lum63]
+		if bg63.a < 0.6 or lum63 > 0.30:
+			pill_ok63 = false
+		var fc63: Color = btn63.get_theme_color("font_color")
+		if fc63.r < 0.85 or fc63.g < 0.85 or fc63.b < 0.85:
+			pill_ok63 = false
+	var pause_btn63: Button = main.hud.get_node_or_null("Root/GameUI/PauseButton")
+	var pause_ok63 := false
+	if pause_btn63 != null and pause_btn63.get_theme_stylebox("normal") is StyleBoxFlat:
+		var pbg63: Color = (pause_btn63.get_theme_stylebox("normal") as StyleBoxFlat).bg_color
+		var plum63: float = pbg63.r * 0.2126 + pbg63.g * 0.7152 + pbg63.b * 0.0722
+		pause_ok63 = pbg63.a >= 0.6 and plum63 <= 0.30
+	var t63_ok: bool = sign_total_ok63 == 5 and sign_mult_ok63 == 5 and (not legacy_mall63) and night_sign_ok63 and sign_day63 == 0.0 and pill_ok63 and pause_ok63
+	var t63_detail := "mall posters multiply-PNG=%d/%d legacy_dup_sign=%s | night sign_e=%.2f glass_e=%.2f glow_thr=%.2f day_e=%.2f -> %s | HUD pills dark: %s pause_btn=%s" % [sign_mult_ok63, sign_total_ok63, str(legacy_mall63), sign_e63, glass_e63, glow_thr63, sign_day63, str(night_sign_ok63), pill_cols63, str(pause_ok63)]
+	_check(t63_ok, "T63 night_signs_multiply_no_dup_mall_hud_pills", t63_detail)
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0

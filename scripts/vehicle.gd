@@ -62,6 +62,46 @@ const ACCEL := 12.0
 const BRAKE := 26.0
 const WHEELBASE := 2.7
 
+# ---------------------------------------------------------------------------
+# v0.7.0 — damage, glass, smoke/fire/explosion, knock-back, rollover & recovery
+# ---------------------------------------------------------------------------
+const HP_MAX := 100.0
+const HP_SMOKE := 55.0          # <= 55 : grey-white smoke
+const HP_FIRE := 25.0           # <= 25 : black smoke + flames
+const FUSE_SEC := 3.0           # 0 HP -> 3 s warning -> explosion
+const GLASS_BREAK_SPEED := 8.5  # m/s closing speed that shatters the glass
+const ROLL_RECOVER_SEC := 4.0   # flipped car auto-recovers after 4 s (or E)
+var hp: float = HP_MAX
+var max_hp: float = HP_MAX
+var destroyed: bool = false
+var fuse_t: float = -1.0
+var damage_level: int = 0
+var explosion_count: int = 0
+var fuse_count: int = 0
+var glass_broken: bool = false
+var glass_break_count: int = 0
+var glass_entries: Array = []
+var crash_count: int = 0
+var last_impact_speed: float = 0.0
+var knock_vel: Vector3 = Vector3.ZERO
+var knock_spin: float = 0.0
+var roll_angle: float = 0.0
+var roll_vel: float = 0.0
+var is_flipped: bool = false
+var recovering: bool = false
+var roll_recover_t: float = -1.0
+var roll_count: int = 0
+var recover_count: int = 0
+var hit_ped_count: int = 0
+var _crash_cd: float = 0.0
+var smoke_particles: CPUParticles3D
+var fire_particles: CPUParticles3D
+var shard_particles: CPUParticles3D
+var blast_particles: CPUParticles3D
+var _flash_light: OmniLight3D
+var _smoke_grad_light: Gradient
+var _smoke_grad_dark: Gradient
+
 
 func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 	main = main_node
@@ -108,6 +148,9 @@ func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 	_setup_lamps(inst)
 	# v0.6.0: find the driver-door pivot node (door_FL / door_L / door_cab / door) for the open-close animation
 	_find_driver_door(inst)
+	# v0.7.0: glass surfaces (shatter target) + smoke / fire / shard / blast particles + explosion flash light
+	_setup_glass(inst)
+	_setup_damage_fx()
 
 	# Police light bar (alternating red / blue emissive bars on the roof)
 	if is_police:
@@ -276,6 +319,10 @@ func _build_lightbar() -> void:
 
 
 func _process(delta: float) -> void:
+	if _flash_light != null and _flash_light.visible:
+		_flash_light.light_energy = maxf(0.0, _flash_light.light_energy - delta * 30.0)
+		if _flash_light.light_energy <= 0.05:
+			_flash_light.visible = false
 	if lightbar_red_mat == null:
 		return
 	_lightbar_t += delta
@@ -408,11 +455,26 @@ func speed_kmh() -> float:
 
 
 func _physics_process(delta: float) -> void:
+	_crash_cd = maxf(0.0, _crash_cd - delta)
+	_tick_damage_fx(delta)
+	_tick_knock(delta)
+	_tick_roll(delta)
+	if destroyed:
+		vel_fwd = move_toward(vel_fwd, 0.0, 30.0 * delta)
+		_ground_follow(delta)
+		return
 	if driver == null or driver.dead:
 		vel_fwd = move_toward(vel_fwd, 0.0, 4.0 * delta)
 		if braking:
 			braking = false
 			_update_lamp_emission()
+		if knock_vel.length() > 0.02 or absf(knock_spin) > 0.01 or absf(roll_angle) > 0.001 or recovering:
+			_ground_follow(delta)
+		return
+	if is_flipped and not recovering:
+		# v0.7.0 flipped upside-down: throttle ignored until auto-recovery / E
+		vel_fwd = move_toward(vel_fwd, 0.0, 14.0 * delta)
+		_ground_follow(delta)
 		return
 	var inp: Dictionary = driver.get_vehicle_input()
 	var throttle := float(inp.get("throttle", 0.0))
@@ -454,9 +516,10 @@ func _physics_process(delta: float) -> void:
 	if absf(vel_fwd) > 0.12:
 		var yaw_rate: float = (vel_fwd / WHEELBASE) * tan(steer)
 		heading += yaw_rate * delta
+	heading += knock_spin * delta
 
 	var yaw_basis := Basis(Vector3.UP, heading)
-	var new_pos := global_position + yaw_basis.z * vel_fwd * delta
+	var new_pos := global_position + yaw_basis.z * vel_fwd * delta + Vector3(knock_vel.x, 0.0, knock_vel.z) * delta
 
 	# v0.3: shoreline — cars stop at the water's edge instead of driving onto the bay (the pier stays drivable)
 	if new_pos.z > 353.0 and new_pos.y < 2.0 and absf(new_pos.x) > 5.0:
@@ -471,9 +534,20 @@ func _physics_process(delta: float) -> void:
 	var wall_hit := space.intersect_ray(q)
 	if not wall_hit.is_empty() and (wall_hit["normal"] as Vector3).y < 0.55:
 		# real vertical obstacle (building, pillar) — ignore drivable slopes / ramp surfaces
+		var hit_speed: float = absf(vel_fwd)
 		vel_fwd = -vel_fwd * 0.22
 		new_pos = global_position
 		heading = rotation.y
+		if hit_speed > 9.0:
+			# v0.7.0: high-speed wall hit -> damage, possible glass break, hard side hits can flip the car
+			last_impact_speed = hit_speed
+			damage(clampf((hit_speed - 6.0) * 1.9, 0.0, 55.0))
+			_play_crash_sound(-3.0)
+			if hit_speed >= GLASS_BREAK_SPEED + 2.0:
+				break_glass()
+			if hit_speed > 16.0:
+				var roll_dir: float = signf(steer) if absf(steer) > 0.06 else 1.0
+				roll_vel += roll_dir * clampf((hit_speed - 13.0) * 0.30, 0.35, 2.4)
 
 	# --- Ground sample ---
 	var g := _sample_ground(Vector3(new_pos.x, maxf(new_pos.y, global_position.y), new_pos.z), yaw_basis)
@@ -484,23 +558,19 @@ func _physics_process(delta: float) -> void:
 		heading = rotation.y
 		global_transform.basis = Basis(Vector3.UP, heading)
 	else:
-		# --- Traffic car collision: never ghost through NPC traffic ---
+		# --- v0.7.0 vehicle <-> vehicle collisions (NPC traffic + parked / driven vehicles) ---
 		if main != null:
-			for tc in main.traffic:
-				if not is_instance_valid(tc):
-					continue
-				var dd: Vector3 = tc.global_position - new_pos
-				dd.y = 0.0
-				var df: float = dd.dot(yaw_basis.z)
-				var dr: float = absf(dd.dot(yaw_basis.x))
-				if absf(df) < length * 0.5 + 2.35 and dr < width * 0.5 + 1.25:
-					vel_fwd = -vel_fwd * 0.12
-					new_pos = global_position
-					heading = rotation.y
-					break
+			var col := _resolve_vehicle_collisions(new_pos, yaw_basis)
+			if bool(col["hit"]):
+				new_pos = col["pos"]
+				heading = rotation.y
 		new_pos.y = float(g["h"])
 		global_position = new_pos
 		_align_basis(yaw_basis, g["normal"], clampf(delta * 9.0, 0.0, 1.0))
+		_apply_roll_visual()
+		# v0.7.0 run over citizens / officers
+		if absf(vel_fwd) > 3.2:
+			_check_ped_hits()
 
 	# --- Visual wheels ---
 	wheel_spin += (vel_fwd / 0.34) * delta
@@ -511,7 +581,547 @@ func _physics_process(delta: float) -> void:
 	for st in steers:
 		var sn: Node3D = st["node"]
 		if is_instance_valid(sn):
-			sn.quaternion = (st["base"] as Quaternion) * Quaternion(Vector3.UP, steer)
+			sn.quaternion = (st["base"] as Quaternion) * Quaternion(Vector3.RIGHT, 0.0) * Quaternion(Vector3.UP, steer)
+
+
+# ---------------------------------------------------------------------------
+# v0.7.0 damage / glass / explosion / rollover / collision helpers
+# ---------------------------------------------------------------------------
+
+func _setup_glass(inst: Node3D) -> void:
+	glass_entries.clear()
+	glass_broken = false
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if not (mat is StandardMaterial3D):
+				continue
+			var nm: String = String((mat as StandardMaterial3D).resource_name).to_lower()
+			if nm.contains("glass") and not nm.contains("mirror"):
+				glass_entries.append({"mi": mi, "si": si, "mat": mat})
+
+
+func _setup_damage_fx() -> void:
+	# --- smoke (white/grey at <=55 hp, black at <=25 hp) ---
+	smoke_particles = CPUParticles3D.new()
+	smoke_particles.name = "Smoke"
+	smoke_particles.amount = 14
+	smoke_particles.lifetime = 2.0
+	smoke_particles.emitting = false
+	smoke_particles.local_coords = false
+	smoke_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	smoke_particles.emission_sphere_radius = 0.45
+	smoke_particles.direction = Vector3(0.0, 1.0, 0.0)
+	smoke_particles.spread = 28.0
+	smoke_particles.initial_velocity_min = 1.4
+	smoke_particles.initial_velocity_max = 3.0
+	smoke_particles.gravity = Vector3(0.0, 1.4, 0.0)
+	smoke_particles.scale_amount_min = 1.0
+	smoke_particles.scale_amount_max = 2.2
+	var sq := QuadMesh.new()
+	sq.size = Vector2(0.85, 0.85)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smat.vertex_color_use_as_albedo = true
+	sq.material = smat
+	smoke_particles.mesh = sq
+	_smoke_grad_light = Gradient.new()
+	_smoke_grad_light.set_color(0, Color(0.86, 0.86, 0.84, 0.72))
+	_smoke_grad_light.set_color(1, Color(0.72, 0.72, 0.72, 0.0))
+	_smoke_grad_dark = Gradient.new()
+	_smoke_grad_dark.set_color(0, Color(0.10, 0.10, 0.11, 0.85))
+	_smoke_grad_dark.set_color(1, Color(0.05, 0.05, 0.06, 0.0))
+	smoke_particles.color_ramp = _smoke_grad_light
+	smoke_particles.position = Vector3(0.0, height * 0.78, length * 0.30)
+	smoke_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	smoke_particles.visibility_aabb = AABB(Vector3(-6, -2, -6), Vector3(12, 12, 12))
+	add_child(smoke_particles)
+	# --- flames (<=25 hp) ---
+	fire_particles = CPUParticles3D.new()
+	fire_particles.name = "Fire"
+	fire_particles.amount = 18
+	fire_particles.lifetime = 0.55
+	fire_particles.emitting = false
+	fire_particles.local_coords = false
+	fire_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	fire_particles.emission_sphere_radius = 0.32
+	fire_particles.direction = Vector3(0.0, 1.0, 0.0)
+	fire_particles.spread = 22.0
+	fire_particles.initial_velocity_min = 0.9
+	fire_particles.initial_velocity_max = 2.2
+	fire_particles.gravity = Vector3(0.0, 3.2, 0.0)
+	fire_particles.scale_amount_min = 0.5
+	fire_particles.scale_amount_max = 1.15
+	var fq := QuadMesh.new()
+	fq.size = Vector2(0.55, 0.55)
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fmat.vertex_color_use_as_albedo = true
+	fq.material = fmat
+	fire_particles.mesh = fq
+	var fg := Gradient.new()
+	fg.set_color(0, Color(1.0, 0.86, 0.30, 0.95))
+	fg.set_color(1, Color(0.95, 0.22, 0.04, 0.0))
+	fire_particles.color_ramp = fg
+	fire_particles.position = Vector3(0.0, height * 0.62, length * 0.28)
+	fire_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fire_particles.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8))
+	add_child(fire_particles)
+	# --- glass shards (one-shot burst) ---
+	shard_particles = CPUParticles3D.new()
+	shard_particles.name = "GlassShards"
+	shard_particles.amount = 18
+	shard_particles.lifetime = 0.75
+	shard_particles.one_shot = true
+	shard_particles.explosiveness = 0.95
+	shard_particles.emitting = false
+	shard_particles.local_coords = false
+	shard_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	shard_particles.emission_sphere_radius = 0.5
+	shard_particles.direction = Vector3(0.0, 1.0, 0.0)
+	shard_particles.spread = 80.0
+	shard_particles.initial_velocity_min = 3.0
+	shard_particles.initial_velocity_max = 7.0
+	shard_particles.gravity = Vector3(0.0, -9.8, 0.0)
+	shard_particles.scale_amount_min = 0.6
+	shard_particles.scale_amount_max = 1.4
+	var gq := QuadMesh.new()
+	gq.size = Vector2(0.09, 0.09)
+	var gmat := StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.albedo_color = Color(0.80, 0.90, 0.96, 0.95)
+	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	gq.material = gmat
+	shard_particles.mesh = gq
+	shard_particles.position = Vector3(0.0, height * 0.60, 0.0)
+	shard_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shard_particles.visibility_aabb = AABB(Vector3(-8, -6, -8), Vector3(16, 12, 16))
+	add_child(shard_particles)
+	# --- explosion blast burst (one-shot) ---
+	blast_particles = CPUParticles3D.new()
+	blast_particles.name = "ExplosionBlast"
+	blast_particles.amount = 36
+	blast_particles.lifetime = 0.9
+	blast_particles.one_shot = true
+	blast_particles.explosiveness = 1.0
+	blast_particles.emitting = false
+	blast_particles.local_coords = false
+	blast_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	blast_particles.emission_sphere_radius = 0.6
+	blast_particles.direction = Vector3(0.0, 1.0, 0.0)
+	blast_particles.spread = 180.0
+	blast_particles.initial_velocity_min = 4.0
+	blast_particles.initial_velocity_max = 11.0
+	blast_particles.gravity = Vector3(0.0, 1.5, 0.0)
+	blast_particles.scale_amount_min = 0.6
+	blast_particles.scale_amount_max = 1.6
+	var bq := QuadMesh.new()
+	bq.size = Vector2(0.9, 0.9)
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bmat.vertex_color_use_as_albedo = true
+	bq.material = bmat
+	blast_particles.mesh = bq
+	var bg := Gradient.new()
+	bg.set_color(0, Color(1.0, 0.92, 0.55, 1.0))
+	bg.set_color(1, Color(0.45, 0.10, 0.03, 0.0))
+	blast_particles.color_ramp = bg
+	blast_particles.position = Vector3(0.0, height * 0.65, 0.0)
+	blast_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	blast_particles.visibility_aabb = AABB(Vector3(-14, -8, -14), Vector3(28, 20, 28))
+	add_child(blast_particles)
+	# --- explosion flash light (pre-placed OmniLight3D, only lit for ~0.4 s) ---
+	_flash_light = OmniLight3D.new()
+	_flash_light.name = "ExplosionFlash"
+	_flash_light.light_color = Color(1.0, 0.72, 0.36)
+	_flash_light.light_energy = 0.0
+	_flash_light.omni_range = 26.0
+	_flash_light.omni_attenuation = 1.1
+	_flash_light.shadow_enabled = false
+	_flash_light.visible = false
+	_flash_light.position = Vector3(0.0, height * 0.9, 0.0)
+	add_child(_flash_light)
+
+
+func _tick_damage_fx(delta: float) -> void:
+	if fuse_t >= 0.0 and not destroyed:
+		fuse_t -= delta
+		if fuse_t <= 0.0:
+			explode()
+
+
+func _tick_knock(delta: float) -> void:
+	if knock_vel.length() > 0.001:
+		knock_vel = knock_vel.move_toward(Vector3.ZERO, 8.5 * delta)
+	if absf(knock_spin) > 0.001:
+		knock_spin = move_toward(knock_spin, 0.0, 2.8 * delta)
+
+
+func _tick_roll(delta: float) -> void:
+	if recovering:
+		roll_angle = move_toward(roll_angle, 0.0, 4.2 * delta)
+		if absf(roll_angle) < 0.01:
+			roll_angle = 0.0
+			recovering = false
+			roll_vel = 0.0
+			roll_recover_t = -1.0
+		return
+	if absf(roll_vel) > 0.0001 or absf(roll_angle) > 0.0001 or is_flipped:
+		roll_vel = move_toward(roll_vel, 0.0, 0.9 * delta)
+		roll_angle += roll_vel * delta
+		var tip := deg_to_rad(58.0)
+		if roll_angle > tip:
+			roll_vel += 2.6 * delta
+		elif roll_angle < -tip:
+			roll_vel -= 2.6 * delta
+		if absf(roll_vel) < 0.05 and not is_flipped and absf(roll_angle) < tip:
+			roll_angle = move_toward(roll_angle, 0.0, 1.8 * delta)
+		if absf(roll_angle) >= PI * 0.985:
+			roll_angle = signf(roll_angle) * PI
+			roll_vel = 0.0
+			if not is_flipped:
+				is_flipped = true
+				roll_count += 1
+				roll_recover_t = ROLL_RECOVER_SEC
+				if main != null and main.hud != null and main.player != null and main.player.driving == self:
+					main.hud.show_toast("차량 전복! 4초 후 자동 복구 · E 복구", 2.8)
+		if is_flipped and roll_recover_t >= 0.0:
+			roll_recover_t -= delta
+			if roll_recover_t <= 0.0:
+				recover_upright()
+
+
+func recover_upright() -> void:
+	# v0.7.0 roll recovery: button (E while driving) or automatic after ROLL_RECOVER_SEC
+	if destroyed:
+		return
+	if recovering and not is_flipped:
+		return
+	recovering = true
+	is_flipped = false
+	roll_recover_t = -1.0
+	roll_vel = 0.0
+	recover_count += 1
+	if main != null and main.hud != null and main.player != null and main.player.driving == self:
+		main.hud.show_toast("차량 복구", 1.2)
+
+
+func _apply_roll_visual() -> void:
+	if absf(roll_angle) < 0.0005:
+		return
+	var flip01: float = clampf(absf(roll_angle) / PI, 0.0, 1.0)
+	global_transform.basis = global_transform.basis.orthonormalized() * Basis(Vector3(0.0, 0.0, 1.0), roll_angle)
+	global_position.y += sin(flip01 * PI) * width * 0.30
+
+
+func _ground_follow(delta: float) -> void:
+	# keep a driverless / destroyed car on the road while it slides from knock-back and rolls over
+	var yaw_basis := Basis(Vector3.UP, heading)
+	var np := global_position + Vector3(knock_vel.x * delta, 0.0, knock_vel.z * delta)
+	heading += knock_spin * delta
+	var g := _sample_ground(np, yaw_basis)
+	if g.is_empty():
+		np = global_position
+		g = _sample_ground(np, yaw_basis)
+	if not g.is_empty():
+		np.y = float(g["h"])
+		global_position = np
+		_align_basis(yaw_basis, g["normal"], clampf(delta * 9.0, 0.0, 1.0))
+		_apply_roll_visual()
+	else:
+		global_position = np
+
+
+func damage(amount: float, _hit_pos: Vector3 = Vector3.ZERO) -> void:
+	if destroyed or amount <= 0.0:
+		return
+	hp = maxf(0.0, hp - amount)
+	_update_damage_stage()
+	if hp <= 0.0 and fuse_t < 0.0:
+		fuse_t = FUSE_SEC
+		fuse_count += 1
+		if main != null and main.hud != null and main.player != null and main.player.driving == self:
+			main.hud.show_toast("차량 폭발 위험! 3초 안에 하차!", 2.6)
+
+
+func _update_damage_stage() -> void:
+	var lvl := 0
+	if destroyed:
+		lvl = 3
+	elif fuse_t >= 0.0 or hp <= HP_FIRE:
+		lvl = 2
+	elif hp <= HP_SMOKE:
+		lvl = 1
+	if lvl == damage_level:
+		return
+	damage_level = lvl
+	if smoke_particles != null:
+		smoke_particles.emitting = lvl >= 1
+		if lvl == 1:
+			smoke_particles.color_ramp = _smoke_grad_light
+			smoke_particles.amount = 12
+		elif lvl >= 2:
+			smoke_particles.color_ramp = _smoke_grad_dark
+			smoke_particles.amount = 18
+	if fire_particles != null:
+		fire_particles.emitting = lvl == 2
+
+
+func break_glass() -> void:
+	if glass_broken or destroyed:
+		return
+	glass_broken = true
+	glass_break_count += 1
+	var crack: Texture2D = null
+	if ResourceLoader.exists("res://assets/textures/glass_crack.png"):
+		crack = load("res://assets/textures/glass_crack.png")
+	for e in glass_entries:
+		var mat: StandardMaterial3D = (e as Dictionary)["mat"]
+		if not is_instance_valid(mat):
+			continue
+		mat.albedo_texture = crack
+		mat.albedo_color = Color(1.0, 1.0, 1.0, 0.97) if crack != null else Color(0.72, 0.78, 0.82, 0.95)
+		mat.roughness = 0.55
+		mat.metallic = 0.05
+		mat.metallic_specular = 0.35
+		mat.emission_enabled = false
+		var mi: MeshInstance3D = (e as Dictionary)["mi"]
+		if is_instance_valid(mi):
+			mi.set_surface_override_material(int((e as Dictionary)["si"]), mat)
+	if shard_particles != null:
+		shard_particles.restart()
+		shard_particles.emitting = true
+	if main != null and main.sound != null and main.sound.has_method("play_glass_break"):
+		main.sound.play_glass_break(-4.0)
+
+
+func apply_impact(world_impulse: Vector3, spin: float, impact_speed: float) -> void:
+	# single entry point for vehicle-vehicle collisions, explosion shockwaves and the selftest:
+	#   world_impulse = delta-v applied to this car (m/s, world space), spin = yaw rate (rad/s), impact_speed (m/s)
+	if destroyed:
+		return
+	knock_vel += Vector3(world_impulse.x, 0.0, world_impulse.z)
+	knock_spin += spin
+	if impact_speed > 3.0:
+		last_impact_speed = maxf(last_impact_speed, impact_speed)
+		_play_crash_sound(-3.0)
+		damage(clampf((impact_speed - 3.6) * 2.4, 0.0, 60.0))
+		if impact_speed >= GLASS_BREAK_SPEED:
+			break_glass()
+	var lat: float = world_impulse.dot(global_transform.basis.x)
+	if absf(lat) > 4.5:
+		roll_vel += -signf(lat) * clampf((absf(lat) - 3.5) * 0.26, 0.0, 3.0)
+
+
+func explode() -> void:
+	if destroyed:
+		return
+	destroyed = true
+	explosion_count += 1
+	fuse_t = -1.0
+	vel_fwd = 0.0
+	recovering = false
+	is_flipped = false
+	roll_angle = 0.0
+	roll_vel = 0.0
+	if main != null and main.sound != null and main.sound.has_method("play_explosion"):
+		main.sound.play_explosion(0.0)
+	if _flash_light != null:
+		_flash_light.visible = true
+		_flash_light.light_energy = 11.0
+	if blast_particles != null:
+		blast_particles.restart()
+		blast_particles.emitting = true
+	if shard_particles != null:
+		shard_particles.restart()
+		shard_particles.emitting = true
+	break_glass()
+	_char_body()
+	_update_damage_stage()
+	if main != null and main.has_method("on_vehicle_exploded"):
+		main.on_vehicle_exploded(self)
+	# player inside -> forced exit + burn damage (may knock out -> respawn handles the rest)
+	if main != null and main.player != null and main.player.driving == self:
+		main.player._exit_vehicle(true)
+		main.player.take_damage(35.0)
+
+
+func _char_body() -> void:
+	# scorched wreck: every surface turns matte charcoal
+	if model_root == null:
+		return
+	var char_col := Color(0.045, 0.045, 0.050)
+	for m in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if mat is StandardMaterial3D:
+				var sm: StandardMaterial3D = mat as StandardMaterial3D
+				sm.albedo_texture = null
+				sm.albedo_color = char_col
+				sm.roughness = 0.94
+				sm.metallic = 0.0
+				sm.emission_enabled = false
+				mi.set_surface_override_material(si, sm)
+
+
+func _play_crash_sound(vol_db: float) -> void:
+	crash_count += 1
+	if _crash_cd > 0.0:
+		return
+	_crash_cd = 0.22
+	if main != null and main.sound != null and main.sound.has_method("play_crash"):
+		main.sound.play_crash(vol_db)
+
+
+func _obb_overlap(d: Vector3, af: Vector3, ar: Vector3, ahf: float, ahr: float, bf: Vector3, br: Vector3, bhf: float, bhr: float) -> Dictionary:
+	# SAT on the 4 horizontal yaw axes -> {hit, depth, normal (from me to other)}
+	var axes := [af, ar, bf, br]
+	var min_pen := 1e9
+	var best: Vector3 = af
+	for ax in axes:
+		var la: float = ahf * absf(af.dot(ax)) + ahr * absf(ar.dot(ax))
+		var lb: float = bhf * absf(bf.dot(ax)) + bhr * absf(br.dot(ax))
+		var pen: float = la + lb - absf(d.dot(ax))
+		if pen <= 0.0:
+			return {"hit": false}
+		if pen < min_pen:
+			min_pen = pen
+			best = ax
+	var n: Vector3 = best if d.dot(best) >= 0.0 else -best
+	return {"hit": true, "depth": min_pen, "normal": n.normalized()}
+
+
+func _resolve_vehicle_collisions(new_pos: Vector3, yaw_basis: Basis) -> Dictionary:
+	var out_pos := new_pos
+	var any_hit := false
+	if main == null:
+		return {"hit": false, "pos": out_pos}
+	var my_fwd: Vector3 = yaw_basis.z
+	var my_right: Vector3 = yaw_basis.x
+	var others: Array = []
+	for tc in main.traffic:
+		if is_instance_valid(tc):
+			others.append(tc)
+	for v in main.vehicles:
+		if is_instance_valid(v) and v != self:
+			others.append(v)
+	for o in others:
+		var d: Vector3 = o.global_position - out_pos
+		d.y = 0.0
+		var o_fwd: Vector3 = o.global_transform.basis.z
+		o_fwd.y = 0.0
+		if o_fwd.length() < 0.01:
+			o_fwd = Vector3(0.0, 0.0, 1.0)
+		o_fwd = o_fwd.normalized()
+		var o_right: Vector3 = o.global_transform.basis.x
+		o_right.y = 0.0
+		o_right = o_right.normalized() if o_right.length() > 0.01 else Vector3(1.0, 0.0, 0.0)
+		if d.length() > length + o.length + 2.0:
+			continue
+		var ov := _obb_overlap(d, my_fwd, my_right, length * 0.5, width * 0.5, o_fwd, o_right, o.length * 0.5, o.width * 0.5)
+		if not bool(ov["hit"]):
+			continue
+		var n: Vector3 = ov["normal"]
+		var pen: float = float(ov["depth"])
+		out_pos -= n * pen * 0.6
+		any_hit = true
+		# velocities
+		var my_vel: Vector3 = my_fwd * vel_fwd + knock_vel
+		var o_vel := Vector3.ZERO
+		if o.get("cur_speed") != null:
+			o_vel = o_fwd * float(o.get("cur_speed"))
+			var okn = o.get("knock_vel")
+			if okn != null:
+				o_vel += okn
+		elif o.get("vel_fwd") != null:
+			o_vel = o_fwd * float(o.get("vel_fwd"))
+			var vkn = o.get("knock_vel")
+			if vkn != null:
+				o_vel += vkn
+		var rel: Vector3 = my_vel - o_vel
+		var closing: float = rel.dot(n)   # n points me -> other: positive = approaching
+		if closing > 0.4:
+			var m1: float = clampf(length * width * 0.22, 1.0, 4.5)
+			var m2: float = clampf(o.length * o.width * 0.22, 1.0, 4.5)
+			var j: float = closing * 1.25 * (m1 * m2 / (m1 + m2))
+			var dv_me: Vector3 = -n * (j / m1)
+			var dv_o: Vector3 = n * (j / m2)
+			var spin_o: float = clampf(dv_o.dot(o_right) * 0.32 + (dv_o.dot(n) * 0.05), -3.0, 3.0)
+			var spin_me: float = -clampf(dv_me.dot(my_right) * 0.24, -2.5, 2.5)
+			if o.has_method("apply_impact"):
+				o.apply_impact(dv_o, spin_o, closing)
+			# the longitudinal part of my own impulse slows the car directly; the lateral part becomes knock-back
+			var dv_long: float = dv_me.dot(my_fwd)
+			vel_fwd += dv_long
+			var dv_lat: Vector3 = dv_me - my_fwd * dv_long
+			apply_impact(dv_lat, spin_me, closing)
+	return {"hit": any_hit, "pos": out_pos}
+
+
+func _check_ped_hits() -> void:
+	if main == null:
+		return
+	var fwd: Vector3 = global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var right: Vector3 = global_transform.basis.x
+	right.y = 0.0
+	right = right.normalized()
+	var spd: float = absf(vel_fwd)
+	if spd < 3.2:
+		return
+	for p in main.pedestrians:
+		if not is_instance_valid(p) or p.down:
+			continue
+		var d: Vector3 = p.global_position - global_position
+		if absf(d.y) > 2.6:
+			continue
+		var d0: Vector3 = d
+		d.y = 0.0
+		var df: float = d.dot(fwd)
+		var dr: float = absf(d.dot(right))
+		if absf(df) < length * 0.5 + 0.75 and dr < width * 0.5 + 0.55:
+			p.take_damage(999.0, global_position, self)
+			p.hit_by_car_count += 1
+			var dir_away: Vector3 = fwd * signf(vel_fwd)
+			if d.length() > 0.05:
+				dir_away = (dir_away * 0.7 + d.normalized() * 0.6).normalized()
+			p.knock_vel = dir_away * clampf(spd * 0.85, 3.0, 14.0)
+			hit_ped_count += 1
+			_play_crash_sound(-2.5)
+			main.add_wanted(1)
+	for o in main.officers:
+		if not is_instance_valid(o) or o.state == 3:
+			continue
+		var d2: Vector3 = o.global_position - global_position
+		if absf(d2.y) > 2.6:
+			continue
+		d2.y = 0.0
+		var df2: float = d2.dot(fwd)
+		var dr2: float = absf(d2.dot(right))
+		if absf(df2) < length * 0.5 + 0.75 and dr2 < width * 0.5 + 0.6:
+			o.take_damage(220.0, global_position, self)
+			o.velocity = fwd * signf(vel_fwd) * clampf(spd * 0.7, 3.0, 9.0)
+			if o.state == 3:
+				hit_ped_count += 1
+				_play_crash_sound(-2.5)
 
 
 func _align_basis(yaw_basis: Basis, normal: Vector3, w: float) -> void:

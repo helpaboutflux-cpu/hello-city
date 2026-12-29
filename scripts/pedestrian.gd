@@ -23,6 +23,9 @@ var flinch_t: float = 0.0
 var _home: Vector3 = Vector3.ZERO
 var _home_yaw: float = 0.0
 var _respawn_sec: float = 13.0
+# v0.7.0 — hit by a car: knocked back / slides away, counts car hits
+var knock_vel: Vector3 = Vector3.ZERO
+var hit_by_car_count: int = 0
 
 
 func setup(model_path: String, route: Array, walk_speed: float = 1.35, seed_val: int = 1) -> void:
@@ -77,6 +80,7 @@ func take_damage(amount: float, pos: Vector3 = Vector3.ZERO, _from = null) -> vo
 func _go_down(away: Vector3) -> void:
 	down = true
 	down_count += 1
+	knock_vel = Vector3.ZERO
 	hp = 0.0
 	down_timer = _respawn_sec
 	flinch_t = 0.0
@@ -94,6 +98,7 @@ func _respawn() -> void:
 	down = false
 	hp = max_hp
 	flinch_t = 0.0
+	knock_vel = Vector3.ZERO
 	rig.rotation = Vector3(0.0, _home_yaw, 0.0)
 	rig.position = Vector3.ZERO
 	if hit_body != null:
@@ -111,6 +116,10 @@ func is_fallen() -> bool:
 func _process(delta: float) -> void:
 	if down:
 		down_timer -= delta
+		# v0.7.0: knocked-back body slides along the road, decelerating to rest
+		if knock_vel.length() > 0.05:
+			global_position += Vector3(knock_vel.x, 0.0, knock_vel.z) * delta
+			knock_vel = knock_vel.move_toward(Vector3.ZERO, 16.0 * delta)
 		if down_timer <= 0.0:
 			_respawn()
 		return

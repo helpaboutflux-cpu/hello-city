@@ -36,7 +36,6 @@ SIGNS = [
     ("hospital", "HELLO 병원", "HOSPITAL", "#F3F7F4", "#14532D", "#C62828", "cross", 5.0),
     ("emergency", "응급실", "EMERGENCY", "#B91C1C", "#FFFFFF", "#FFFFFF", "cross", 4.2),
     ("cityhall", "HELLO CITY 시청", "CITY HALL", "#263238", "#F3E7C9", "#D9B45B", "columns", 5.2),
-    ("mall", "HELLO MALL", "SHOPPING MALL", "#23272E", "#FFFFFF", "#E8B25A", "bag", 5.0),
     ("museum", "박물관", "MUSEUM", "#F4EEDD", "#4A3320", "#8A6A3B", "temple", 5.0),
     ("library", "도서관", "LIBRARY", "#174A59", "#FFFFFF", "#BFE3E8", "book", 5.0),
     ("hotel", "호텔", "HOTEL", "#1E2A44", "#F0E4CC", "#D9B45B", "bed", 5.0),

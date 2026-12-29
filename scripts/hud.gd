@@ -12,6 +12,7 @@ const MinimapScript := preload("res://scripts/minimap.gd")
 const BigMapScript := preload("res://scripts/big_map.gd")
 const CrosshairScript := preload("res://scripts/crosshair.gd")
 const PhoneUIScript := preload("res://scripts/phone_ui.gd")
+const SpeedLinesScript := preload("res://scripts/speed_lines.gd")
 const ACCENT := Color(1.0, 0.80, 0.45)
 
 var main
@@ -67,6 +68,7 @@ var phone_open: bool = false
 var map_open: bool = false
 var big_map
 var crosshair
+var speed_lines
 var hitmarker_count: int = 0
 var pause_mute_btn: Button
 var btn_heli_up: bool = false
@@ -118,6 +120,11 @@ func setup(main_node) -> void:
 	crosshair.name = "Crosshair"
 	game_ui.add_child(crosshair)
 	crosshair.size = game_ui.size
+	# v0.7.0 — radial speed lines at the screen edges while driving fast (added before crosshair in z-order? on top)
+	speed_lines = SpeedLinesScript.new()
+	speed_lines.name = "SpeedLines"
+	game_ui.add_child(speed_lines)
+	speed_lines.size = game_ui.size
 
 
 func _process(delta: float) -> void:
@@ -272,8 +279,17 @@ func _build_top_left() -> void:
 
 
 func _style_button(b: Button, active: bool, font_size: int = 17) -> void:
+	# v0.7.0 (real-device 6058): every time / pause button now sits on a translucent DARK pill (the old white
+	# active pill vanished against the bright sky and left the "낮" label unreadable). Active = emerald-dark
+	# pill with a bright accent ring; inactive = navy glass pill. White text on both.
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1, 1, 1, 0.94) if active else Color(0.05, 0.08, 0.14, 0.58)
+	if active:
+		sb.bg_color = Color(0.07, 0.30, 0.24, 0.92)
+		sb.border_color = Color(0.55, 0.92, 0.74, 0.95)
+	else:
+		sb.bg_color = Color(0.04, 0.07, 0.13, 0.72)
+		sb.border_color = Color(1.0, 1.0, 1.0, 0.22)
+	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(18)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
@@ -285,7 +301,7 @@ func _style_button(b: Button, active: bool, font_size: int = 17) -> void:
 	b.add_theme_stylebox_override("focus", sb)
 	b.add_theme_font_override("font", f_med)
 	b.add_theme_font_size_override("font_size", font_size)
-	var col := Color(0.05, 0.08, 0.14) if active else Color(1, 1, 1, 0.92)
+	var col := Color(1.0, 1.0, 1.0, 0.98)
 	b.add_theme_color_override("font_color", col)
 	b.add_theme_color_override("font_hover_color", col)
 	b.add_theme_color_override("font_pressed_color", col)
@@ -705,6 +721,16 @@ func set_speed(kmh: float) -> void:
 	else:
 		speed_label.text = "%d km/h" % int(round(kmh))
 		speed_label.visible = true
+
+
+func set_speed_fx(kmh: float) -> void:
+	# v0.7.0 high-speed sensation: subtle edge speed lines ramp in from 50 km/h, full at 95 km/h
+	if speed_lines == null:
+		return
+	var v := 0.0
+	if kmh > 50.0 and not phone_open and not map_open and not is_paused and not get_tree().paused:
+		v = clampf((kmh - 50.0) / 45.0, 0.0, 1.0)
+	speed_lines.set_intensity(v)
 
 
 func set_interact(text: String) -> void:

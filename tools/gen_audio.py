@@ -233,6 +233,89 @@ def door_close():
     return out
 
 
+def crash():
+    """v0.7.0 — vehicle collision: heavy metal crunch + panel thump + glass/plastic debris tail."""
+    dur = 0.55
+    n = int(SR * dur)
+    rng = random.Random(211)
+    nz = band_noise(rng, n, 0.02, 0.75)
+    low = lowpass_noise(rng, n, 0.05)
+    out = []
+    for i in range(n):
+        t = i / SR
+        attack = min(1.0, t / 0.0012)
+        # sub thump of the bodies meeting
+        thump = math.sin(2 * math.pi * (78.0 - 30.0 * t) * t) * 2.4 * math.exp(-t * 17.0)
+        # crumpling sheet-metal crunch: band noise bursts with a short metallic ring
+        crunch = nz[i] * 3.3 * math.exp(-t * 13.0)
+        ring = (math.sin(2 * math.pi * 420.0 * t) + 0.6 * math.sin(2 * math.pi * 1130.0 * t + 0.5)) * 0.5 * math.exp(-t * 21.0)
+        body = low[i] * 8.0 * math.exp(-t * 16.0)
+        # second crunch (parts settling) at 0.09 s
+        t2 = t - 0.09
+        settle = 0.0
+        if t2 > 0.0:
+            settle = (nz[i] * 1.8 + math.sin(2 * math.pi * 260.0 * t2) * 0.5) * math.exp(-t2 * 16.0) * 0.55
+        out.append(attack * (thump + crunch + ring + body + settle))
+    return out
+
+
+def glass_break():
+    """v0.7.0 — window shatter: sharp crack + dense high-frequency tinkle (descending pings)."""
+    dur = 0.75
+    n = int(SR * dur)
+    rng = random.Random(241)
+    hi = band_noise(rng, n, 0.22, 0.95)
+    out = [0.0] * n
+    # initial crack
+    for i in range(min(n, int(SR * 0.09))):
+        t = i / SR
+        out[i] += hi[i] * 4.0 * math.exp(-t * 70.0) + math.sin(2 * math.pi * 3150.0 * t) * 1.2 * math.exp(-t * 120.0)
+    # tinkling shards: ~46 random short high pings spread over 0.05..0.65 s
+    for k in range(46):
+        t0 = rng.uniform(0.04, 0.66)
+        f = rng.uniform(2300.0, 7200.0)
+        amp = rng.uniform(0.25, 0.9) * (1.0 - t0 * 0.8)
+        dec = rng.uniform(38.0, 95.0)
+        s0 = int(t0 * SR)
+        ln = int(min(0.09, dur - t0) * SR)
+        for j in range(max(0, ln)):
+            tt = j / SR
+            out[s0 + j] += amp * (math.sin(2 * math.pi * f * tt) + 0.4 * math.sin(2 * math.pi * f * 1.51 * tt)) * math.exp(-tt * dec)
+    # airy hiss bed
+    for i in range(n):
+        t = i / SR
+        out[i] += hi[i] * 1.4 * math.exp(-t * 9.5) + band_noise(rng, 1, 0.1, 0.5)[0] * 0.0
+    return out
+
+
+def explosion():
+    """v0.7.0 — car explosion: sub boom + fiery broadband blast + rumbling debris tail."""
+    dur = 2.2
+    n = int(SR * dur)
+    rng = random.Random(271)
+    nz = band_noise(rng, n, 0.015, 0.9)
+    deep = lowpass_noise(rng, n, 0.028)
+    out = []
+    y_rumble = 0.0
+    for i in range(n):
+        t = i / SR
+        attack = min(1.0, t / 0.004)
+        # sub boom (pitch drop 72 -> 32 Hz)
+        boom = math.sin(2 * math.pi * (72.0 * math.exp(-t * 1.4) + 22.0) * t) * 3.2 * math.exp(-t * 3.6)
+        # blast: white-noise fireball with fast onset, long decay
+        blast = nz[i] * 4.2 * math.exp(-t * 2.3) * (1.0 - math.exp(-t * 90.0))
+        # low rumble tail
+        y_rumble += 0.03 * (rng.uniform(-1.0, 1.0) - y_rumble)
+        rumble = y_rumble * 26.0 * math.exp(-t * 1.2)
+        # crackling debris after 0.25 s
+        crackle = 0.0
+        if t > 0.22 and rng.random() < 0.02 * math.exp(-t * 1.6):
+            crackle = rng.uniform(-1.0, 1.0) * 2.4
+        out.append(attack * (boom + blast + deep[i] * 16.0 * math.exp(-t * 2.8) + rumble + crackle))
+    return out
+
+
+
 def main():
     write_wav("footstep", footstep())
     write_wav("gunshot", gunshot())
@@ -244,6 +327,9 @@ def main():
     write_wav("ui_tap", ui_tap())
     write_wav("door_open", door_open())
     write_wav("door_close", door_close())
+    write_wav("crash", crash())
+    write_wav("glass_break", glass_break())
+    write_wav("explosion", explosion())
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith(".wav"))
     print(f"TOTAL {total:,} bytes ({total / 1024:.1f} KiB)")
 

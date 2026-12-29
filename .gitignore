@@ -13,3 +13,7 @@ Thumbs.db
 
 # stray scratch folders
 _tmp/
+
+# Python bytecode
+__pycache__/
+*.pyc

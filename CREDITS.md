@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.6.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.7.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -192,6 +192,44 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   so Godot 4.3 imports them without meshopt/KTX2 extensions. Metric tevy models are placed at native scale;
   mint unit models are scaled to a target real height per landmark. All tevy buildings keep their self-emissive
   window/lamp materials (day energy 0 → night ×1.15); mint buildings use the procedural facade window quads.
+
+
+## v0.7.0 additions
+
+### Poly Haven — CC0 1.0 · real HDRI skies (https://polyhaven.com/hdris)
+Radiance `.hdr` (1K equirectangular, 1024 × 512, half-float HDR) downloaded from Poly Haven and imported unmodified
+as Godot `CompressedTexture2D` (RGBH → ETC/lossless, `compress/mode=0`):
+
+| In-game file | Poly Haven asset (CC0) | Source URL | Bytes | MD5 |
+|---|---|---|---|---|
+| `textures/hdri/sky_day.hdr` | Kloofendal 48d Partly Cloudy (Pure Sky) | `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | 1,435,119 | `c69498687e876bf68d2a8b8a62234eb9` |
+| `textures/hdri/sky_sunset.hdr` | Qwantani Sunset (Pure Sky) | `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_sunset_puresky_1k.hdr` | 1,061,624 | `fe79b1b213166a70871eaddf7fce8c4e` |
+| `textures/hdri/sky_night.hdr` | Kloppenheim 02 (Pure Sky) — moonlit night, stars | `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_02_puresky_1k.hdr` | 1,393,622 | `283ef04d37153527e5407df494eaf339` |
+
+The sun / moon pixel position of each panorama was measured offline (`tools/hdr_tool.py`, RGBE decode → brightest
+weighted pixel) so the `DirectionalLight3D` pitch/yaw matches the HDRI sun (day: elevation 49.0° · u 0.5985;
+sunset: 2.7° → light clamped to 8° · u 0.6018; night: 11.5° · u 0.5993). `tools/hdr_tool.py` is also the tonemap
+preview tool used to tune the per-preset `PanoramaSkyMaterial.energy_multiplier` (1.05 / 0.30 / 0.50).
+
+### Ground texture recolour (Poly Haven CC0, modified)
+- `textures/grass-albedo.jpg` is the Poly Haven CC0 `leafy_grass` albedo hue-shifted from dry savanna yellow-brown to
+  fresh emerald turf by `tools/make_grass_green.py` (mean sRGB 151/131/89 → 72/163/50). Source: `_dl/ph/leafy_grass_diff_1k.jpg`
+  (https://polyhaven.com/a/leafy_grass). Normal / roughness maps unchanged.
+- `asphalt-normal.jpg`, `pavers-normal.jpg`, `grass-normal.jpg`, `concrete-normal.jpg` are now imported with mipmaps
+  (`mipmaps/generate=true`) and sampled with 16× anisotropic filtering (`anisotropic_filtering_level=4`).
+
+### Procedural FX textures — original, made by `tools/make_fx_textures.py` (no external assets)
+- `textures/blob_shadow.png` (128 × 128 RGBA radial contact-shadow decal)
+- `textures/glass_crack.png` (256 × 256 RGBA spider-web cracked-glass chart for broken vehicle windows)
+
+### Procedural audio — original, synthesized by `tools/gen_audio.py` (Python stdlib, 16-bit PCM WAV)
+- `audio/crash.wav` (0.55 s, 24,298 B) · `audio/glass_break.wav` (0.75 s, 33,118 B) · `audio/explosion.wav` (2.20 s, 97,064 B)
+- No external audio samples were used; all 12 clips are generated from scratch.
+
+### Removed in v0.7.0
+- Legacy small `textures/signs/mall.png` ("HELLO MALL · SHOPPING MALL") sign texture and its `_build_signs()` placement —
+  it duplicated / overlapped the wide HELLO MALL logo of `_build_hello_mall()` (real-device screenshot 6061).
+  `tools/gen_signs.py` no longer generates it. HELLO MALL building, 4 posters, logo and Pretendard Black typography are kept.
 
 ## v0.6.0 additions
 

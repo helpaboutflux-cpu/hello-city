@@ -52,6 +52,7 @@ var cam_shake: float = 0.0
 var _shake_t: float = 0.0
 var _falling_fast: bool = false
 var _fall_fov_target: float = 0.0
+var _drive_fov_cur: float = 0.0
 var _fov_cur: float = 68.0
 var _was_airborne: bool = false
 var _prev_vy: float = 0.0
@@ -243,7 +244,12 @@ func _process(delta: float) -> void:
 	# skyfall FOV widen + slight downward camera tilt while falling fast
 	var fall_w: float = clampf(_fall_fov_target / 12.0, 0.0, 1.0)
 	spring.rotation.x = pitch - 0.10 * fall_w
-	_fov_cur = lerpf(_fov_cur, BASE_FOV + _fall_fov_target, clampf(delta * 4.5, 0.0, 1.0))
+	# v0.7.0 high-speed driving sensation: FOV opens up to +10 deg from 50 km/h (full at 100 km/h)
+	var drive_target := 0.0
+	if driving != null:
+		drive_target = clampf((driving.speed_kmh() - 50.0) / 50.0, 0.0, 1.0) * 10.0
+	_drive_fov_cur = lerpf(_drive_fov_cur, drive_target, clampf(delta * 3.2, 0.0, 1.0))
+	_fov_cur = lerpf(_fov_cur, BASE_FOV + _fall_fov_target + _drive_fov_cur, clampf(delta * 4.5, 0.0, 1.0))
 	if absf(cam.fov - _fov_cur) > 0.01:
 		cam.fov = _fov_cur
 
@@ -836,6 +842,7 @@ func revive_full() -> void:
 	collision_mask = LAYER_WORLD
 	rig.visible = true
 	_fall_fov_target = 0.0
+	_drive_fov_cur = 0.0
 	if cam != null:
 		cam.make_current()
 		cam.fov = BASE_FOV

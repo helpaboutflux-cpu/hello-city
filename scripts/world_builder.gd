@@ -315,6 +315,16 @@ var mat_soil: StandardMaterial3D
 var mat_bollard_glow: StandardMaterial3D
 var mat_hedge_leaf: StandardMaterial3D
 var mall_info: Dictionary = {}            # v0.6.0 HELLO MALL wide box store facts
+# v0.7.0 — overpass detail / blob shadows / occlusion / culling facts
+var overpass_detail: Dictionary = {}
+var occluder_boxes: Array = []            # [{cx, cz, w, d, h, gy, yaw, kind}]
+var occluder_count: int = 0
+var blob_shadow_count: int = 0
+var blob_shadow_mmi: MultiMeshInstance3D = null
+var culled_mesh_count: int = 0
+var shadow_off_small_count: int = 0
+var prop_blob_spots: Array = []
+var tree_blob_radii: Array = []
 
 
 const LAMP_POLE_DARK := Color(0.36, 0.39, 0.44)   # v0.5.0: charcoal street-lamp metal (no glowing white needle poles)
@@ -356,6 +366,10 @@ func build() -> void:
 	_build_night_lighting()
 	_build_static_collision()
 	_validate_prop_clearance()
+	# v0.7.0 — occlusion boxes, blob contact shadows, and distance/shadow culling pass (frame-rate guard)
+	_build_occluders()
+	_build_blob_shadows()
+	_post_optimize_culling()
 
 
 # ---------------------------------------------------------------------------
@@ -371,6 +385,8 @@ func _texmat(albedo_file: String, tint: Color, tri: float, normal_file: String =
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3(tri, tri, tri)
+	# v0.7.0 anti-shimmer (real-device 6058): mipmapped textures + 16x anisotropic filtering
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if normal_file != "":
 		m.normal_enabled = true
 		m.normal_texture = load(TEX + normal_file)
@@ -392,19 +408,24 @@ func _flatmat(c: Color) -> StandardMaterial3D:
 func _build_materials() -> void:
 	# v0.6.0 — real CC0 PBR ground textures (Poly Haven 1K JPG, albedo + normal + roughness):
 	#   asphalt_02 (roads, 5 m tile) · leafy_grass (lawns, 4.5 m tile) · patterned_paving_02 (pavers, 3.2 m tile)
-	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.72, 0.73, 0.76), 0.20, "asphalt-normal.jpg", 0.95, 0.0, "asphalt-rough.jpg", 1.25)
+	# v0.7.0 anti-shimmer + fresh grass:
+	#   * normal_scale 1.1-1.25 -> 0.40-0.45 (far-distance normal shimmer on motion was the 6058 jaggies)
+	#   * tile scale relaxed (5 m asphalt -> 6.2 m, pavers 3.2 m -> 4.2 m, grass 4.5 m -> 5.5 m)
+	#   * grass-albedo.jpg is the hue-shifted fresh emerald turf (tools/make_grass_green.py, mean sRGB 74/164/50)
+	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.72, 0.73, 0.76), 0.16, "asphalt-normal.jpg", 0.95, 0.0, "asphalt-rough.jpg", 0.42)
 	mat_asphalt.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	mat_asphalt.metallic_specular = 0.55
-	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.84, 0.83, 0.80), 0.31, "pavers-normal.jpg", 0.95, 0.0, "pavers-rough.jpg", 1.15)
-	mat_concrete = _texmat("concrete-albedo.jpg", Color(0.76, 0.76, 0.74), 0.28, "concrete-normal.jpg", 0.86)
-	mat_grass = _texmat("grass-albedo.jpg", Color(0.80, 0.86, 0.72), 0.22, "grass-normal.jpg", 0.96, 0.0, "grass-rough.jpg", 1.1)
-	mat_median = _texmat("grass-albedo.jpg", Color(0.82, 0.87, 0.74), 0.30, "grass-normal.jpg", 0.96, 0.0, "grass-rough.jpg", 1.1)
-	mat_soil = _texmat("grass-albedo.jpg", Color(0.38, 0.30, 0.22), 0.9, "grass-normal.jpg", 0.99, 0.0, "grass-rough.jpg", 1.2)
-	mat_hedge_leaf = _texmat("grass-albedo.jpg", Color(0.36, 0.56, 0.30), 0.95, "grass-normal.jpg", 0.95, 0.0, "grass-rough.jpg", 1.3)
+	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.84, 0.83, 0.80), 0.24, "pavers-normal.jpg", 0.95, 0.0, "pavers-rough.jpg", 0.42)
+	mat_concrete = _texmat("concrete-albedo.jpg", Color(0.78, 0.78, 0.76), 0.20, "concrete-normal.jpg", 0.86, 0.0, "", 0.45)
+	mat_grass = _texmat("grass-albedo.jpg", Color(0.94, 1.0, 0.88), 0.18, "grass-normal.jpg", 0.96, 0.0, "grass-rough.jpg", 0.40)
+	mat_median = _texmat("grass-albedo.jpg", Color(0.96, 1.0, 0.90), 0.24, "grass-normal.jpg", 0.96, 0.0, "grass-rough.jpg", 0.40)
+	mat_soil = _texmat("grass-albedo.jpg", Color(0.42, 0.34, 0.24), 0.9, "grass-normal.jpg", 0.99, 0.0, "grass-rough.jpg", 0.40)
+	mat_hedge_leaf = _texmat("grass-albedo.jpg", Color(0.30, 0.52, 0.26), 0.95, "grass-normal.jpg", 0.95, 0.0, "grass-rough.jpg", 0.40)
 	mat_white = _flatmat(Color(0.80, 0.80, 0.76))
 	mat_yellow = _flatmat(Color(0.84, 0.67, 0.20))
-	mat_rail = _texmat("concrete-albedo.jpg", Color(0.80, 0.80, 0.78), 0.5, "concrete-normal.jpg", 0.85)
-	mat_ledge = _texmat("concrete-albedo.jpg", Color(0.70, 0.71, 0.72), 0.5, "concrete-normal.jpg", 0.8)
+	mat_rail = _texmat("concrete-albedo.jpg", Color(0.80, 0.80, 0.78), 0.5, "concrete-normal.jpg", 0.85, 0.0, "", 0.45)
+	mat_rail.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_ledge = _texmat("concrete-albedo.jpg", Color(0.70, 0.71, 0.72), 0.5, "concrete-normal.jpg", 0.8, 0.0, "", 0.45)
 	mat_bollard_glow = StandardMaterial3D.new()
 	mat_bollard_glow.albedo_color = Color(0.95, 0.88, 0.62)
 	mat_bollard_glow.emission_enabled = true
@@ -426,7 +447,7 @@ func _build_materials() -> void:
 	mat_dark_metal.metallic = 0.55
 	# v0.3: waterfront / park materials
 	mat_sand = _texmat("pavers-albedo.jpg", Color(0.96, 0.87, 0.65), 0.10, "", 0.96)
-	mat_wood = _texmat("pavers-albedo.jpg", Color(0.66, 0.47, 0.29), 0.36, "pavers-normal.jpg", 0.82)
+	mat_wood = _texmat("pavers-albedo.jpg", Color(0.66, 0.47, 0.29), 0.36, "pavers-normal.jpg", 0.82, 0.0, "", 0.45)
 	mat_water = StandardMaterial3D.new()
 	mat_water.albedo_color = Color(0.16, 0.48, 0.62, 0.82)
 	mat_water.roughness = 0.08
@@ -827,6 +848,7 @@ func _place_building(file: String, cx: float, cz: float, yaw_deg: float, h: floa
 	building_count += 1
 	if not d.is_empty():
 		_building_light_records.append({"file": file, "cx": cx, "cz": cz, "yaw": yaw_deg, "h": h, "kind": "core"})
+		occluder_boxes.append({"cx": cx, "cz": cz, "yaw": deg_to_rad(yaw_deg), "w": float(d.get("w", 10.0)), "d": float(d.get("d", 10.0)), "h": h, "gy": SIDEWALK_Y, "kind": "core"})
 	return d
 
 
@@ -877,6 +899,7 @@ func _place_real(file: String, cx: float, cz: float, yaw_deg: float, opts: Dicti
 	d["file"] = file
 	d["scale"] = scale
 	building_count += 1
+	occluder_boxes.append({"cx": cx, "cz": cz, "yaw": deg_to_rad(yaw_deg), "w": float(d.get("w", 10.0)), "d": float(d.get("d", 10.0)), "h": h, "gy": gy, "kind": "real"})
 	if bool(opts.get("emissive", true)):
 		_collect_emissive_overrides(d["inst"])
 	return d
@@ -925,10 +948,14 @@ func _sign_mat(key: String) -> StandardMaterial3D:
 	m.albedo_texture = tex
 	m.roughness = 0.55
 	m.metallic = 0.0
+	# v0.7.0 fix (real-device 6064): ADD operator + white emission turned every poster / HELLO MALL logo into a
+	# blank white sheet at night. MULTIPLY keeps the original logo colours & lettering readable while backlit.
 	m.emission_enabled = tex != null
 	m.emission = Color(1.0, 1.0, 1.0)
 	m.emission_texture = tex
+	m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	m.emission_energy_multiplier = 0.0
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_sign_mat_cache[key] = m
 	sign_mats.append({"mat": m, "key": key, "tex_ok": tex != null})
 	return m
@@ -1057,14 +1084,16 @@ func _build_hello_mall() -> void:
 	mat_glass.roughness = 0.07
 	mat_glass.metallic = 0.55
 	mat_glass.emission_enabled = true
-	mat_glass.emission = Color(1.0, 0.86, 0.64)
+	# v0.7.0: soft warm interior light only (base 0.24 / 0.40 × night 1.15 -> 0.28 / 0.46; never a white sheet)
+	mat_glass.emission = Color(1.0, 0.78, 0.50)
 	mat_glass.emission_energy_multiplier = 0.0
-	_register_emissive_mat(mat_glass, 0.9)
+	_register_emissive_mat(mat_glass, 0.24)
 	var mat_glass_warm := mat_glass.duplicate() as StandardMaterial3D
-	mat_glass_warm.albedo_color = Color(0.22, 0.20, 0.16)
+	mat_glass_warm.albedo_color = Color(0.24, 0.19, 0.13)
 	mat_glass_warm.roughness = 0.10
 	mat_glass_warm.metallic = 0.3
-	_register_emissive_mat(mat_glass_warm, 1.6)
+	mat_glass_warm.emission = Color(1.0, 0.80, 0.52)
+	_register_emissive_mat(mat_glass_warm, 0.40)
 	# 1) stone podium (1F)
 	_vbox(Vector3(cx, gy + 2.2, cz), Vector3(W, 4.4, D), mat_stone, root)
 	# 2) upper glass curtain wall (inset 1.5 m on each side)
@@ -1093,6 +1122,7 @@ func _build_hello_mall() -> void:
 	_add_box_collider(Vector3(cx, gy + H * 0.5, cz), Vector3(W, H, D), 0.0)
 	building_rects.append(Rect2(cx - W * 0.5, cz - D * 0.5, W, D).grow(0.4))
 	building_count += 1
+	occluder_boxes.append({"cx": cx, "cz": cz, "yaw": 0.0, "w": W, "d": D, "h": H, "gy": gy, "kind": "mall"})
 	landmark_info["mall"] = {
 		"key": "mall", "file": "hello_mall", "cx": cx, "cz": cz, "yaw": 0.0, "w": W, "d": D, "h": H,
 		"ground_y": gy, "rect": Rect2(cx - W * 0.5, cz - D * 0.5, W, D), "fwd": Vector3(0.0, 0.0, 1.0),
@@ -1428,10 +1458,11 @@ func _build_skyline_ring() -> void:
 		var dd: float = sz.z * s
 		building_rects.append(Rect2(x - ww * 0.5, z - dd * 0.5, ww, dd).grow(0.4))
 		_add_box_collider(Vector3(x, h * 0.5, z), Vector3(ww, h, dd))
+		occluder_boxes.append({"cx": x, "cz": z, "yaw": deg_to_rad(yaw_deg), "w": ww, "d": dd, "h": h, "gy": 0.0, "kind": "ring"})
 		building_count += 1
 		ring_building_count += 1
 	for file in groups.keys():
-		_build_model_multimesh(String(file), groups[file], "Ring_", 0.0, 0.0, false, true)
+		_build_model_multimesh(String(file), groups[file], "Ring_", 0.0, 420.0, false, true)
 
 
 # ---------------------------------------------------------------------------
@@ -1480,6 +1511,13 @@ func _ov_pt(f: Array, lat_off: float, up_normal: float) -> Vector3:
 
 
 func _build_overpass() -> void:
+	# v0.7.0 — Korean urban expressway upgrade (overpass detail pass):
+	#   * box-girder deck: 3 longitudinal concrete box girders under the slab + fascia lips + expansion-joint bands
+	#   * sloped New-Jersey barriers + 2 rows of steel safety-pipe railing + night reflector delineators
+	#   * T-piers rebuilt as footing -> chamfered/tapered column -> cap beam -> bearing pads, with a yellow/black
+	#     safety band at the base (all piers merged into a handful of meshes — ~80 fewer MeshInstance nodes than v0.6)
+	#   * symmetrical overpass lamp masts along both barriers + under-bridge downlight strips (emissive at night)
+	# Geometry stays inside |z| <= 5.25 (T43 deck overhang guard) and the drivable collision trimesh is unchanged.
 	var st_top := SurfaceTool.new()
 	st_top.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var st_bot := SurfaceTool.new()
@@ -1488,10 +1526,56 @@ func _build_overpass() -> void:
 	var col_pts := PackedVector3Array()
 	var wb = load("res://scripts/mesh_builder.gd").new()
 
+	# merged detail materials / batches
+	var st_steel := SurfaceTool.new(); st_steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_joint := SurfaceTool.new(); st_joint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_delin := SurfaceTool.new(); st_delin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_lamp_pole := SurfaceTool.new(); st_lamp_pole.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_lamp_head := SurfaceTool.new(); st_lamp_head.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_down := SurfaceTool.new(); st_down.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mat_steel := StandardMaterial3D.new()
+	mat_steel.albedo_color = Color(0.58, 0.62, 0.67)
+	mat_steel.roughness = 0.36
+	mat_steel.metallic = 0.65
+	mat_steel.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_steel.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var mat_reflector := StandardMaterial3D.new()
+	mat_reflector.albedo_color = Color(0.95, 0.78, 0.35)
+	mat_reflector.roughness = 0.4
+	mat_reflector.emission_enabled = true
+	mat_reflector.emission = Color(1.0, 0.80, 0.40)
+	mat_reflector.emission_energy_multiplier = 0.0
+	_register_emissive_mat(mat_reflector, 1.5)
+	var mat_ov_lamp := StandardMaterial3D.new()
+	mat_ov_lamp.albedo_color = Color(0.95, 0.92, 0.82)
+	mat_ov_lamp.roughness = 0.4
+	mat_ov_lamp.emission_enabled = true
+	mat_ov_lamp.emission = Color(1.0, 0.82, 0.55)
+	mat_ov_lamp.emission_energy_multiplier = 0.0
+	_register_emissive_mat(mat_ov_lamp, 2.6)
+	var mat_down := StandardMaterial3D.new()
+	mat_down.albedo_color = Color(0.86, 0.88, 0.90)
+	mat_down.roughness = 0.4
+	mat_down.emission_enabled = true
+	mat_down.emission = Color(1.0, 0.84, 0.62)
+	mat_down.emission_energy_multiplier = 0.0
+	_register_emissive_mat(mat_down, 1.1)
+	var mat_band_y := StandardMaterial3D.new()
+	mat_band_y.albedo_color = Color(0.93, 0.72, 0.10)
+	mat_band_y.roughness = 0.6
+	mat_band_y.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat_band_k := StandardMaterial3D.new()
+	mat_band_k.albedo_color = Color(0.06, 0.06, 0.07)
+	mat_band_k.roughness = 0.7
+	mat_band_k.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var st_band_y := SurfaceTool.new(); st_band_y.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_band_k := SurfaceTool.new(); st_band_k.begin(Mesh.PRIMITIVE_TRIANGLES)
+
 	var step := 2.5
 	var x := -OV_END
 	var prev := _ov_frame(x)
 	var idx := 0
+	var ov_counts := {"girder_tris": 0, "joints": 0, "posts": 0, "delineators": 0, "lamps": 0, "downlights": 0}
 	while x < OV_END - 0.001:
 		x = minf(x + step, OV_END)
 		var cur := _ov_frame(x)
@@ -1500,7 +1584,7 @@ func _build_overpass() -> void:
 		var lat_prev: Vector3 = prev[2]
 		var lat_cur: Vector3 = cur[2]
 
-		# top surface (asphalt)
+		# top surface (asphalt — mat_asphalt carries mipmaps + 16x anisotropic + softened normal)
 		var a := _ov_pt(prev, -OV_HALF_W, 0.0)
 		var b := _ov_pt(prev, OV_HALF_W, 0.0)
 		var c := _ov_pt(cur, OV_HALF_W, 0.0)
@@ -1510,7 +1594,7 @@ func _build_overpass() -> void:
 		col_pts.append(a); col_pts.append(b); col_pts.append(c)
 		col_pts.append(a); col_pts.append(c); col_pts.append(d)
 
-		# bottom surface (concrete)
+		# bottom surface (concrete slab soffit)
 		var ab := _ov_pt(prev, -OV_HALF_W, -OV_THICK)
 		var bb := _ov_pt(prev, OV_HALF_W, -OV_THICK)
 		var cb := _ov_pt(cur, OV_HALF_W, -OV_THICK)
@@ -1522,9 +1606,60 @@ func _build_overpass() -> void:
 		_ov_quad_n(st_bot, a, d, db, ab, -lat_prev, -lat_cur)
 		_ov_quad_n(st_bot, b, c, cb, bb, lat_prev, lat_cur)
 
-		# jersey barriers along both edges
+		# --- v0.7.0 box-girder detail under the slab: 3 longitudinal girders (lat -3.1 / 0 / +3.1, 0.95 wide, 0.62 deep)
+		for goff in [-3.1, 0.0, 3.1]:
+			_ov_beam(st_bot, prev, cur, goff, 0.474, 0.62)
+			ov_counts["girder_tris"] += 6
+		# fascia lips: outer vertical face dropping 0.50 m just inside the slab edge + soffit return
+		for sd in [-1.0, 1.0]:
+			_ov_fascia(st_bot, prev, cur, sd, OV_HALF_W, 0.50, 0.20)
+		# cross diaphragms every 5 steps (12.5 m): a thin 0.28 m concrete web between girders under the slab
+		if idx % 5 == 2:
+			for seg in [[-3.1, -1.4], [-1.6, -0.05], [0.05, 1.6], [1.4, 3.1]]:
+				var l0: float = float(seg[0]); var l1: float = float(seg[1])
+				var q0 := _ov_pt(prev, l0, -OV_THICK); var q1 := _ov_pt(prev, l1, -OV_THICK)
+				var q2 := _ov_pt(cur, l1, -OV_THICK); var q3 := _ov_pt(cur, l0, -OV_THICK)
+				_ov_quad_n(st_bot, q0, q1, q2, q3, -prev[1], -cur[1])
+
+		# jersey barriers (sloped profile) along both edges
 		_ov_barrier(st_rail, prev, cur, 1.0)
 		_ov_barrier(st_rail, prev, cur, -1.0)
+
+		# steel safety railing: 2 pipe rows + a post every step (2.5 m) on top of each barrier
+		for sd in [-1.0, 1.0]:
+			var roff: float = sd * (OV_HALF_W - 0.30)
+			_ov_pipe(st_steel, prev, cur, roff, 0.86 + 0.62, 0.065)
+			_ov_pipe(st_steel, prev, cur, roff, 0.86 + 1.06, 0.065)
+			_ov_box_basis(st_steel, _ov_pt(prev, roff, 0.86) + n_prev * 0.58, Vector3(0.085, 1.10, 0.085), Basis.IDENTITY)
+			ov_counts["posts"] += 2
+
+		# expansion joints on the deck (dark steel band across the lanes every ~30 m)
+		if idx % 12 == 6:
+			var jp := _ov_pt(prev, -OV_HALF_W + 0.42, 0.012)
+			var jq := _ov_pt(prev, OV_HALF_W - 0.42, 0.012)
+			var jr := _ov_pt(cur, OV_HALF_W - 0.42, 0.012)
+			var js := _ov_pt(cur, -OV_HALF_W + 0.42, 0.012)
+			_ov_quad_n(st_joint, jp, jq, jr, js, n_prev, n_cur)
+			ov_counts["joints"] += 1
+
+		# night reflector delineators on top of both barriers every 7.5 m
+		if idx % 3 == 1:
+			for sd2 in [-1.0, 1.0]:
+				var doff: float = sd2 * (OV_HALF_W - 0.30)
+				_ov_box_basis(st_delin, _ov_pt(prev, doff, 0.86 + 0.12), Vector3(0.11, 0.14, 0.06), Basis.IDENTITY)
+				ov_counts["delineators"] += 1
+
+		# symmetrical overpass lamp masts every 15 m (both barriers): pole + inward arm + LED head
+		if idx % 6 == 3:
+			for sd3 in [-1.0, 1.0]:
+				var loff: float = sd3 * (OV_HALF_W - 0.30)
+				var base_p := _ov_pt(prev, loff, 0.86)
+				var top_p := base_p + Vector3(0.0, 2.9, 0.0)
+				_ov_box_basis(st_lamp_pole, base_p + Vector3(0.0, 1.45, 0.0), Vector3(0.11, 2.9, 0.11), Basis.IDENTITY)
+				var arm_end := top_p + Vector3(0.0, 0.08, -sd3 * 1.15)
+				_ov_box_basis(st_lamp_pole, (top_p + arm_end) * 0.5, Vector3(0.07, 0.07, 1.15), Basis.IDENTITY)
+				_ov_box_basis(st_lamp_head, arm_end + Vector3(0.0, -0.06, -sd3 * 0.10), Vector3(0.22, 0.09, 0.36), Basis.IDENTITY)
+				ov_counts["lamps"] += 2
 
 		# lane markings on deck: dashed centre + solid edge lines
 		var mark_off := 0.018
@@ -1547,22 +1682,32 @@ func _build_overpass() -> void:
 	var mi_top := MeshInstance3D.new()
 	mi_top.mesh = top_mesh
 	mi_top.material_override = mat_asphalt
+	mi_top.name = "OverpassDeck"
 	overpass_root.add_child(mi_top)
 
 	var bot_mesh := st_bot.commit()
 	var mi_bot := MeshInstance3D.new()
 	mi_bot.mesh = bot_mesh
-	mi_bot.material_override = mat_concrete
+	mi_bot.material_override = mat_rail
+	mi_bot.name = "OverpassStructure"
 	overpass_root.add_child(mi_bot)
 
 	var rail_mi: MeshInstance3D = st_rail.commit(mat_rail, false)
 	if rail_mi != null:
+		rail_mi.name = "OverpassBarriers"
 		overpass_root.add_child(rail_mi)
 	var mark_mi: MeshInstance3D = wb.commit(mat_white)
 	if mark_mi != null:
+		mark_mi.name = "OverpassMarkings"
 		overpass_root.add_child(mark_mi)
+	# v0.7.0 merged detail batches (6 MeshInstance total for the whole expressway detail)
+	_commit_st(st_steel, mat_steel, "OverpassRailSteel")
+	_commit_st(st_joint, mat_dark_metal, "OverpassExpansionJoints")
+	_commit_st(st_delin, mat_reflector, "OverpassDelineators")
+	_commit_st(st_lamp_pole, mat_dark_metal, "OverpassLampPoles")
+	_commit_st(st_lamp_head, mat_ov_lamp, "OverpassLampHeads")
 
-	# Collision (concave trimesh on top surface)
+	# Collision (concave trimesh on top surface) — unchanged from v0.5/v0.6
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(col_pts)
 	shape.backface_collision = true
@@ -1575,20 +1720,113 @@ func _build_overpass() -> void:
 	sb.add_child(cs)
 	add_child(sb)
 
-	# Pillars: every 14 m where the base sits cleanly on the median (never on a road or building)
-	# v0.3: the expressway now spans -340..340, so pillars run the whole median (-322..322)
+	# ---- T-piers (merged into 3 concrete batches + 2 hazard-band batches) ----
+	var st_pier := SurfaceTool.new(); st_pier.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_pier_dark := SurfaceTool.new(); st_pier_dark.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pier_n := 0
 	var station := -322.0
 	while station <= 322.001:
 		if _pillar_valid(station):
-			_add_pillar(station)
+			_add_pillar_merged(station, st_pier, st_pier_dark, st_band_y, st_band_k, st_down)
+			pier_n += 1
+			ov_counts["downlights"] += 1
 		else:
 			pillar_skipped += 1
 		station += 14.0
+	_commit_st(st_down, mat_down, "OverpassDownlights")
+	_commit_st(st_pier, mat_rail, "OverpassPiers")
+	_commit_st(st_pier_dark, mat_dark_metal, "OverpassBearingPads")
+	_commit_st(st_band_y, mat_band_y, "OverpassHazardYellow")
+	_commit_st(st_band_k, mat_band_k, "OverpassHazardBlack")
 	overpass_span_x = OV_END
+	overpass_detail = {"girder_tris": ov_counts["girder_tris"], "joints": ov_counts["joints"], "posts": ov_counts["posts"], "delineators": ov_counts["delineators"], "lamps": ov_counts["lamps"], "downlights": ov_counts["downlights"], "piers": pier_n, "merged_pier_meshes": 5, "rail_pipes": 4}
 
 	# Highway signs at both ramp approaches
 	_add_highway_sign(Vector3(350.0, 6.4, 0.0), -PI * 0.5)
 	_add_highway_sign(Vector3(-350.0, 6.4, 0.0), PI * 0.5)
+
+
+func _commit_st(st: SurfaceTool, mat: Material, node_name: String) -> void:
+	if st == null:
+		return
+	var mesh: ArrayMesh = st.commit()
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.name = node_name
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	overpass_root.add_child(mi)
+
+
+func _st_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
+	st.set_normal(n); st.set_uv(Vector2(a.x + a.z, a.y)); st.add_vertex(a)
+	st.set_normal(n); st.set_uv(Vector2(b.x + b.z, b.y)); st.add_vertex(b)
+	st.set_normal(n); st.set_uv(Vector2(c.x + c.z, c.y)); st.add_vertex(c)
+
+
+func _st_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+	_st_tri(st, a, b, c, n)
+	_st_tri(st, a, c, d, n)
+
+
+func _ov_box_basis(st: SurfaceTool, center: Vector3, size: Vector3, b: Basis) -> void:
+	# axis-aligned (optionally yawed) box added to a SurfaceTool (6 quads, world normals)
+	var hx: float = size.x * 0.5
+	var hy: float = size.y * 0.5
+	var hz: float = size.z * 0.5
+	for ax in 3:
+		for sgn in [-1.0, 1.0]:
+			var nl := Vector3.ZERO
+			nl[ax] = sgn
+			var n: Vector3 = (b * nl).normalized()
+			var ua: Vector3 = Vector3.ZERO; ua[(ax + 1) % 3] = 1.0
+			var va: Vector3 = Vector3.ZERO; va[(ax + 2) % 3] = 1.0
+			var hu: float = size[(ax + 1) % 3] * 0.5
+			var hv: float = size[(ax + 2) % 3] * 0.5
+			var ctr: Vector3 = center + b * (nl * (size[ax] * 0.5))
+			var u: Vector3 = (b * ua) * hu
+			var v: Vector3 = (b * va) * hv
+			_st_quad(st, ctr - u - v, ctr + u - v, ctr + u + v, ctr - u + v, n)
+
+
+func _ov_beam(st: SurfaceTool, prev: Array, cur: Array, lat_c: float, half_w: float, drop: float) -> void:
+	# under-deck longitudinal box girder: bottom face + 2 sides (hangs `drop` below the slab soffit)
+	var base: float = -OV_THICK
+	var a0 := _ov_pt(prev, lat_c - half_w, base); var b0 := _ov_pt(prev, lat_c + half_w, base)
+	var c0 := _ov_pt(cur, lat_c + half_w, base); var d0 := _ov_pt(cur, lat_c - half_w, base)
+	var a1 := _ov_pt(prev, lat_c - half_w, base - drop); var b1 := _ov_pt(prev, lat_c + half_w, base - drop)
+	var c1 := _ov_pt(cur, lat_c + half_w, base - drop); var d1 := _ov_pt(cur, lat_c - half_w, base - drop)
+	var n_prev: Vector3 = prev[3]; var n_cur: Vector3 = cur[3]
+	var lat_prev: Vector3 = prev[2]; var lat_cur: Vector3 = cur[2]
+	_ov_quad_n(st, a1, b1, c1, d1, -n_prev * 0.9 + lat_prev * 0.1, -n_cur * 0.9 + lat_cur * 0.1)
+	_ov_quad_n(st, a0, d0, d1, a1, -lat_prev, -lat_cur)
+	_ov_quad_n(st, b0, b1, c1, c0, lat_prev, lat_cur)
+
+
+func _ov_fascia(st: SurfaceTool, prev: Array, cur: Array, side: float, lat_edge: float, drop: float, thick: float) -> void:
+	# outer edge fascia lip + soffit return along the deck edge
+	var lat_prev: Vector3 = prev[2]; var lat_cur: Vector3 = cur[2]
+	var n_prev: Vector3 = prev[3]; var n_cur: Vector3 = cur[3]
+	var lo: float = side * (lat_edge - thick)
+	var hi: float = side * lat_edge
+	var a0 := _ov_pt(prev, hi, 0.0); var b0 := _ov_pt(cur, hi, 0.0)
+	var a1 := _ov_pt(prev, hi, -drop); var b1 := _ov_pt(cur, hi, -drop)
+	var c1 := _ov_pt(cur, lo, -drop); var d1 := _ov_pt(prev, lo, -drop)
+	_ov_quad_n(st, a0, a1, b1, b0, lat_prev * side, lat_cur * side)
+	_ov_quad_n(st, a1, d1, c1, b1, -n_prev, -n_cur)
+
+
+func _ov_pipe(st: SurfaceTool, prev: Array, cur: Array, lat_off: float, up: float, r: float) -> void:
+	# square-section steel handrail pipe along the deck edge (cheap 4-face tube)
+	var p0 := _ov_pt(prev, lat_off, up); var p1 := _ov_pt(cur, lat_off, up)
+	var lat_prev: Vector3 = prev[2]; var lat_cur: Vector3 = cur[2]
+	var n_prev: Vector3 = prev[3]; var n_cur: Vector3 = cur[3]
+	_ov_quad_n(st, p0 - lat_prev * r + n_prev * r, p1 - lat_cur * r + n_cur * r, p1 + lat_cur * r + n_cur * r, p0 + lat_prev * r + n_prev * r, (n_prev + n_cur).normalized(), (n_prev + n_cur).normalized())
+	_ov_quad_n(st, p0 - lat_prev * r - n_prev * r, p1 - lat_cur * r - n_cur * r, p1 + lat_cur * r - n_cur * r, p0 + lat_prev * r - n_prev * r, (-n_prev - n_cur).normalized(), (-n_prev - n_cur).normalized())
+	_ov_quad_n(st, p0 + lat_prev * r - n_prev * r, p1 + lat_cur * r - n_cur * r, p1 + lat_cur * r + n_cur * r, p0 + lat_prev * r + n_prev * r, (lat_prev + lat_cur).normalized(), (lat_prev + lat_cur).normalized())
+	_ov_quad_n(st, p0 - lat_prev * r - n_prev * r, p1 - lat_cur * r - n_cur * r, p1 - lat_cur * r + n_cur * r, p0 - lat_prev * r + n_prev * r, (-lat_prev - lat_cur).normalized(), (-lat_prev - lat_cur).normalized())
 
 
 func _ov_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
@@ -1603,22 +1841,32 @@ func _ov_quad_n(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
 
 
 func _ov_barrier(mb, prev: Array, cur: Array, side: float) -> void:
-	var rail_h := 0.9
-	var rail_w := 0.34
-	var off: float = side * (OV_HALF_W - rail_w * 0.5 - 0.02)
-	var l0 := _ov_pt(prev, off - rail_w * 0.5, 0.0)
-	var r0 := _ov_pt(prev, off + rail_w * 0.5, 0.0)
-	var l1 := _ov_pt(cur, off - rail_w * 0.5, 0.0)
-	var r1 := _ov_pt(cur, off + rail_w * 0.5, 0.0)
+	# v0.7.0 sloped New-Jersey barrier: 0.46 m footing -> 0.22 m top at 0.86 m height (within |z| <= 5.1)
+	var base_w := 0.46
+	var top_w := 0.22
+	var h_low := 0.24
+	var h_top := 0.86
+	var off: float = side * (OV_HALF_W - base_w * 0.5 - 0.02)
 	var n_prev: Vector3 = prev[3]
 	var n_cur: Vector3 = cur[3]
-	var t0 := l0 + n_prev * rail_h; var t1 := r0 + n_prev * rail_h
-	var t2 := r1 + n_cur * rail_h; var t3 := l1 + n_cur * rail_h
+	var lat_prev: Vector3 = prev[2]
+	var lat_cur: Vector3 = cur[2]
+	var b_l0 := _ov_pt(prev, off - base_w * 0.5, 0.0); var b_r0 := _ov_pt(prev, off + base_w * 0.5, 0.0)
+	var b_l1 := _ov_pt(cur, off - base_w * 0.5, 0.0); var b_r1 := _ov_pt(cur, off + base_w * 0.5, 0.0)
+	var m_l0 := _ov_pt(prev, off - base_w * 0.5, h_low); var m_r0 := _ov_pt(prev, off + base_w * 0.5, h_low)
+	var m_l1 := _ov_pt(cur, off - base_w * 0.5, h_low); var m_r1 := _ov_pt(cur, off + base_w * 0.5, h_low)
+	var t_l0 := _ov_pt(prev, off - top_w * 0.5, h_top); var t_r0 := _ov_pt(prev, off + top_w * 0.5, h_top)
+	var t_l1 := _ov_pt(cur, off - top_w * 0.5, h_top); var t_r1 := _ov_pt(cur, off + top_w * 0.5, h_top)
 	# top
-	mb.add_quad(t0, t1, t2, t3, n_prev)
-	# outer & inner faces
-	mb.add_quad(l0, l1, t3, t0, prev[2] * -signf(side))
-	mb.add_quad(r0, r1, t2, t1, prev[2] * signf(side))
+	mb.add_quad(t_l0, t_r0, t_r1, t_l1, n_prev)
+	# upper sloped faces (inner & outer)
+	mb.add_quad(m_l0, m_l1, t_l1, t_l0, (-lat_prev + n_prev * 0.45).normalized())
+	mb.add_quad(m_r0, t_r0, t_r1, m_r1, (lat_prev + n_prev * 0.45).normalized())
+	# lower vertical faces
+	mb.add_quad(b_l0, b_l1, m_l1, m_l0, -lat_prev)
+	mb.add_quad(b_r0, m_r0, m_r1, b_r1, lat_prev)
+	# end caps
+	mb.add_quad(b_l0, b_r0, t_r0, t_l0, -prev[1])
 
 
 func _pillar_valid(x: float) -> bool:
@@ -1655,6 +1903,20 @@ func _pillar_valid(x: float) -> bool:
 
 
 func _add_pillar(x: float) -> void:
+	# legacy wrapper kept for callers/tests: build one pier into temporary SurfaceTools and commit
+	var a := SurfaceTool.new(); a.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var b := SurfaceTool.new(); b.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c := SurfaceTool.new(); c.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var d := SurfaceTool.new(); d.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var e := SurfaceTool.new(); e.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_pillar_merged(x, a, b, c, d, e)
+	_commit_st(a, mat_rail, "Pillar")
+	_commit_st(b, mat_dark_metal, "PillarPad")
+
+
+func _add_pillar_merged(x: float, st_pier: SurfaceTool, st_dark: SurfaceTool, st_band_y: SurfaceTool, st_band_k: SurfaceTool, st_down: SurfaceTool = null) -> void:
+	# v0.7.0 T-pier: footing (1.0 m) -> tapered chamfered column -> cap beam (10.4 x 0.9 x 1.55) -> 4 bearing pads,
+	# plus a yellow/black hazard band on the column base. Collision box unchanged; pillar_positions recorded.
 	var fr := _ov_frame(x)
 	var c: Vector3 = fr[0]
 	var lat: Vector3 = fr[2]
@@ -1663,26 +1925,76 @@ func _add_pillar(x: float) -> void:
 	var col_h: float = maxf(bottom_y - cap_h, 0.5)
 	var yaw := atan2(-lat.z, lat.x)
 	var basis := Basis(Vector3.UP, yaw)
-
-	# column
-	var col := MeshInstance3D.new()
-	var cb := BoxMesh.new()
-	cb.size = Vector3(1.45, col_h, 1.45)
-	col.mesh = cb
-	col.material_override = mat_concrete
-	col.transform = Transform3D(basis, Vector3(c.x, col_h * 0.5, c.z))
-	overpass_root.add_child(col)
-	# pier cap beam across the deck width
-	var cap := MeshInstance3D.new()
-	var capb := BoxMesh.new()
-	capb.size = Vector3(10.4, cap_h, 1.55)
-	cap.mesh = capb
-	cap.material_override = mat_concrete
-	cap.transform = Transform3D(basis, Vector3(c.x, bottom_y - cap_h * 0.5, c.z))
-	overpass_root.add_child(cap)
-	# collider
+	var base_y: float = 0.03
+	var foot_h := 1.0
+	var foot_w := 2.9
+	# 1) footing block (sits on the median / ground)
+	_ov_box_basis(st_pier, Vector3(c.x, base_y + foot_h * 0.5, c.z), Vector3(foot_w, foot_h, foot_w), basis)
+	# chamfer collar on top of the footing
+	_ov_box_basis(st_pier, Vector3(c.x, base_y + foot_h + 0.12, c.z), Vector3(2.2, 0.24, 2.2), basis)
+	# 2) tapered column: 1.85 m square at the collar -> 1.30 m square under the cap
+	var col_y0: float = base_y + foot_h + 0.24
+	var col_y1: float = col_h
+	var hb := 0.92
+	var ht := 0.65
+	_ov_taper_column(st_pier, Vector3(c.x, col_y0, c.z), Vector3(c.x, col_y1, c.z), basis, hb, ht)
+	# 3) cap beam (crosshead) + chamfer strip under it
+	_ov_box_basis(st_pier, Vector3(c.x, bottom_y - cap_h * 0.5, c.z), Vector3(10.4, cap_h, 1.55), basis)
+	_ov_box_basis(st_pier, Vector3(c.x, bottom_y - cap_h - 0.10, c.z), Vector3(8.6, 0.22, 1.15), basis)
+	# 4) bearing pads (4 rubber pads between the cap beam and the box girders)
+	for poff in [-3.1, -1.05, 1.05, 3.1]:
+		var pad_pos: Vector3 = Vector3(c.x, bottom_y + 0.07, c.z) + lat * poff
+		_ov_box_basis(st_dark, pad_pos, Vector3(0.62, 0.14, 0.55), basis)
+	# 5) yellow / black hazard band around the column base (y 0.65..1.55 above the collar)
+	var band_y0: float = col_y0 + 0.35
+	var band_y1: float = col_y0 + 1.25
+	var n_stripes := 6
+	for i in n_stripes:
+		var t0: float = float(i) / float(n_stripes)
+		var t1: float = float(i + 1) / float(n_stripes)
+		var y0: float = lerpf(band_y0, band_y1, t0)
+		var y1: float = lerpf(band_y0, band_y1, t1)
+		var h0: float = lerpf(hb, ht, (y0 - col_y0) / maxf(col_y1 - col_y0, 0.01)) + 0.035
+		var h1: float = lerpf(hb, ht, (y1 - col_y0) / maxf(col_y1 - col_y0, 0.01)) + 0.035
+		var st_b: SurfaceTool = st_band_y if i % 2 == 0 else st_band_k
+		_ov_band_ring(st_b, Vector3(c.x, 0.0, c.z), basis, y0, y1, h0, h1)
+	# 6) under-bridge downlight strip (emissive at night) on the cap soffit
+	if st_down != null:
+		_ov_box_basis(st_down, Vector3(c.x, col_h - 0.03, c.z), Vector3(0.30, 0.06, 2.2), basis)
+	# collider (unchanged from v0.6)
 	_add_box_collider(Vector3(c.x, (col_h + cap_h) * 0.5, c.z), Vector3(1.6, col_h + cap_h, 1.6), yaw)
 	pillar_positions.append(Vector3(c.x, 0.0, c.z))
+
+
+func _ov_taper_column(st: SurfaceTool, p0: Vector3, p1: Vector3, basis: Basis, hb: float, ht: float) -> void:
+	# 4-sided tapered frustum (square bottom hb -> square top ht)
+	var corners := [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)]
+	for i in 4:
+		var c0: Vector3 = corners[i]
+		var c1: Vector3 = corners[(i + 1) % 4]
+		var b0: Vector3 = p0 + basis * Vector3(c0.x * hb, 0.0, c0.z * hb)
+		var b1: Vector3 = p0 + basis * Vector3(c1.x * hb, 0.0, c1.z * hb)
+		var t1: Vector3 = p1 + basis * Vector3(c1.x * ht, 0.0, c1.z * ht)
+		var t0: Vector3 = p1 + basis * Vector3(c0.x * ht, 0.0, c0.z * ht)
+		var mid: Vector3 = (c0 + c1) * 0.5
+		var n: Vector3 = (basis * Vector3(mid.x, 0.42, mid.z)).normalized()
+		_st_quad(st, b0, b1, t1, t0, n)
+	# top cap
+	_st_quad(st, p1 + basis * Vector3(-ht, 0, -ht), p1 + basis * Vector3(ht, 0, -ht), p1 + basis * Vector3(ht, 0, ht), p1 + basis * Vector3(-ht, 0, ht), Vector3.UP)
+
+
+func _ov_band_ring(st: SurfaceTool, c: Vector3, basis: Basis, y0: float, y1: float, h0: float, h1: float) -> void:
+	var corners := [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)]
+	for i in 4:
+		var c0: Vector3 = corners[i]
+		var c1: Vector3 = corners[(i + 1) % 4]
+		var b0: Vector3 = c + basis * Vector3(c0.x * h0, y0, c0.z * h0)
+		var b1: Vector3 = c + basis * Vector3(c1.x * h0, y0, c1.z * h0)
+		var t1: Vector3 = c + basis * Vector3(c1.x * h1, y1, c1.z * h1)
+		var t0: Vector3 = c + basis * Vector3(c0.x * h1, y1, c0.z * h1)
+		var mid: Vector3 = (c0 + c1) * 0.5
+		var n: Vector3 = (basis * Vector3(mid.x, 0.0, mid.z)).normalized()
+		_st_quad(st, b0, b1, t1, t0, n)
 
 
 func _add_highway_sign(pos: Vector3, yaw: float) -> void:
@@ -1920,6 +2232,7 @@ func _place_tree(file: String, kind: String, x: float, z: float, yaw_deg: float,
 	furniture_root.add_child(holder)
 	_apply_tree_wind(inst, kind)
 	tree_positions.append(Vector3(x, ground_y, z))
+	tree_blob_radii.append(clampf(target_h * 0.34, 1.5, 4.0))
 	tree_count += 1
 	if kind == "palm":
 		palm_count += 1
@@ -2001,6 +2314,7 @@ func _build_trees() -> void:
 
 func _prop(file: String, x: float, z: float, yaw_deg: float, h: float, ground_y: float = SIDEWALK_Y) -> void:
 	_place_model(MDL + "props/" + file, x, z, yaw_deg, h, {"parent": props_root, "footprint": false, "ground_y": ground_y})
+	prop_blob_spots.append({"x": x, "y": ground_y + 0.03, "z": z, "r": clampf(h * 0.82, 0.55, 2.6)})
 
 
 func _build_props() -> void:
@@ -2410,6 +2724,7 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 		if not _outer_groups.has(file):
 			_outer_groups[file] = []
 		_outer_groups[file].append({"x": cx, "z": cz, "yaw": deg_to_rad(yaw_deg), "s": s, "h": kh})
+		occluder_boxes.append({"cx": cx, "cz": cz, "yaw": deg_to_rad(yaw_deg), "w": ww, "d": dd, "h": kh, "gy": SIDEWALK_Y, "kind": "outer"})
 		outer_building_count += 1
 		building_count += 1
 		placed += 1
@@ -2417,7 +2732,7 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 
 func _make_outer_multimeshes() -> void:
 	for file in _outer_groups.keys():
-		_build_model_multimesh(String(file), _outer_groups[file], "Outer_", SIDEWALK_Y, 560.0, true)
+		_build_model_multimesh(String(file), _outer_groups[file], "Outer_", SIDEWALK_Y, 280.0, true)
 
 
 # ---------------------------------------------------------------------------
@@ -2558,9 +2873,12 @@ func _build_apartment_complex() -> void:
 		hz += 2.5
 	for hx in range(378, 412, 3):
 		hedge_spots.append(Vector2(float(hx), -237.5))
+	# v0.7.0: 96 clipped-hedge modules merged into ONE MultiMesh batch (96 MeshInstances -> 1, 1 draw call)
+	var hedge_mm_spots: Array = []
 	for hs in hedge_spots:
 		var hv: Vector2 = hs
-		_apt_static("tevy_clipped_hedge.glb", hv.x, hv.y, 0.0, gy + 0.06)
+		hedge_mm_spots.append({"x": hv.x, "z": hv.y, "yaw_deg": 0.0, "y": gy + 0.06})
+	_build_simple_multimesh(MDL + "buildings/tevy_clipped_hedge.glb", hedge_mm_spots, maxf(_model_size("tevy_clipped_hedge.glb").y, 0.01), gy + 0.06, props_root, false, 120.0)
 	# trimmed hedge strips along the inside of the west / east perimeter walls
 	_vbox(Vector3(311.9, gy + 0.5, -187.0), Vector3(0.9, 1.0, 198.0), mat_hedge, geo_root)
 	_vbox(Vector3(415.1, gy + 0.5, -187.0), Vector3(0.9, 1.0, 198.0), mat_hedge, geo_root)
@@ -2654,8 +2972,8 @@ func _build_signs() -> void:
 		_sign_on_front("emergency", landmark_info["hospital"], 4.9, Vector2(5.2, 1.24), 0.28)
 	if landmark_info.has("townhall"):
 		_sign_on_front("cityhall", landmark_info["townhall"], 16.2, Vector2(12.4, 2.38), 0.22)
-	if landmark_info.has("mall"):
-		_sign_on_front("mall", landmark_info["mall"], 12.6, Vector2(11.0, 2.2), 0.18)
+	# v0.7.0: legacy v0.5 small "HELLO MALL SHOPPING MALL" sign removed — it overlapped the big
+	# HELLO MALL logo of _build_hello_mall (real-device 6061). _build_hello_mall owns all mall signage.
 	if landmark_info.has("museum"):
 		_sign_on_front("museum", landmark_info["museum"], 11.2, Vector2(9.4, 1.88), 0.16)
 	if landmark_info.has("library"):
@@ -2812,12 +3130,14 @@ func _build_multimesh_tree_group(file: String, kind: String, spots: Array, groun
 		mmi.name = "MMTree_" + file.get_basename() + ("_%d" % created if created > 0 else "")
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 220.0
 		furniture_root.add_child(mmi)
 		created += 1
 	inst.free()
 	if created > 0:
 		for sp in spots:
 			tree_positions.append(Vector3(float(sp["x"]), ground_y, float(sp["z"])))
+			tree_blob_radii.append(clampf(float(sp.get("h", 10.0)) * 0.34, 1.5, 4.0))
 		mm_tree_count += spots.size()
 	return created
 
@@ -2877,7 +3197,7 @@ func _build_expansion_furniture() -> void:
 	for zs in [-SIDE_Z, SIDE_Z]:
 		for xx in [-350.0, -230.0, 230.0, 350.0]:
 			lamps.append({"x": xx, "z": zs + 7.4, "yaw_deg": 0.0 if zs > 0.0 else 180.0, "y": 0.16})
-	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 540.0, LAMP_POLE_DARK) > 0:
+	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 320.0, LAMP_POLE_DARK) > 0:
 		lamp_multimesh_count = lamps.size()
 		for lp in lamps:
 			_add_lamp_anchor(float(lp["x"]), float(lp["z"]), float(lp["yaw_deg"]), float(lp.get("y", 0.05)), 6.4)
@@ -2890,7 +3210,7 @@ func _build_expansion_furniture() -> void:
 		benches.append({"x": cos(rad) * 24.5, "z": park_plaza_center.y + sin(rad) * 24.5, "yaw_deg": deg + 90.0, "y": PARK_Y + 0.07})
 	for bx in [-240.0, -150.0, -60.0, 60.0, 150.0, 240.0]:
 		benches.append({"x": bx, "z": 310.7, "yaw_deg": 0.0, "y": BOARDWALK_Y})
-	_build_simple_multimesh(MDL + "props/picnic_table.glb", benches, 0.80, PARK_Y + 0.07, furniture_root, true, 0.0)
+	_build_simple_multimesh(MDL + "props/picnic_table.glb", benches, 0.80, PARK_Y + 0.07, furniture_root, false, 130.0)
 	# Park entrance sign (faces the downtown side)
 	for sx in [-4.7, 4.7]:
 		_vbox(Vector3(sx, PARK_Y + 2.6, -180.2), Vector3(0.28, 5.2, 0.28), mat_dark_metal, furniture_root)
@@ -2964,9 +3284,10 @@ func _build_expansion_trees() -> void:
 				pi += 1
 		bx += 22.5
 	var before_mm := mm_tree_count
-	if _build_simple_multimesh(MDL + "props/tree_palm.glb", palm_spots, 5.6, BOARDWALK_Y, furniture_root, true, 440.0) > 0:
+	if _build_simple_multimesh(MDL + "props/tree_palm.glb", palm_spots, 5.6, BOARDWALK_Y, furniture_root, true, 280.0) > 0:
 		for sp in palm_spots:
 			tree_positions.append(Vector3(float(sp["x"]), BOARDWALK_Y, float(sp["z"])))
+			tree_blob_radii.append(clampf(float(sp.get("h", 5.6)) * 0.34, 1.5, 4.0))
 		mm_tree_count += palm_spots.size()
 		boardwalk_palm_count = palm_spots.size()
 
@@ -3508,8 +3829,9 @@ func apply_night_factor(f: float) -> void:
 		var sm: StandardMaterial3D = e["mat"]
 		if is_instance_valid(sm):
 			sm.emission_energy_multiplier = float(e["base"]) * se
-	# v0.5.0 building signs: matte print by day, soft warm-white backlight at sunset / night
-	var sgn_e: float = 0.0 if f < 0.12 else lerpf(0.6, 1.1, inv)
+	# v0.7.0 building signs: matte print by day, gentle own-colour backlight at sunset / night
+	# (EMISSION_OP_MULTIPLY × the PNG keeps logos / posters sharp instead of blank white — real-device 6064)
+	var sgn_e: float = 0.0 if f < 0.12 else lerpf(0.55, 0.95, inv)
 	for srec in sign_mats:
 		var sg: StandardMaterial3D = srec["mat"]
 		if is_instance_valid(sg) and bool(srec.get("tex_ok", false)):
@@ -3723,3 +4045,175 @@ func _build_v060_street_details() -> void:
 	geo_root.add_child(gr_mmi)
 	var glow_n: int = glow_spots.size()
 	street_detail["glow_bollards"] = glow_n
+
+
+# ===========================================================================
+# v0.7.0 — occlusion culling, contact blob shadows, distance/shadow culling
+# ===========================================================================
+
+func _build_occluders() -> void:
+	# BoxOccluder3D behind every sizeable building (core landmarks, HELLO MALL, outer districts, skyline ring).
+	# With rendering/occlusion_culling/use_occlusion_culling=true the renderer skips whole building batches that
+	# are hidden behind these boxes (real-device frame-rate pass).
+	var root := Node3D.new()
+	root.name = "Occluders"
+	add_child(root)
+	var n := 0
+	for b in occluder_boxes:
+		var w: float = float(b["w"])
+		var d: float = float(b["d"])
+		var h: float = float(b["h"])
+		if h < 10.0 or w * d < 70.0 or w < 4.0 or d < 4.0:
+			continue
+		if n >= 220:
+			break
+		var oi := OccluderInstance3D.new()
+		var bo := BoxOccluder3D.new()
+		bo.size = Vector3(w * 0.94, h * 0.95, d * 0.94)
+		oi.occluder = bo
+		oi.name = "%s_%d" % [String(b.get("kind", "bld")), n]
+		var gy: float = float(b.get("gy", SIDEWALK_Y))
+		oi.transform = Transform3D(Basis(Vector3.UP, float(b.get("yaw", 0.0))), Vector3(float(b["cx"]), gy + h * 0.5, float(b["cz"])))
+		oi.set_meta("occ_kind", String(b.get("kind", "bld")))
+		root.add_child(oi)
+		n += 1
+	occluder_count = n
+
+
+func _build_blob_shadows() -> void:
+	# Soft radial contact-shadow decals (blob shadows) under every tree and street prop — replaces SSAO on the
+	# gl_compatibility renderer. One MultiMesh = 1 draw call for all of them; quads sit +0.03 m above the ground
+	# (no z-fighting) and are alpha-blended dark navy. Vehicle blobs are a second dynamic MultiMesh in main.gd.
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.03, 0.05, 0.08, 0.50)
+	mat.albedo_texture = load(TEX + "blob_shadow.png")
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.render_priority = 1
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.0, 1.0)
+	pm.material = mat
+	var items: Array = []
+	for i in tree_positions.size():
+		var tp: Vector3 = tree_positions[i]
+		var r: float = float(tree_blob_radii[i]) if i < tree_blob_radii.size() else 2.6
+		items.append({"x": tp.x, "y": tp.y + 0.035, "z": tp.z, "r": r * 1.15})
+	for pp in prop_blob_spots:
+		items.append({"x": float(pp["x"]), "y": float(pp["y"]), "z": float(pp["z"]), "r": float(pp["r"]) * 1.6})
+	if items.is_empty():
+		blob_shadow_count = 0
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = pm
+	mm.instance_count = items.size()
+	for i in items.size():
+		var it: Dictionary = items[i]
+		var r2: float = float(it["r"])
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(r2, 1.0, r2)), Vector3(float(it["x"]), float(it["y"]), float(it["z"]))))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "BlobShadows_Static"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = 170.0
+	mmi.set_meta("blob_shadow", true)
+	geo_root.add_child(mmi)
+	blob_shadow_mmi = mmi
+	blob_shadow_count = items.size()
+
+
+func _post_optimize_culling() -> void:
+	# v0.7.0 frame-rate guard (real-device 6058 "프레임이 좀 떨어지는 문제"):
+	#   * small street props / furniture: visibility_range_end 60-80 m + no shadow casting
+	#   * lamp poles / thin furniture : 150 m + no shadow casting
+	#   * trees & mid furniture       : 210 m, keep shadows
+	#   * buildings (non-multimesh)   : 240 m (signs 170 m), keep shadows
+	#   * outer districts / ring / tree groves already culled at 280 / 420 / 220 m
+	# Only the big buildings, trees and vehicles still cast shadows.
+	var culled := 0
+	var shadow_off := 0
+	# --- Props: all small street furniture ---
+	for m in props_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var sz: Vector3 = _world_mesh_size(mi)
+		var mx: float = maxf(sz.x, maxf(sz.y, sz.z))
+		mi.visibility_range_end = 70.0 if mx < 2.4 else 115.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			shadow_off += 1
+		culled += 1
+	# --- Furniture: trees / palms / lamps / benches ---
+	for m in furniture_root.find_children("*", "MeshInstance3D", true, false):
+		var mi2: MeshInstance3D = m
+		if mi2.mesh == null:
+			continue
+		var sz2: Vector3 = _world_mesh_size(mi2)
+		var mx2: float = maxf(sz2.x, maxf(sz2.y, sz2.z))
+		var fp: float = sz2.x * sz2.z
+		if _near_tree(mi2.global_position.x, mi2.global_position.z) or fp >= 9.0:
+			# tree canopy / trunk / palm: farthest outdoor cull, keeps shadows
+			mi2.visibility_range_end = 210.0
+		elif mx2 < 2.2:
+			mi2.visibility_range_end = 70.0
+			if mi2.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				shadow_off += 1
+		elif fp < 3.0 and mx2 > 3.2:
+			# thin tall pole (street lamp / lamp arm) — no shadow, 150 m cull
+			mi2.visibility_range_end = 150.0
+			if mi2.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				shadow_off += 1
+		else:
+			mi2.visibility_range_end = 130.0
+			if mi2.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				shadow_off += 1
+		mi2.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		culled += 1
+	# --- Ground slabs / road markings / tree pits: flat ground never needs to cast shadows ---
+	for m in geo_root.find_children("*", "MeshInstance3D", true, false):
+		var mig: MeshInstance3D = m
+		if mig.mesh == null:
+			continue
+		if mig.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			mig.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			shadow_off += 1
+	# --- Buildings (non-multimesh models, signs, mall parts) ---
+	for m in buildings_root.find_children("*", "MeshInstance3D", true, false):
+		var mi3: MeshInstance3D = m
+		if mi3.mesh == null:
+			continue
+		var sz3: Vector3 = _world_mesh_size(mi3)
+		var mx3: float = maxf(sz3.x, maxf(sz3.y, sz3.z))
+		if mx3 < 3.0:
+			mi3.visibility_range_end = 170.0
+		elif mx3 < 16.0:
+			mi3.visibility_range_end = 240.0
+		else:
+			mi3.visibility_range_end = 300.0
+		mi3.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		culled += 1
+	culled_mesh_count = culled
+	shadow_off_small_count = shadow_off
+
+
+func _world_mesh_size(mi: MeshInstance3D) -> Vector3:
+	var ab: AABB = mi.get_aabb()
+	var sc: Vector3 = mi.global_transform.basis.get_scale().abs()
+	return Vector3(ab.size.x * sc.x, ab.size.y * sc.y, ab.size.z * sc.z)
+
+
+func _near_tree(x: float, z: float) -> bool:
+	for tp in tree_positions:
+		var dx: float = tp.x - x
+		var dz: float = tp.z - z
+		if dx * dx + dz * dz < 2.6:
+			return true
+	return false
