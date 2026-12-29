@@ -44,6 +44,7 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ### Self-test (v1.0.0)
 - Headless: **80 checks** T1–T80 — 신규 **T76** 아이콘 29종 PNG 로드·256px·투명 배경·밉맵·UI 슬롯 사용·이모지 0건, **T77** 탑승 시 도보 UI 숨김 → 스티어링 휠·페달·하차·경적·속도계 표시/비겹침/복귀/헬기 호환, **T78** 멀티터치(휠 좌 드래그 + 가속 페달 동시) → 실제 차량 가속·좌회전·휠 ±120° 클램프·손 뗌 센터 복귀·브레이크 감속→후진(기어 R), **T79** 설정 열기/닫기·핸들↔조이스틱(운전 중 전환)·사운드/음량(0.35 → −9.1 dB)·감도(1.60×, 시점 Δyaw −0.416 rad)·시간대·수배 해제, **T80** 스마트폰 노치/상태바/6앱 그리드/앱 전환/수배 해제/설정 연결/닫기. 기존 T1–T75 전부 유지.
+- **CI build (run `52519207415`, commit `64a7b61`, success)**: headless `--import` → **80/80 PASS** → signed release export. Release asset `HelloCity-v1.0.0.apk` **166,668,237 B (158.95 MiB)**, SHA-256 `8beb5b3eeabd2669aec138d90cb5d699e43878df8aff15f1b6dcc6bdc8c79b4d`, versionName `1.0.0` · versionCode `11` · arm64-v8a · 1,454 zip entries · 29 `ui_*.png` ctex packed. Render budget unchanged from v0.9.0: `mesh_instances=3055`, `triangles=2,695,996`, `multimesh_triangles=1,528,570`, **total 4,224,566** (limit 5.2 M / 3200 / 1.9 M).
 - **Not measurable headless**: Galaxy S26 실기기 터치 감각(핸들 회전·페달 눌림 촉감), 핸들/페달/속도계의 실제 화면 크기·여백, 폰 베젤·노치 시인성, 실기기 60fps는 실기기 확인이 필요합니다.
 
 ## What was new in v0.9.0 — Forward Mobile (Vulkan) · 골든아워 조명 · 클리어코트·반사 프로브 · 수배 별 단계별 경찰 추격전
