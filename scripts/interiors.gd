@@ -91,7 +91,8 @@ func build() -> void:
 		"shader_ok": mapping_shader_ok, "panels": mapping_panels.size(), "mmi": mapping_mmi, "mat": mapping_mat,
 		"tower": mapping_tower_panels, "outer": mapping_outer_panels, "core": mapping_core_panels,
 		"instances": mapping_instance_count, "cleared": occluder_cleared, "mesh_instances": total_mesh_instances,
-		"panel_data": mapping_panels,
+		"panel_data": mapping_panels, "checked": mapping_checked, "dropped": mapping_dropped,
+		"gap": FACE_GAP, "flush_max_var": FLUSH_MAX_VAR, "max_var": mapping_max_var, "max_gap": mapping_max_gap,
 	}
 	w.interior_markers = []
 	for k in order:
@@ -149,17 +150,18 @@ func _build_materials() -> void:
 	_m("art4", Color(0.36, 0.62, 0.46), 0.8)
 	_m("screen", Color(0.10, 0.26, 0.46), 0.3, 0.0, Color(0.32, 0.62, 1.0), 0.9)
 	_m("tv", Color(0.03, 0.04, 0.06), 0.22, 0.0, Color(0.18, 0.36, 0.68), 0.75)
-	_m("cross_red", Color(0.86, 0.12, 0.10), 0.5, 0.0, Color(1.0, 0.16, 0.12), 1.5)
-	_m("shop_glow", Color(0.95, 0.80, 0.56), 0.5, 0.0, Color(1.0, 0.82, 0.55), 0.65)
-	_m("menu_board", Color(0.86, 0.66, 0.30), 0.5, 0.0, Color(1.0, 0.78, 0.40), 0.55)
-	_m("lamp_warm", Color(1.0, 0.90, 0.70), 0.5, 0.0, Color(1.0, 0.86, 0.62), 1.8)
-	_m("lamp_cool", Color(0.94, 0.97, 1.0), 0.5, 0.0, Color(0.92, 0.96, 1.0), 1.7)
-	_night_mats.append({"mat": mats["lamp_warm"], "day": 1.5, "night": 2.4})
-	_night_mats.append({"mat": mats["lamp_cool"], "day": 1.4, "night": 2.2})
-	_night_mats.append({"mat": mats["cross_red"], "day": 1.3, "night": 2.1})
-	_night_mats.append({"mat": mats["shop_glow"], "day": 0.55, "night": 1.1})
-	_night_mats.append({"mat": mats["menu_board"], "day": 0.45, "night": 0.9})
-	_night_mats.append({"mat": mats["screen"], "day": 0.8, "night": 1.0})
+	_m("cross_red", Color(0.86, 0.12, 0.10), 0.5, 0.0, Color(1.0, 0.16, 0.12), 1.3)
+	_m("shop_glow", Color(0.95, 0.80, 0.56), 0.5, 0.0, Color(1.0, 0.82, 0.55), 0.60)
+	_m("menu_board", Color(0.86, 0.66, 0.30), 0.5, 0.0, Color(1.0, 0.78, 0.40), 0.50)
+	_m("lamp_warm", Color(1.0, 0.90, 0.70), 0.5, 0.0, Color(1.0, 0.86, 0.62), 1.40)
+	_m("lamp_cool", Color(0.94, 0.97, 1.0), 0.5, 0.0, Color(0.92, 0.96, 1.0), 1.35)
+	# v1.0.1 — interior lamp / glass emission kept <= 1.6 (Mobile Vulkan glow threshold is 1.65)
+	_night_mats.append({"mat": mats["lamp_warm"], "day": 1.05, "night": 1.55})
+	_night_mats.append({"mat": mats["lamp_cool"], "day": 1.00, "night": 1.45})
+	_night_mats.append({"mat": mats["cross_red"], "day": 0.90, "night": 1.40})
+	_night_mats.append({"mat": mats["shop_glow"], "day": 0.45, "night": 0.95})
+	_night_mats.append({"mat": mats["menu_board"], "day": 0.40, "night": 0.85})
+	_night_mats.append({"mat": mats["screen"], "day": 0.6, "night": 0.9})
 	# transparent glass front / windows
 	glass_mat = StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.70, 0.85, 0.95, 0.20)
@@ -920,8 +922,10 @@ func _build_museum() -> void:
 		var spz: float = -0.5 if i % 2 == 0 else 0.9
 		_fbox(furn, "dark", spx, H - 0.22, spz, 0.24, 0.26, 0.24)
 		_fbox(furn, "lamp_warm", spx, H - 0.37, spz, 0.15, 0.06, 0.15)
-	# interior sign on the back wall right side? place above the info desk / back wall
-	_sign("in_museum", Vector3(0.0, 4.35, -D * 0.5 + 0.16), Vector2(4.4, 0.88))
+	# v1.0.1 (real-device 5639 s20) — the sign used to hang at x=0 y=4.35 where the T-rex head/neck (top 3.57 at
+	# z=0.95) projects onto the back wall up to the ceiling when seen from the entrance. Moved to the upper-right
+	# of the back wall, above the art frames (top 3.975), pushed flush to the wall: clear of the exhibit silhouette.
+	_sign("in_museum", Vector3(5.15, 4.46, -D * 0.5 + 0.15), Vector2(3.4, 0.68))
 	_add_light(Vector3(-4.5, 4.4, 0.6), Color(1.0, 0.94, 0.84), 1.25, 13.0)
 	_add_light(Vector3(4.5, 4.4, 0.6), Color(1.0, 0.94, 0.84), 1.25, 13.0)
 	_finish(r, door_x, door_w, door_h, Color(0.72, 0.58, 0.86))
@@ -1192,13 +1196,94 @@ func _build_model_house() -> void:
 # interior mapping facade windows (apartment towers + tall outer buildings + downtown icons)
 # ---------------------------------------------------------------------------
 
-func _panel_from_face(cx: float, cz: float, base_y: float, face_n: Vector2, face_w: float, face_h: float, off_dist: float, seed: float, lit: float, tag: String) -> Dictionary:
+func _panel_from_face(cx: float, cz: float, base_y: float, face_n: Vector2, face_w: float, face_h: float, off_dist: float, seed: float, lit: float, tag: String, extra: Dictionary = {}) -> Dictionary:
 	var n3 := Vector3(face_n.x, 0.0, face_n.y)
 	var ang: float = atan2(n3.x, n3.z)
 	var pos := Vector3(cx, base_y + face_h * 0.5, cz) + n3 * off_dist
 	var cols: float = clampf(round(face_w / 3.3), 2.0, 18.0)
 	var rows: float = clampf(round(face_h / 3.1), 2.0, 24.0)
-	return {"pos": pos, "ang": ang, "w": face_w, "h": face_h, "seed": seed, "lit": lit, "cols": cols, "rows": rows, "tag": tag}
+	var rec := {"pos": pos, "ang": ang, "w": face_w, "h": face_h, "seed": seed, "lit": lit, "cols": cols, "rows": rows, "tag": tag}
+	for ek in extra.keys():
+		rec[ek] = extra[ek]
+	return rec
+
+
+# v1.0.1 — fit a facade panel against the REAL height-sliced model geometry (world._window_profile).
+# Returns {} when the face is not a flat vertical wall over the whole panel height band (canopy,
+# podium setback, taper, stepped balconies: surface variation > FLUSH_MAX_VAR) or too narrow — such
+# buildings get NO interior-mapping panel at all (real-device 5636 / 5638 s28·s40 / 5639 s12·s49:
+# quads floating 2-4 m in front of the cinema / hotel / outer buildings). Otherwise returns the
+# outward-most plane, the measured variation and the common flat width so the quad is placed
+# FACE_GAP (0.06 m) in front of the actual wall mesh.
+const FACE_GAP := 0.06
+const FLUSH_MAX_VAR := 0.25
+
+
+func _fit_face(file: String, lf: Vector2, y0n: float, y1n: float, h_m: float) -> Dictionary:
+	var prof: Dictionary = w._window_profile(file)
+	if prof.is_empty():
+		return {}
+	var minx: PackedFloat32Array = prof["minx"]
+	var maxx: PackedFloat32Array = prof["maxx"]
+	var minz: PackedFloat32Array = prof["minz"]
+	var maxz: PackedFloat32Array = prof["maxz"]
+	var ns: int = minx.size()
+	if ns == 0:
+		return {}
+	var i0: int = clampi(int(floor(y0n * float(ns))), 0, ns - 1)
+	var i1: int = clampi(int(ceil(y1n * float(ns))) - 1, 0, ns - 1)
+	if i1 < i0:
+		i1 = i0
+	var ax := 0
+	var sgn := 1.0
+	if absf(lf.y) >= absf(lf.x):
+		ax = 0
+		sgn = 1.0 if lf.y > 0.0 else -1.0
+	else:
+		ax = 1
+		sgn = 1.0 if lf.x > 0.0 else -1.0
+	var plane_min := 1e9
+	var plane_max := -1e9
+	var sp0 := -1e9
+	var sp1 := 1e9
+	var slices := 0
+	for si in range(i0, i1 + 1):
+		if minx[si] > maxx[si] or minz[si] > maxz[si]:
+			continue
+		slices += 1
+		var plane: float
+		var a0: float
+		var a1: float
+		if ax == 0:
+			plane = maxz[si] if sgn > 0.0 else minz[si]
+			a0 = minx[si]
+			a1 = maxx[si]
+		else:
+			plane = maxx[si] if sgn > 0.0 else minx[si]
+			a0 = minz[si]
+			a1 = maxz[si]
+		plane_min = minf(plane_min, plane)
+		plane_max = maxf(plane_max, plane)
+		sp0 = maxf(sp0, a0)
+		sp1 = minf(sp1, a1)
+	if slices == 0:
+		return {}
+	var outward: float = (plane_max if sgn > 0.0 else plane_min) * h_m
+	var var_m: float = (plane_max - plane_min) * h_m
+	var width_m: float = maxf(sp1 - sp0, 0.0) * h_m
+	if OS.has_environment("HC_FIT_DBG"):
+		var dbg_k := file + str(lf)
+		if not _fit_dbg_seen.has(dbg_k):
+			_fit_dbg_seen[dbg_k] = true
+			print("[FIT] ", file, " lf=", lf, " out=", snappedf(outward, 0.01), " var=", snappedf(var_m, 0.01), " w=", snappedf(width_m, 0.01), " slices=", slices)
+	return {"out": outward, "var": var_m, "width": width_m, "ax": ax, "sgn": sgn, "slices": slices}
+
+
+var _fit_dbg_seen: Dictionary = {}
+var mapping_checked: int = 0
+var mapping_dropped: int = 0
+var mapping_max_var: float = 0.0
+var mapping_max_gap: float = 0.0
 
 
 func _build_mapping() -> void:
@@ -1206,6 +1291,10 @@ func _build_mapping() -> void:
 	mapping_tower_panels = 0
 	mapping_outer_panels = 0
 	mapping_core_panels = 0
+	mapping_checked = 0
+	mapping_dropped = 0
+	mapping_max_var = 0.0
+	mapping_max_gap = 0.0
 	if not ResourceLoader.exists(SHADER_PATH):
 		push_warning("Interiors: interior_mapping.gdshader missing")
 		return
@@ -1218,7 +1307,8 @@ func _build_mapping() -> void:
 	mapping_mat.set_shader_parameter("night_factor", w.night_factor)
 	var gy: float = w.SIDEWALK_Y
 
-	# --- A) 4 Korean apartment towers: front + back faces (yaw 0 / 180) ---
+	# --- A) 4 Korean apartment towers: front + back faces (yaw 0 / 180), flush on the real wall ---
+	var tower_file := "tevy_korean_apartment_tower.glb"
 	var ti := 0
 	for k in ["apt101", "apt102", "apt103", "apt104"]:
 		if not w.landmark_info.has(k):
@@ -1228,25 +1318,39 @@ func _build_mapping() -> void:
 		var cz: float = float(rec["cz"])
 		var yaw: float = float(rec["yaw"])
 		var ww: float = float(rec["w"])
-		var dd: float = float(rec["d"])
 		var hh: float = float(rec["h"])
 		var yr: float = deg_to_rad(yaw)
 		var fwd2 := Vector2(sin(yr), cos(yr))
 		var back2 := -fwd2
-		var pw: float = ww - 3.2
 		var ph: float = hh - 4.6
 		var base_y: float = gy + 3.2
+		var y0n: float = 3.2 / maxf(hh, 0.01)
+		var y1n: float = (hh - 1.4) / maxf(hh, 0.01)
 		var sd: float = 0.21 + float(ti) * 0.131
-		mapping_panels.append(_panel_from_face(cx, cz, base_y, fwd2, pw, ph, dd * 0.5 + 0.14, sd, 0.55, "tower"))
-		mapping_panels.append(_panel_from_face(cx, cz, base_y, back2, pw, ph, dd * 0.5 + 0.14, sd + 0.43, 0.52, "tower"))
-		mapping_tower_panels += 2
+		var t_faces: Array = [[Vector2(0.0, 1.0), fwd2, sd, 0.55], [Vector2(0.0, -1.0), back2, sd + 0.43, 0.52]]
+		for tf in t_faces:
+			mapping_checked += 1
+			var fit: Dictionary = _fit_face(tower_file, tf[0], y0n, y1n, hh)
+			if fit.is_empty() or float(fit["var"]) > FLUSH_MAX_VAR or float(fit["width"]) < 6.0:
+				mapping_dropped += 1
+				continue
+			var pw: float = minf(ww - 3.2, float(fit["width"]) - 1.0)
+			if pw < 6.0:
+				mapping_dropped += 1
+				continue
+			var off_t: float = float(fit["out"]) + FACE_GAP
+			mapping_max_var = maxf(mapping_max_var, float(fit["var"]))
+			mapping_max_gap = maxf(mapping_max_gap, FACE_GAP)
+			mapping_panels.append(_panel_from_face(cx, cz, base_y, tf[1], pw, ph, off_t, float(tf[2]), float(tf[3]), "tower",
+				{"file": tower_file, "var": float(fit["var"]), "gap": FACE_GAP, "off": off_t, "cx": cx, "cz": cz, "base_y": base_y, "y0n": y0n, "y1n": y1n, "lfx": tf[0].x, "lfy": tf[0].y, "h_m": hh}))
+			mapping_tower_panels += 1
 		ti += 1
 
-	# --- B) tall outer-district buildings (h >= 13 m): the face looking toward downtown ---
+	# --- B) tall outer-district buildings (h >= 13 m): the face looking toward downtown, flush only ---
 	var oi := 0
 	if w._outer_groups != null:
 		for file in w._outer_groups.keys():
-			var sz: Vector3 = w._model_size(String(file))
+			var fname := String(file)
 			for it in w._outer_groups[file]:
 				if mapping_outer_panels >= 84:
 					break
@@ -1257,6 +1361,7 @@ func _build_mapping() -> void:
 				var bz: float = float(it["z"])
 				var byaw: float = float(it["yaw"])
 				var sc: float = float(it["s"])
+				var sz: Vector3 = w._model_size(fname)
 				var ww2: float = sz.x * sc
 				var dd2: float = sz.z * sc
 				if ww2 < 4.0 or dd2 < 4.0:
@@ -1270,10 +1375,10 @@ func _build_mapping() -> void:
 					to_c = Vector2(0, 1)
 				to_c = to_c.normalized()
 				var cands: Array = [
-					{"n": Vector2(n_fz.x, n_fz.z), "fw": ww2, "off": dd2 * 0.5 + 0.14},
-					{"n": Vector2(-n_fz.x, -n_fz.z), "fw": ww2, "off": dd2 * 0.5 + 0.14},
-					{"n": Vector2(n_fx.x, n_fx.z), "fw": dd2, "off": ww2 * 0.5 + 0.14},
-					{"n": Vector2(-n_fx.x, -n_fx.z), "fw": dd2, "off": ww2 * 0.5 + 0.14},
+					{"n": Vector2(n_fz.x, n_fz.z), "lf": Vector2(0.0, 1.0), "fw": ww2},
+					{"n": Vector2(-n_fz.x, -n_fz.z), "lf": Vector2(0.0, -1.0), "fw": ww2},
+					{"n": Vector2(n_fx.x, n_fx.z), "lf": Vector2(1.0, 0.0), "fw": dd2},
+					{"n": Vector2(-n_fx.x, -n_fx.z), "lf": Vector2(-1.0, 0.0), "fw": dd2},
 				]
 				var best: Dictionary = cands[0]
 				var best_dot: float = -2.0
@@ -1282,40 +1387,51 @@ func _build_mapping() -> void:
 					if d2 > best_dot:
 						best_dot = d2
 						best = cd
-				var fw: float = float(best["fw"]) * 0.84
-				if fw < 6.5:
+				mapping_checked += 1
+				var y0o: float = 2.6 / maxf(bh, 0.01)
+				var y1o: float = (bh - 1.6) / maxf(bh, 0.01)
+				var fit_o: Dictionary = _fit_face(fname, best["lf"], y0o, y1o, bh)
+				if fit_o.is_empty() or float(fit_o["var"]) > FLUSH_MAX_VAR:
+					mapping_dropped += 1
 					continue
+				var fw: float = minf(float(best["fw"]) * 0.84, float(fit_o["width"]) - 0.6)
 				var fh: float = bh - 4.2
-				if fh < 6.0:
+				if fw < 6.5 or fh < 6.0:
+					mapping_dropped += 1
 					continue
 				var sdo: float = 0.37 + float(oi) * 0.173
-				mapping_panels.append(_panel_from_face(bx, bz, gy + 2.6, best["n"], fw, fh, float(best["off"]), fmod(sdo, 0.97), 0.50, "outer"))
+				var off_o: float = float(fit_o["out"]) + FACE_GAP
+				mapping_max_var = maxf(mapping_max_var, float(fit_o["var"]))
+				mapping_panels.append(_panel_from_face(bx, bz, gy + 2.6, best["n"], fw, fh, off_o, fmod(sdo, 0.97), 0.50, "outer",
+					{"file": fname, "var": float(fit_o["var"]), "gap": FACE_GAP, "off": off_o, "cx": bx, "cz": bz, "base_y": gy + 2.6, "y0n": y0o, "y1n": y1o, "lfx": best["lf"].x, "lfy": best["lf"].y, "h_m": bh}))
 				mapping_outer_panels += 1
 				oi += 1
 			if mapping_outer_panels >= 84:
 				break
 
-	# --- C) downtown icons: hotel (front), cinema (front), glass skyscraper (front + back) ---
-	for k in ["hotel", "cinema"]:
-		if w.landmark_info.has(k):
-			var rec2: Dictionary = w.landmark_info[k]
-			var yr2: float = deg_to_rad(float(rec2["yaw"]))
-			var f2 := Vector2(sin(yr2), cos(yr2))
-			var pw2: float = float(rec2["w"]) - 3.0
-			var ph2: float = float(rec2["h"]) - 5.5
-			if pw2 > 7.0 and ph2 > 10.0:
-				mapping_panels.append(_panel_from_face(float(rec2["cx"]), float(rec2["cz"]), gy + 3.4, f2, pw2, ph2, float(rec2["d"]) * 0.5 + 0.16, 0.71 + float(mapping_core_panels) * 0.11, 0.56, "core"))
-				mapping_core_panels += 1
+	# --- C) downtown glass skyscraper: only if the real height-sliced wall is flat (tapered -> dropped) ---
+	# (v1.0.1: the cinema / hotel interior-mapping quads are REMOVED — both mint landmarks have canopies and
+	# irregular art-deco silhouettes, so a flat quad could never sit on their real wall; 5636 "이런 건물이 여러개 있어")
 	if not w.roof_info.is_empty():
 		var rw: float = float(w.roof_info["w"])
-		var rd: float = float(w.roof_info["d"])
 		var rcx: float = float(w.roof_info["cx"])
 		var rcz: float = float(w.roof_info["cz"])
 		var top_y: float = float(w.roof_info["top_y"])
-		var gh: float = top_y - gy - 6.0
-		mapping_panels.append(_panel_from_face(rcx, rcz, gy + 4.5, Vector2(0, 1), rw - 2.6, gh, rd * 0.5 + 0.20, 0.83, 0.58, "core"))
-		mapping_panels.append(_panel_from_face(rcx, rcz, gy + 4.5, Vector2(0, -1), rw - 2.6, gh, rd * 0.5 + 0.20, 0.29, 0.55, "core"))
-		mapping_core_panels += 2
+		var h_gs: float = top_y - gy
+		var gs_file := "mint_glass_skyscraper.glb"
+		for gf in [Vector2(0.0, 1.0), Vector2(0.0, -1.0)]:
+			mapping_checked += 1
+			var fit_g: Dictionary = _fit_face(gs_file, gf, 4.5 / h_gs, (h_gs - 1.5) / h_gs, h_gs)
+			if fit_g.is_empty() or float(fit_g["var"]) > FLUSH_MAX_VAR or float(fit_g["width"]) < 8.0:
+				mapping_dropped += 1
+				continue
+			var gw: float = minf(rw - 2.6, float(fit_g["width"]) - 0.6)
+			var gh: float = h_gs - 6.0
+			var off_g: float = float(fit_g["out"]) + FACE_GAP
+			mapping_max_var = maxf(mapping_max_var, float(fit_g["var"]))
+			mapping_panels.append(_panel_from_face(rcx, rcz, gy + 4.5, gf, gw, gh, off_g, 0.83 if gf.y > 0.0 else 0.29, 0.58, "core",
+				{"file": gs_file, "var": float(fit_g["var"]), "gap": FACE_GAP, "off": off_g, "cx": rcx, "cz": rcz, "base_y": gy + 4.5, "y0n": 4.5 / h_gs, "y1n": (h_gs - 1.5) / h_gs, "lfx": gf.x, "lfy": gf.y, "h_m": h_gs}))
+			mapping_core_panels += 1
 
 	if mapping_panels.is_empty():
 		return

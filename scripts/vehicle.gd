@@ -4,6 +4,7 @@ extends Node3D
 # Steering sign: input steer +1 = LEFT (heading increases -> +Z turns toward +X = driver's left).
 
 const CarMaterials := preload("res://scripts/car_materials.gd")
+const EmissiveGuard := preload("res://scripts/emissive_guard.gd")
 
 const FxMaterials = preload("res://scripts/fx_materials.gd")
 
@@ -32,6 +33,7 @@ var model_path: String = ""
 # v0.6.0: NO added lens boxes — the GLB's own lamp materials (head / tail / brake) are driven directly.
 var head_mats: Array = []      # [{mat, base}]
 var tail_mats: Array = []      # [{mat, base}]
+var beacon_mats: Array = []    # v1.0.1 — leftover GLB beacons (blue / beacon / bar_blue / bar_white / strobe / nav), capped <= 1.3
 var lamp_mat_names: Array = []
 var night_level: float = 0.0
 # v0.6.0 driver-door (GLB door_* pivot): smooth hinge open/close tween + sound hooks
@@ -53,9 +55,13 @@ var lightbar_red_mat: StandardMaterial3D
 var lightbar_blue_mat: StandardMaterial3D
 var lightbar_offset: float = 0.0
 var _lightbar_t: float = 0.0
-const HEAD_BASE_ENERGY := 2.6
-const TAIL_BASE_ENERGY := 1.3
-const BRAKE_TAIL_ENERGY := 2.1
+const HEAD_BASE_ENERGY := 1.6        # v1.0.1 — capped (was 2.6): Mobile Vulkan glow threshold is 1.65
+const TAIL_BASE_ENERGY := 1.0
+const BRAKE_TAIL_ENERGY := 1.5
+const LIGHTBAR_ON_ENERGY := 1.6      # v1.0.1 — capped (was 3.2): no HDR blowout on Vulkan
+const LIGHTBAR_OFF_ENERGY := 0.06
+const BEACON_DAY_ENERGY := 0.30
+const BEACON_NIGHT_ENERGY := 1.30
 const LIGHTBAR_PERIOD := 0.7
 
 const MAX_SPEED := 27.0
@@ -164,6 +170,7 @@ func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 func _setup_lamps(inst: Node3D) -> void:
 	head_mats.clear()
 	tail_mats.clear()
+	beacon_mats.clear()
 	lamp_mat_names.clear()
 	var seen := {}
 	var head_keys := ["light_front", "headlamp", "head_lamp", "headlight", "head_light", "fog_lamp", "lens_clear", "lamp_white"]
@@ -194,6 +201,17 @@ func _setup_lamps(inst: Node3D) -> void:
 			if not is_head and not is_tail and (nm == "lamp" or nm.begins_with("lamp_")) and not nm.contains("housing") and not nm.contains("amber") and not nm.contains("beacon") and not nm.contains("red") and not nm.contains("disc") and not nm.contains("reverse"):
 				is_head = true
 			if not is_head and not is_tail:
+				# v1.0.1 — leftover GLB emergency lamps (ambulance blue/beacon, police bar_blue/bar_white, strobe/nav):
+				# the GLB ships them at KHR emissive strength 2-8 ALWAYS ON -> the Vulkan bloom blowout (5639 s05).
+				# Drive them ourselves as subtle beacons: 0.30 by day, 1.30 at night (<= 1.6 cap, below the glow threshold).
+				var is_emg: bool = nm.contains("beacon") or nm == "blue" or nm.begins_with("bar_blue") or nm.begins_with("bar_white") or nm.contains("strobe") or nm.begins_with("nav_")
+				if is_emg and not nm.contains("lens") and not nm.contains("livery") and not nm.contains("paint"):
+					seen[id] = true
+					var bsm: StandardMaterial3D = mat as StandardMaterial3D
+					bsm.emission_enabled = true
+					bsm.emission_energy_multiplier = BEACON_DAY_ENERGY
+					beacon_mats.append({"mat": bsm, "name": nm})
+					lamp_mat_names.append(nm + "(B)")
 				continue
 			seen[id] = true
 			var sm: StandardMaterial3D = mat as StandardMaterial3D
@@ -207,6 +225,9 @@ func _setup_lamps(inst: Node3D) -> void:
 				sm.emission_energy_multiplier = 0.05
 				tail_mats.append({"mat": sm, "base": 1.0})
 			lamp_mat_names.append(nm + ("(H)" if is_head else "(T)"))
+	# v1.0.1 — safety cap for any other emissive material left on the model (never above 1.6)
+	EmissiveGuard.clamp_tree(inst, EmissiveGuard.EMISSION_CAP)
+	_update_lamp_emission()
 
 
 func _rel_xf(node: Node3D, root: Node3D) -> Transform3D:
@@ -335,8 +356,8 @@ func _apply_lightbar_raw(phase01: float) -> void:
 	if lightbar_red_mat == null or lightbar_blue_mat == null:
 		return
 	var red_on: bool = fposmod(phase01, 1.0) < 0.5
-	lightbar_red_mat.emission_energy_multiplier = 3.2 if red_on else 0.08
-	lightbar_blue_mat.emission_energy_multiplier = 0.08 if red_on else 3.2
+	lightbar_red_mat.emission_energy_multiplier = LIGHTBAR_ON_ENERGY if red_on else LIGHTBAR_OFF_ENERGY
+	lightbar_blue_mat.emission_energy_multiplier = LIGHTBAR_OFF_ENERGY if red_on else LIGHTBAR_ON_ENERGY
 
 
 func set_lightbar_time(t: float) -> void:
@@ -385,6 +406,10 @@ func _update_lamp_emission() -> void:
 	for r in tail_mats:
 		var tm: StandardMaterial3D = (r as Dictionary)["mat"]
 		tm.emission_energy_multiplier = te * float((r as Dictionary).get("base", 1.0))
+	var be: float = lerpf(BEACON_DAY_ENERGY, BEACON_NIGHT_ENERGY, on)
+	for r in beacon_mats:
+		var bm2: StandardMaterial3D = (r as Dictionary)["mat"]
+		bm2.emission_energy_multiplier = be
 
 
 func _model_aabb(inst: Node3D) -> AABB:
@@ -936,7 +961,7 @@ func explode() -> void:
 		main.sound.play_explosion(0.0)
 	if _flash_light != null:
 		_flash_light.visible = true
-		_flash_light.light_energy = 11.0
+		_flash_light.light_energy = 4.0
 	if blast_particles != null:
 		blast_particles.restart()
 		blast_particles.emitting = true

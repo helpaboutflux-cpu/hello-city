@@ -3,6 +3,8 @@ extends Node
 # Exercises grounding, walking, aim pose, shooting, driving, the overpass ramp, time toggle
 # and the officer AI, printing PASS/FAIL per check.
 
+const EmissiveGuard := preload("res://scripts/emissive_guard.gd")
+
 var main
 var _passed := 0
 var _total := 0
@@ -178,12 +180,23 @@ func _sky_stats(img: Image, energy: float, exposure: float) -> Dictionary:
 func _run() -> void:
 	await _wait(0.6)
 	print("[SELFTEST] buildings=", main.world.building_count, " props=", main.world.prop_count, " vehicles=", main.vehicles.size(), " officers=", main.officers.size(), " peds=", main.pedestrians.size(), " traffic=", main.traffic.size(), " pillars=", main.world.pillar_positions.size(), " pillars_skipped=", main.world.pillar_skipped, " building_rects=", main.world.building_rects.size())
+	if OS.get_cmdline_user_args().has("--only-v101"):
+		# local shortcut: only the v1.0.1 checks (T81–T85)
+		main.player.revive_full()
+		main.chase.test_active = true
+		await _run_v101()
+		main.chase.test_active = false
+		print("[SELFTEST] RESULT ", _passed, "/", _total)
+		await _wait(0.1)
+		get_tree().quit(0 if _passed == _total else 1)
+		return
 	if OS.get_cmdline_user_args().has("--only-new"):
-		# local shortcut: run only the v0.8.0 + v0.9.0 checks (T64–T75) — CI always runs the full suite
+		# local shortcut: run only the v0.8.0 + v0.9.0 + v1.0.x checks — CI always runs the full suite
 		main.player.revive_full()
 		await _run_v08()
 		await _run_v09()
 		await _run_v10()
+		await _run_v101()
 		print("[SELFTEST] RESULT ", _passed, "/", _total)
 		await _wait(0.1)
 		get_tree().quit(0 if _passed == _total else 1)
@@ -769,7 +782,7 @@ func _run() -> void:
 		var mmi2: MultiMeshInstance3D = mm_o2
 		if mmi2.multimesh != null and mmi2.multimesh.mesh != null:
 			mm_tris += _mesh_tris(mmi2.multimesh.mesh) * mmi2.multimesh.instance_count
-	var ok24: bool = d_ocean.position.y >= 350.0 and d_ocean.size.x >= 1800.0 and d_ocean.end.y >= 900.0 and d_park.size.x >= 500.0 and d_beach.size.y >= 30.0 and d_board.size.y >= 8.0 and w2.water_nodes.size() >= 4 and w2.outer_building_count >= 300 and outer_mm_nodes >= 6 and w2.mm_tree_count >= 30 and w2.lamp_multimesh_count >= 60 and w2.park_tree_count >= 10 and w2.boardwalk_palm_count >= 28
+	var ok24: bool = d_ocean.position.y >= 350.0 and d_ocean.size.x >= 1800.0 and d_ocean.end.y >= 900.0 and d_park.size.x >= 500.0 and d_beach.size.y >= 30.0 and d_board.size.y >= 8.0 and w2.water_nodes.size() >= 1 and w2.water_shader_ok and w2.outer_building_count >= 300 and outer_mm_nodes >= 6 and w2.mm_tree_count >= 30 and w2.lamp_multimesh_count >= 60 and w2.park_tree_count >= 10 and w2.boardwalk_palm_count >= 28
 	_check(ok24, "T24 districts_multimesh", "ocean=%s park=%.0fx%.0f beach_h=%.0f board_h=%.0f water=%d outer_bld=%d outer_mm=%d mm_trees=%d park_trees=%d bw_palms=%d lamps=%d mm_tris=%d" % [str(d_ocean), d_park.size.x, d_park.size.y, d_beach.size.y, d_board.size.y, w2.water_nodes.size(), w2.outer_building_count, outer_mm_nodes, w2.mm_tree_count, w2.park_tree_count, w2.boardwalk_palm_count, w2.lamp_multimesh_count, mm_tris])
 
 	# T25 extended expressway + zero pillar / outer-building overlaps with roads or buildings
@@ -1088,7 +1101,7 @@ func _run() -> void:
 	# v0.5.0: most real tevy buildings carry self-emissive night window textures (emissive_mats), so the
 	# procedural facade quads only cover the mint.gg models — require both to stay populated.
 	var proc_win34: int = w31.window_early_count + w31.window_late_count
-	var t34_ok: bool = d_ok and sun_ok and night_lamp_e > 2.0 and night_lamp_e > sun_lamp_e + 1.0 and night_win_e > 1.5 and night_win_e > sun_win_e + 0.6 and night_pool_e > 1.5 and night_pool_e > sun_pool_e + 0.8 and night_early_vis and night_late_vis and night_lights_on and pool_max_d < 150.0 and proc_win34 >= 400 and w31.emissive_mats.size() >= 60 and w31.lamp_point_count >= 100 and w31.lamp_pool.size() == 12
+	var t34_ok: bool = d_ok and sun_ok and night_lamp_e > 1.2 and night_lamp_e <= 1.8 and night_lamp_e > sun_lamp_e + 0.5 and night_win_e > 1.0 and night_win_e <= 1.8 and night_win_e > sun_win_e + 0.4 and night_pool_e > 1.5 and night_pool_e > sun_pool_e + 0.8 and night_early_vis and night_late_vis and night_lights_on and pool_max_d < 150.0 and proc_win34 >= 400 and w31.emissive_mats.size() >= 60 and w31.lamp_point_count >= 100 and w31.lamp_pool.size() == 12
 	_check(t34_ok, "T34 day_sunset_night_lighting", "day: lamp_e=%.2f | sunset: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s | night: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s pool_visible=%s pool_max_dist=%.1f | lamps=%d windows=%d+%d tevy_emissive_mats=%d" % [day_lamp_e, sun_lamp_e, sun_win_e, sun_pool_e, str(sun_early_vis), str(sun_late_vis), night_lamp_e, night_win_e, night_pool_e, str(night_early_vis), str(night_late_vis), str(night_lights_on), pool_max_d, w31.lamp_point_count, w31.window_early_count, w31.window_late_count, w31.emissive_mats.size()])
 	main.env_ctrl.select("day")
 	await _wait(1.7)
@@ -1294,7 +1307,7 @@ func _run() -> void:
 	var lb_a: Array = pv37.lightbar_energies()
 	pv37.set_lightbar_time(0.45)
 	var lb_b: Array = pv37.lightbar_energies()
-	var bar_ok: bool = float(lb_a[0]) > 2.0 and float(lb_a[1]) < 0.2 and float(lb_b[0]) < 0.2 and float(lb_b[1]) > 2.0
+	var bar_ok: bool = float(lb_a[0]) > 1.2 and float(lb_a[0]) <= 1.8 and float(lb_a[1]) < 0.2 and float(lb_b[0]) < 0.2 and float(lb_b[1]) > 1.2 and float(lb_b[1]) <= 1.8
 	t37_ok = day_head37 < 0.05 and day_tail37 < 0.15 and day_thead37 < 0.05 and pool_day37 == 0 and night_head37 > 1.5 and night_tail37 > 0.8 and night_thead37 > 1.2 and night_ttail37 > 0.8 and pool_night37 >= 2 and pool_energy37 > 1.0 and pool_max_d37 < 100.0 and brake_on and bar_ok
 	t37_detail = "day: head=%.2f tail=%.2f traffic_head=%.2f beams=%d | night: head=%.2f tail=%.2f traffic_head=%.2f traffic_tail=%.2f beams=%d energy=%.1f max_d=%.1f | brake: braking=%s tail=%.2f | lightbar a=[%.1f,%.1f] b=[%.1f,%.1f]" % [day_head37, day_tail37, day_thead37, pool_day37, night_head37, night_tail37, night_thead37, night_ttail37, pool_night37, pool_energy37, pool_max_d37, str(brake_flag_val), brake_tail_val, float(lb_a[0]), float(lb_a[1]), float(lb_b[0]), float(lb_b[1])]
 	_check(t37_ok, "T37 vehicle_lights_night", t37_detail)
@@ -1383,14 +1396,14 @@ func _run() -> void:
 		var brake_tail39: float = tc0.tail_emission()
 		var behind_d: float = tc0.global_position.x - tc8.global_position.x
 		var ov39: int = tc0.overlap_count + tc8.overlap_count
-		var stopped_ok: bool = stop_x < -46.0 and stop_speed < 0.12 and front_gap > 0.5 and front_gap < 2.9 and brake_tail39 >= 1.9 and behind_d > 4.5 and ov39 == 0
+		var stopped_ok: bool = stop_x < -46.0 and stop_speed < 0.12 and front_gap > 0.5 and front_gap < 2.9 and brake_tail39 >= 1.35 and brake_tail39 <= 1.6 and behind_d > 4.5 and ov39 == 0
 		sig39.set_clock(0.0)
 		sig39.set_paused(false)
 		await _wait(1.8)
 		var go_x: float = tc0.global_position.x
 		var go_speed: float = tc0.cur_speed
 		var go_ok: bool = go_x > stop_x + 2.0 and (go_x + tc0.length * 0.5) > -46.9 and go_speed > 2.0
-		var cycle_ok: bool = s_g == "green" and s_y == "yellow" and s_r == "red" and sz_g == "green" and e_g > 2.0 and e_y > 2.0 and e_r > 2.0 and e_r_dim < 0.2
+		var cycle_ok: bool = s_g == "green" and s_y == "yellow" and s_r == "red" and sz_g == "green" and e_g > 1.2 and e_g <= 1.8 and e_y > 1.2 and e_y <= 1.8 and e_r > 1.2 and e_r <= 1.8 and e_r_dim < 0.2
 		t39_ok = cycle_ok and stopped_ok and go_ok
 		t39_detail = "signals=%d state x:%s→%s→%s (z=%s) lamps g=%.1f y=%.1f r=%.1f dim=%.2f | red: x=%.1f speed=%.1f front_gap=%.1f brake_tail=%.1f behind_gap=%.1f overlaps=%d | green: x=%.1f speed=%.1f" % [main.traffic_signals.size(), s_g, s_y, s_r, sz_g, e_g, e_y, e_r, e_r_dim, stop_x, stop_speed, front_gap, brake_tail39, behind_d, ov39, go_x, go_speed]
 	_check(t39_ok, "T39 traffic_signals_stop_go", t39_detail)
@@ -2678,9 +2691,15 @@ func _run() -> void:
 	var t63_detail := "mall posters multiply-PNG=%d/%d legacy_dup_sign=%s | night sign_e=%.2f glass_e=%.2f glow_thr=%.2f day_e=%.2f -> %s | HUD pills dark: %s pause_btn=%s" % [sign_mult_ok63, sign_total_ok63, str(legacy_mall63), sign_e63, glass_e63, glow_thr63, sign_day63, str(night_sign_ok63), pill_cols63, str(pause_ok63)]
 	_check(t63_ok, "T63 night_signs_multiply_no_dup_mall_hud_pills", t63_detail)
 
+	if OS.get_cmdline_user_args().has("--upto63"):
+		print("[SELFTEST] RESULT ", _passed, "/", _total)
+		await _wait(0.1)
+		get_tree().quit(0 if _passed == _total else 1)
+		return
 	await _run_v08()
 	await _run_v09()
 	await _run_v10()
+	await _run_v101()
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0
@@ -2857,38 +2876,33 @@ func _run_v08() -> void:
 	var code_ok67: bool = sh67 != null and code67.contains("INSTANCE_CUSTOM") and code67.contains("INV_VIEW_MATRIX") and code67.contains("night_factor") and code67.contains("void fragment()") and not code67.contains("texture(") and not code67.contains("for (") and not code67.contains("#include") and not code67.contains("#version")
 	var mat67: ShaderMaterial = im67.get("mat", null)
 	var mmi67: MultiMeshInstance3D = im67.get("mmi", null)
-	var mm_ok67: bool = mmi67 != null and is_instance_valid(mmi67) and mmi67.multimesh != null and mmi67.multimesh.instance_count == int(im67.get("panels", 0)) and mmi67.multimesh.use_custom_data and mmi67.multimesh.mesh is QuadMesh
 	var panels67: int = int(im67.get("panels", 0))
 	var tower_p67: int = int(im67.get("tower", 0))
 	var outer_p67: int = int(im67.get("outer", 0))
 	var core_p67: int = int(im67.get("core", 0))
-	var sample_ok67 := false
+	var checked67: int = int(im67.get("checked", 0))
+	var dropped67: int = int(im67.get("dropped", 0))
+	# v1.0.1 — interior-mapping quads are kept ONLY when the height-sliced real facade is flat (variation <= 0.25 m)
+	# and flush (0.03-0.15 m). No tevy/mint building passes -> 0 panels, MultiMesh removed (no floating white quads,
+	# real-device 5636 / 5638 s28·s40 / 5639 s12·s49). If any panel is kept it must carry a valid flush record.
+	var mm_ok67 := false
+	if panels67 == 0:
+		mm_ok67 = mmi67 == null or not is_instance_valid(mmi67)
+	else:
+		mm_ok67 = mmi67 != null and is_instance_valid(mmi67) and mmi67.multimesh != null and mmi67.multimesh.instance_count == panels67 and mmi67.multimesh.use_custom_data and mmi67.multimesh.mesh is QuadMesh
+	var sample_ok67 := true
 	var pdata67: Array = im67.get("panel_data", [])
-	if mm_ok67 and panels67 > 0 and pdata67.size() == panels67:
-		var pd0: Dictionary = pdata67[0]
-		var cd67: Color = Color(float(pd0["seed"]), float(pd0["lit"]), float(pd0["cols"]), float(pd0["rows"]))
-		sample_ok67 = cd67.r > 0.0 and cd67.g > 0.0 and cd67.g < 1.0 and cd67.b >= 2.0 and cd67.a >= 2.0
-		var tr67: Dictionary = w64.landmark_info["apt101"]
-		var want_z67: float = float(tr67["cz"]) + float(tr67["d"]) * 0.5 + 0.14
-		var ppos67: Vector3 = pd0["pos"]
-		sample_ok67 = sample_ok67 and String(pd0["tag"]) == "tower" and absf(ppos67.z - want_z67) < 0.02 and absf(ppos67.x - float(tr67["cx"])) < 0.02 and ppos67.y > float(tr67["ground_y"]) + 10.0
-		sample_ok67 = sample_ok67 and float(pd0["h"]) > 20.0 and float(pd0["w"]) > 15.0
-		# tower panels: 8 of them — apt101 has one on the +Z face (ang 0) and one on the -Z face (ang ±PI)
-		var tcnt67 := 0
-		var a101_front67 := false
-		var a101_back67 := false
-		for pd67 in pdata67:
-			if String((pd67 as Dictionary)["tag"]) == "tower":
-				tcnt67 += 1
-				var pdt: Dictionary = pd67
-				var ang67: float = float(pdt["ang"])
-				var pz67: Vector3 = pdt["pos"]
-				if absf(pz67.x - float(tr67["cx"])) < 0.1:
-					if absf(pz67.z - (float(tr67["cz"]) + float(tr67["d"]) * 0.5 + 0.14)) < 0.05 and absf(ang67) < 0.02:
-						a101_front67 = true
-					if absf(pz67.z - (float(tr67["cz"]) - float(tr67["d"]) * 0.5 - 0.14)) < 0.05 and absf(absf(ang67) - PI) < 0.02:
-						a101_back67 = true
-		sample_ok67 = sample_ok67 and tcnt67 == 8 and a101_front67 and a101_back67
+	pdata67.size() == panels67
+	for pd67 in pdata67:
+		var q67: Dictionary = pd67
+		var g67: float = float(q67.get("gap", 99.0))
+		var v67: float = float(q67.get("var", 99.0))
+		if g67 < 0.03 or g67 > 0.15 or v67 > 0.25:
+			sample_ok67 = false
+		var f67: String = String(q67.get("file", ""))
+		if f67.contains("cinema") or f67.contains("hotel"):
+			sample_ok67 = false
+	var panels_ok67: bool = (panels67 == 0 and dropped67 >= 300 and checked67 >= 300) or (panels67 >= 30 and tower_p67 == 8 and outer_p67 >= 20 and core_p67 >= 0)
 	var day_n67: float = float(mat67.get_shader_parameter("night_factor")) if mat67 != null else -1.0
 	main.env_ctrl.select("night")
 	await _wait(1.7)
@@ -2896,8 +2910,8 @@ func _run_v08() -> void:
 	main.env_ctrl.select("day")
 	await _wait(1.7)
 	var n_ok67: bool = absf(day_n67) < 0.05 and night_n67 > 0.9
-	var t67_ok: bool = code_ok67 and mat67 != null and mat67.shader == sh67 and mm_ok67 and panels67 >= 30 and tower_p67 == 8 and outer_p67 >= 20 and core_p67 >= 2 and sample_ok67 and n_ok67
-	_check(t67_ok, "T67 interior_mapping_shader_applied_towers_outer_customdata_night", "shader=%s code_ok=%s | panels=%d (towers=%d outer=%d core=%d) mmi_ok=%s custom_data=%s | night_factor day=%.2f→night=%.2f | sample_ok=%s" % [str(sh67 != null), str(code_ok67), panels67, tower_p67, outer_p67, core_p67, str(mm_ok67), str(mmi67.multimesh.use_custom_data) if mmi67 != null and mmi67.multimesh != null else "n/a", day_n67, night_n67, str(sample_ok67)])
+	var t67_ok: bool = code_ok67 and mat67 != null and mat67.shader == sh67 and mm_ok67 and panels_ok67 and sample_ok67 and n_ok67
+	_check(t67_ok, "T67 interior_mapping_shader_applied_towers_outer_customdata_night", "shader=%s code_ok=%s | flush panels=%d (checked=%d rejected=%d towers=%d outer=%d core=%d) mmi_ok=%s | night_factor day=%.2f→night=%.2f | sample_ok=%s" % [str(sh67 != null), str(code_ok67), panels67, checked67, dropped67, tower_p67, outer_p67, core_p67, str(mm_ok67), day_n67, night_n67, str(sample_ok67)])
 
 	# T68 — doorway UX ("들어가기 / 나가기 · E") enter+exit for all 5 interiors, indoor camera arm, interior OmniLights,
 	# cleared enterable occluders, mini-map + big-map interior icons
@@ -3130,7 +3144,7 @@ func _run_v09() -> void:
 			feat_mobile71 = true
 		if String(f71).to_lower().contains("compat"):
 			feat_gl71 = true
-	var shaders71 := ["res://scripts/interior_mapping.gdshader", "res://scripts/tree_wind.gdshader", "res://scripts/sky_shader.gdshader"]
+	var shaders71 := ["res://scripts/interior_mapping.gdshader", "res://scripts/tree_wind.gdshader", "res://scripts/sky_shader.gdshader", "res://scripts/water.gdshader", "res://scripts/sand.gdshader"]
 	var sh_ok71 := 0
 	var sh_bad71 := ""
 	for sp71 in shaders71:
@@ -3142,11 +3156,11 @@ func _run_v09() -> void:
 	var im71: Dictionary = main.world.interior_mapping
 	var mat71: ShaderMaterial = im71.get("mat", null)
 	var mmi71: MultiMeshInstance3D = im71.get("mmi", null)
-	var im_ok71: bool = mat71 != null and mat71.shader != null and mmi71 != null and is_instance_valid(mmi71) and int(im71.get("panels", 0)) == 96 and mmi71.multimesh != null and mmi71.multimesh.instance_count == 96
+	var im_ok71: bool = mat71 != null and mat71.shader != null and int(im71.get("panels", 0)) == 0 and int(im71.get("dropped", 0)) >= 300 and (mmi71 == null or not is_instance_valid(mmi71))
 	var sky71: bool = main.env_ctrl.hdri_ok and main.env_ctrl.sky_mat is PanoramaSkyMaterial and (main.env_ctrl.sky_mat as PanoramaSkyMaterial).panorama != null
 	var fx71_ok: bool = ResourceLoader.exists("res://assets/textures/fx/smoke_puff.png") and ResourceLoader.exists("res://scripts/fx_materials.gd") and main.env_ctrl.sun != null and main.env_ctrl.fill != null
 	var t71_ok: bool = method71 == "mobile" and method_m71 == "mobile" and feat_mobile71 and not feat_gl71 and sh_ok71 == shaders71.size() and im_ok71 and sky71 and fx71_ok
-	var t71_detail := "rendering_method=%s .mobile=%s features=%s (Mobile=%s GL_Compatibility=%s) | custom shaders parsed=%d/%d [%s] | interior_mapping 96-panel ShaderMaterial=%s | HDRI PanoramaSkyMaterial=%s | FX + sun/fill lights=%s" % [method71, method_m71, str(feats71), str(feat_mobile71), str(feat_gl71), sh_ok71, shaders71.size(), sh_bad71, str(im_ok71), str(sky71), str(fx71_ok)]
+	var t71_detail := "rendering_method=%s .mobile=%s features=%s (Mobile=%s GL_Compatibility=%s) | custom shaders parsed=%d/%d [%s] | interior_mapping flush-panels ShaderMaterial=%s | HDRI PanoramaSkyMaterial=%s | FX + sun/fill lights=%s" % [method71, method_m71, str(feats71), str(feat_mobile71), str(feat_gl71), sh_ok71, shaders71.size(), sh_bad71, str(im_ok71), str(sky71), str(fx71_ok)]
 	_check(t71_ok, "T71 forward_mobile_vulkan_renderer_shaders_parse", t71_detail)
 
 	# T72 — golden-hour day lighting: LOW warm sun (pitch -18..-32°, warm ivory-gold colour, energy >= 1.25) against
@@ -3276,7 +3290,7 @@ func _run_v09() -> void:
 	if first_car74 != null:
 		first_car74.set_lightbar_time(0.10)
 		lb_e74 = first_car74.lightbar_energies()
-	var lb_on74: bool = maxf(float(lb_e74[0]), float(lb_e74[1])) >= 2.5
+	var lb_on74: bool = maxf(float(lb_e74[0]), float(lb_e74[1])) >= 1.2 and maxf(float(lb_e74[0]), float(lb_e74[1])) <= 1.8
 	var nearest_before74 := 9999.0
 	var nearest_after74 := 9999.0
 	if first_car74 != null and is_instance_valid(first_car74):
@@ -3287,7 +3301,7 @@ func _run_v09() -> void:
 		if is_instance_valid(first_car74):
 			nearest_after74 = Vector2(first_car74.global_position.x - main.player.global_position.x, first_car74.global_position.z - main.player.global_position.z).length()
 	var moved74: bool = first_car74 != null and is_instance_valid(first_car74) and (nearest_after74 < nearest_before74 - 8.0 or absf(float(first_car74.vel_fwd)) > 5.0)
-	var s2_ok: bool = cars2 >= 1 and cars2 <= 2 and off2 >= 2 and off2 <= 3 and rb2 == 0 and not heli2 and drive_ok74 and lightbar_ok74 and lb_on74 and moved74
+	var s2_ok: bool = cars2 >= 1 and cars2 <= 2 and off2 == 0 and rb2 == 0 and not heli2 and drive_ok74 and lightbar_ok74 and lb_on74 and moved74
 
 	# ---- ★4 : car swarm incl. SUV + officers + roadblock across the road ahead ----
 	main.wanted = 4
@@ -3324,7 +3338,7 @@ func _run_v09() -> void:
 				rb_cars_ok74 += 1
 		var barrier74 = rbrec74.get("barrier")
 		rb_detail74 = "rb=%d center=(%.0f,%.0f) ahead=%.0f m on_road=%s blocker_cars=%d barrier=%d | " % [rb4, rbc74.x, rbc74.z, rel74.dot(fwd74), str(rb_road_ok74), rb_cars_ok74, barrier74.get_child_count() if is_instance_valid(barrier74) else 0]
-	var s4_ok: bool = cars4 >= 4 and cars4 <= 6 and off4 >= 4 and off4 <= 6 and rb4 >= 1 and rb4 <= 2 and rb_ahead_ok74 and rb_road_ok74 and rb_cars_ok74 >= 3 and not heli4
+	var s4_ok: bool = cars4 >= 4 and cars4 <= 6 and off4 == 0 and rb4 >= 1 and rb4 <= 2 and rb_ahead_ok74 and rb_road_ok74 and rb_cars_ok74 >= 3 and not heli4
 
 	# ---- ★5 : 8 cars + airborne police helicopter (orbit + searchlight + shootable) ----
 	main.wanted = 5
@@ -3349,7 +3363,7 @@ func _run_v09() -> void:
 			heli_detail74 = "heli state=%d y=+%.0f m orbit=%.0f m searchlight=%s layer=%d hp=%.0f" % [int(h74.state), hrel74.y, hdist74, str(h74.ai_search_light.visible), int(h74.collision_layer), float(h74.ai_hp)]
 	var s5_ok: bool = cars5 >= 6 and cars5 <= 8 and heli5 and heli_cfg_ok74 and heli_air_ok74
 	var t74_ok: bool = tgt_ok74 and s2_ok and s4_ok and s5_ok
-	var t74_detail := "★2: cars=%d(1-2) officers=%d(2-3) rb=%d heli=%s driver_chase=%s lightbar_on=%s(%.1f) | moved %.0f->%.0f m -> %s || ★4: cars=%d(4-6) suv=%d officers=%d(4-6) heli=%s %s -> %s || ★5: cars=%d(6-8) %s -> %s || targets=%s" % [cars2, off2, rb2, str(heli2), str(drive_ok74), str(lb_on74), maxf(float(lb_e74[0]), float(lb_e74[1])), nearest_before74, nearest_after74, str(s2_ok), cars4, suv4, off4, str(heli4), rb_detail74, str(s4_ok), cars5, heli_detail74, str(s5_ok), str(tgt_ok74)]
+	var t74_detail := "★2: cars=%d(1-2) officers=%d(0 pop-in) rb=%d heli=%s driver_chase=%s lightbar_on=%s(%.1f) | moved %.0f->%.0f m -> %s || ★4: cars=%d(4-6) suv=%d officers=%d(0 pop-in) heli=%s %s -> %s || ★5: cars=%d(6-8) %s -> %s || targets=%s" % [cars2, off2, rb2, str(heli2), str(drive_ok74), str(lb_on74), maxf(float(lb_e74[0]), float(lb_e74[1])), nearest_before74, nearest_after74, str(s2_ok), cars4, suv4, off4, str(heli4), rb_detail74, str(s4_ok), cars5, heli_detail74, str(s5_ok), str(tgt_ok74)]
 	_check(t74_ok, "T74 wanted_star_chase_cars_officers_roadblock_heli", t74_detail)
 
 	# T75 — `v0.7.0 destruction reuse on chase cars (damage -> fuse -> explosion) + helicopter shoot-down
@@ -3987,3 +4001,348 @@ func _run_v10() -> void:
 	main.heat = 0.0
 	main.hud.set_wanted(0)
 	await _wait(0.2)
+
+
+func _max_emission_scan(root: Node) -> Array:
+	# maximum StandardMaterial3D emission_energy_multiplier under root (MeshInstance3D + MultiMeshInstance3D)
+	var mx := 0.0
+	var where := ""
+	var over := 0
+	for m in root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if mat is StandardMaterial3D:
+				var sm: StandardMaterial3D = mat
+				if sm.emission_enabled:
+					if sm.emission_energy_multiplier > mx:
+						mx = sm.emission_energy_multiplier
+						where = String(mi.name)
+					if sm.emission_energy_multiplier > 1.6005:
+						over += 1
+	for mm in root.find_children("*", "MultiMeshInstance3D", true, false):
+		var mmi: MultiMeshInstance3D = mm
+		if mmi.multimesh == null or mmi.multimesh.mesh == null:
+			continue
+		var mesh: Mesh = mmi.multimesh.mesh
+		for si2 in mesh.get_surface_count():
+			var mat2: Material = mmi.material_override
+			if mat2 == null:
+				mat2 = mesh.surface_get_material(si2)
+			if mat2 is StandardMaterial3D:
+				var sm2: StandardMaterial3D = mat2
+				if sm2.emission_enabled:
+					if sm2.emission_energy_multiplier > mx:
+						mx = sm2.emission_energy_multiplier
+						where = String(mmi.name)
+					if sm2.emission_energy_multiplier > 1.6005:
+						over += 1
+	return [mx, where, over]
+
+
+func _run_v101() -> void:
+	# ================= v1.0.1 tests (T81–T85) =================
+	var w101 = main.world
+
+	# T81 — interior-mapping quads fit the REAL facade (no floating panels on the cinema / hotel / irregular faces),
+	# every kept panel recomputed from the height-sliced model profile, calm daytime glass tone, museum sign clear
+	var im81: Dictionary = w101.interior_mapping
+	var pdata81: Array = im81.get("panel_data", [])
+	var mmi81: MultiMeshInstance3D = im81.get("mmi", null)
+	var panels81: int = pdata81.size()
+	var fit_bad81 := 0
+	var gap_max81 := 0.0
+	var var_max81 := 0.0
+	var banned81 := 0
+	var xf_bad81 := 0
+	var verify_n81 := 0
+	for i81 in panels81:
+		var q81: Dictionary = pdata81[i81]
+		var f81: String = String(q81.get("file", ""))
+		if f81.contains("cinema") or f81.contains("hotel"):
+			banned81 += 1
+		var gap81: float = float(q81.get("gap", 9.0))
+		var var81: float = float(q81.get("var", 9.0))
+		gap_max81 = maxf(gap_max81, gap81)
+		var_max81 = maxf(var_max81, var81)
+		if gap81 < 0.03 or gap81 > 0.15 or var81 > 0.25:
+			fit_bad81 += 1
+		var fit81: Dictionary = w101.interiors._fit_face(f81, Vector2(float(q81.get("lfx", 0.0)), float(q81.get("lfy", 0.0))), float(q81.get("y0n", 0.0)), float(q81.get("y1n", 1.0)), float(q81.get("h_m", 1.0)))
+		verify_n81 += 1
+		if fit81.is_empty() or float(fit81["var"]) > 0.25 or absf(float(fit81["out"]) + 0.06 - float(q81.get("off", -99.0))) > 0.02:
+			fit_bad81 += 1
+		# quad centre = base centre + face normal * off, and the MultiMesh instance transform must match
+		var ang81: float = float(q81["ang"])
+		var n81 := Vector3(sin(ang81), 0.0, cos(ang81))
+		var expect81 := Vector3(float(q81["cx"]), float(q81["base_y"]) + float(q81["h"]) * 0.5, float(q81["cz"])) + n81 * float(q81["off"])
+		var pos81: Vector3 = q81["pos"]
+		if expect81.distance_to(pos81) > 0.02:
+			fit_bad81 += 1
+		if mmi81 != null and mmi81.multimesh != null and i81 < mmi81.multimesh.instance_count:
+			var io81: Vector3 = mmi81.multimesh.get_instance_transform(i81).origin
+			if io81.distance_to(pos81) > 0.02:
+				xf_bad81 += 1
+	var checked81: int = int(im81.get("checked", 0))
+	var dropped81: int = int(im81.get("dropped", 0))
+	var quad_node81 = w101.find_child("InteriorMappingWindows", true, false)
+	var counts_ok81: bool = panels81 == 0 and banned81 == 0 and xf_bad81 == 0 and verify_n81 == 0 \
+		and checked81 >= 300 and dropped81 == checked81 and quad_node81 == null and (mmi81 == null or not is_instance_valid(mmi81))
+	var mat81: ShaderMaterial = im81.get("mat", null)
+	var scode81: String = mat81.shader.code if mat81 != null and mat81.shader != null else ""
+	var tone_ok81: bool = scode81.contains("vec3(0.46, 0.47, 0.50)") and scode81.contains("0.26 + 0.18 * shade") and scode81.contains("vec3(1.05, 0.92, 0.74)")
+	# museum sign: upper-right of the back wall, clear of the T-rex silhouette projected from the door
+	var msign81 := {}
+	for sr81 in w101.sign_records:
+		if String((sr81 as Dictionary).get("key", "")) == "in_museum":
+			msign81 = sr81
+	var msign_ok81 := false
+	var msign_d81 := "missing"
+	if not msign81.is_empty():
+		var mp81: Vector3 = msign81["pos"]
+		var mw81: float = float(msign81["w"])
+		var mh81: float = float(msign81["h"])
+		var lx81: float = mp81.x - 70.0
+		var lz81: float = mp81.z - (-95.4265)
+		var ly81: float = mp81.y - (0.16 + 0.14)
+		var x_lo81: float = lx81 - mw81 * 0.5
+		var x_hi81: float = lx81 + mw81 * 0.5
+		var y_lo81: float = ly81 - mh81 * 0.5
+		var y_hi81: float = ly81 + mh81 * 0.5
+		msign_ok81 = lx81 > 0.0 and x_lo81 > 2.5 and x_hi81 < 10.0 and y_lo81 > 4.0 and y_hi81 < 5.2 and lz81 < -3.6 and lz81 > -4.05
+		msign_d81 = "local=(%.2f,%.2f,%.2f) size=%.1fx%.1f x=[%.2f..%.2f] y=[%.2f..%.2f]" % [lx81, ly81, lz81, mw81, mh81, x_lo81, x_hi81, y_lo81, y_hi81]
+	var t81_ok: bool = fit_bad81 == 0 and gap_max81 <= 0.15 and var_max81 <= 0.25 and counts_ok81 and tone_ok81 and msign_ok81
+	var t81_detail := "panels=%d (tower=%d outer=%d core=%d) checked=%d dropped=%d | flush gap max=%.2f m var max=%.2f m | re-verified=%d bad=%d xf_bad=%d banned(cinema/hotel)=%d | day tone calm=%s | museum sign %s -> %s" % [panels81, int(im81.get("tower", 0)), int(im81.get("outer", 0)), int(im81.get("core", 0)), checked81, dropped81, gap_max81, var_max81, verify_n81, fit_bad81, xf_bad81, banned81, str(tone_ok81), msign_d81, str(msign_ok81)]
+	_check(t81_ok, "T81 interior_mapping_flush_no_floating_museum_sign", t81_detail)
+
+	# T82 — beach: animated water.gdshader ocean (waves + sun specular + shallow/deep gradient + shore foam),
+	# wet<->dry sand PBR gradient shader, parasols / sunbeds / palms / info board strictly on the sand strip
+	var ocean82: ShaderMaterial = w101.ocean_mat
+	var wcode82: String = ocean82.shader.code if ocean82 != null and ocean82.shader != null else ""
+	var water_ok82: bool = w101.water_shader_ok and ocean82 != null and w101.water_nodes.size() == 1 \
+		and w101.water_nodes[0].material_override == ocean82 \
+		and wcode82.contains("TIME") and wcode82.contains("NORMAL") and wcode82.contains("SPECULAR") \
+		and wcode82.contains("shallow_col") and wcode82.contains("deep_col") and wcode82.contains("foam_col") \
+		and wcode82.contains("wave_h") and not wcode82.contains("texture(")
+	var pm82: PlaneMesh = w101.water_nodes[0].mesh if (w101.water_nodes.size() == 1 and w101.water_nodes[0].mesh is PlaneMesh) else null
+	water_ok82 = water_ok82 and pm82 != null and pm82.size.x >= 1800.0 and pm82.size.y >= 600.0 and pm82.subdivide_width >= 20
+	var sand82: ShaderMaterial = w101.mat_sand if w101.mat_sand is ShaderMaterial else null
+	var scode82: String = sand82.shader.code if sand82 != null and sand82.shader != null else ""
+	var sand_ok82: bool = w101.sand_shader_ok and sand82 != null and scode82.contains("wet_col") and scode82.contains("dry_col") and scode82.contains("ROUGHNESS") and scode82.contains("0.20, 0.90") and float(sand82.get_shader_parameter("shore_z")) >= 359.0
+	var bp82: Dictionary = w101.beach_props
+	var bprops_ok82: bool = int(bp82.get("intrusions", -1)) == 0 and int(bp82.get("parasols", 0)) >= 24 and int(bp82.get("sunbeds", 0)) >= 48 and int(bp82.get("palms", 0)) >= 16 and int(bp82.get("info_signs", 0)) >= 1 \
+		and float(bp82.get("min_z", 0.0)) >= 320.0 and float(bp82.get("max_z", 999.0)) <= 358.0 and float(bp82.get("min_x", -999.0)) >= -398.0 and float(bp82.get("max_x", 999.0)) <= 398.0
+	var beach_node82: MeshInstance3D = w101.furniture_root.get_node_or_null("BeachParasolsSunbeds")
+	var bmesh_ok82: bool = beach_node82 != null and beach_node82.mesh != null and beach_node82.mesh.get_surface_count() >= 6
+	var info_ok82 := false
+	for ch82 in w101.furniture_root.get_children():
+		if ch82 is Label3D and String((ch82 as Label3D).text).contains("해변 안내"):
+			info_ok82 = true
+	var t82_ok: bool = water_ok82 and sand_ok82 and bprops_ok82 and bmesh_ok82 and info_ok82
+	var t82_detail := "water shader=%s nodes=%d plane=%s | sand PBR shader=%s wet/dry roughness=%s | parasols=%d sunbeds=%d palms=%d info=%d intrusions=%d z=[%.1f..%.1f] x=[%.0f..%.0f] merged_surfaces=%d -> %s" % [str(water_ok82), w101.water_nodes.size(), str(pm82 != null), str(sand_ok82), str(scode82.contains("0.20, 0.90")), int(bp82.get("parasols", 0)), int(bp82.get("sunbeds", 0)), int(bp82.get("palms", 0)), int(bp82.get("info_signs", 0)), int(bp82.get("intrusions", -1)), float(bp82.get("min_z", 0.0)), float(bp82.get("max_z", 0.0)), float(bp82.get("min_x", 0.0)), float(bp82.get("max_x", 0.0)), (beach_node82.mesh.get_surface_count() if beach_node82 != null and beach_node82.mesh != null else 0), str(t82_ok)]
+	_check(t82_ok, "T82 beach_water_shader_sand_gradient_props", t82_detail)
+
+	# T83 — Central Park: extra plane-tree rows + hero trees (wind shader), walk benches, 33 park lamps (anchors),
+	# PARK CAFE kiosk (glass front, sign, 4 terrace tables, 8 chairs, 2 parasols, warm night lights)
+	var pd83: Dictionary = w101.park_details
+	var pr_ok83 := not pd83.is_empty()
+	var cafe_rect83: Rect2 = pd83.get("cafe_rect", Rect2())
+	var cafe_mesh83: MeshInstance3D = pd83.get("cafe_mesh", null)
+	var park_rect83 := Rect2(-293.0, -293.0, 586.0, 115.0)
+	var cafe_in83: bool = park_rect83.encloses(cafe_rect83) and cafe_rect83.size.x >= 10.0 and cafe_rect83.size.y >= 6.0
+	var prom83 := Rect2(-300.0, -239.0, 600.0, 8.0)
+	var walk83_hit: bool = cafe_rect83.intersects(prom83)
+	for vx83 in [-150.0, 0.0, 150.0]:
+		if cafe_rect83.intersects(Rect2(float(vx83) - 3.0, -293.0, 6.0, 115.0)):
+			walk83_hit = true
+	var plaza_c83 := Vector2(0.0, -235.0)
+	var nearest83 := 999.0
+	for corner in [cafe_rect83.position, Vector2(cafe_rect83.end.x, cafe_rect83.position.y), cafe_rect83.end, Vector2(cafe_rect83.position.x, cafe_rect83.end.y)]:
+		nearest83 = minf(nearest83, (corner as Vector2).distance_to(plaza_c83))
+	var cafe_clear83: bool = (not walk83_hit) and nearest83 > 18.0
+	var sign83 := {}
+	for sr83 in w101.sign_records:
+		if String((sr83 as Dictionary).get("key", "")) == "park_cafe":
+			sign83 = sr83
+	var sign_tex_ok83 := false
+	for sm83 in w101.sign_mats:
+		if String((sm83 as Dictionary).get("key", "")) == "park_cafe":
+			sign_tex_ok83 = bool((sm83 as Dictionary).get("tex_ok", false))
+	var gen83 := FileAccess.open("res://tools/gen_signs.py", FileAccess.READ)
+	var gen_txt83: String = gen83.get_as_text() if gen83 != null else ""
+	var sign_ok83: bool = not sign83.is_empty() and sign_tex_ok83 and gen_txt83.contains("PARK CAFE") and gen_txt83.contains("파크 카페") and gen_txt83.contains("park_cafe")
+	var tree_ok83: bool = int(pd83.get("park_extra_tree_count", 0)) >= 16 and int(pd83.get("park_hero_tree_count", 0)) >= 3 and int(w101.park_tree_count) >= 28 and w101.tree_wind_material_count > 0
+	var bench_ok83: bool = int(pd83.get("park_bench_count", 0)) >= 24
+	var park_anchors83 := 0
+	for lp83 in w101.lamp_points:
+		var lv83: Vector3 = lp83
+		if lv83.z < -178.0 and lv83.z > -293.0 and absf(lv83.x) <= 293.0 and absf(lv83.y - 6.03) < 0.25:
+			park_anchors83 += 1
+	var lamp_ok83: bool = int(pd83.get("park_lamp_count", 0)) >= 24 and park_anchors83 >= 24
+	var lights83: Array = pd83.get("cafe_lights", [])
+	main.env_ctrl.select("night")
+	await _wait(1.7)
+	var lit83 := 0
+	for l83 in lights83:
+		if is_instance_valid(l83) and (l83 as OmniLight3D).light_energy >= 1.0:
+			lit83 += 1
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var dark83 := 0
+	for l83b in lights83:
+		if is_instance_valid(l83b) and (l83b as OmniLight3D).light_energy <= 0.01:
+			dark83 += 1
+	var terrace_ok83: bool = lights83.size() >= 2 and lit83 == lights83.size() and dark83 == lights83.size() and (pd83.get("cafe_tables", []) as Array).size() >= 4 and int(pd83.get("cafe_chairs", 0)) >= 8 and int(pd83.get("cafe_parasols", 0)) >= 2
+	var cafe_ok83: bool = cafe_mesh83 != null and cafe_mesh83.mesh != null and cafe_mesh83.mesh.get_surface_count() >= 6 and cafe_in83 and cafe_clear83 and sign_ok83 and terrace_ok83
+	var t83_ok: bool = pr_ok83 and tree_ok83 and bench_ok83 and lamp_ok83 and cafe_ok83
+	var t83_detail := "trees extra=%d hero=%d park_total=%d wind_mats=%d | benches=%d lamps=%d anchors=%d | cafe mesh_surfaces=%d rect=%s in_park=%s clear_walks=%s (plaza %.1f m) sign=%s lights %d/%d night → %d/%d day tables=%d chairs=%d parasols=%d -> %s" % [int(pd83.get("park_extra_tree_count", 0)), int(pd83.get("park_hero_tree_count", 0)), int(w101.park_tree_count), w101.tree_wind_material_count, int(pd83.get("park_bench_count", 0)), int(pd83.get("park_lamp_count", 0)), park_anchors83, (cafe_mesh83.mesh.get_surface_count() if cafe_mesh83 != null and cafe_mesh83.mesh != null else 0), str(cafe_rect83), str(cafe_in83), str(cafe_clear83), nearest83, str(sign_ok83), lit83, lights83.size(), dark83, lights83.size(), (pd83.get("cafe_tables", []) as Array).size(), int(pd83.get("cafe_chairs", 0)), int(pd83.get("cafe_parasols", 0)), str(t83_ok)]
+	_check(t83_ok, "T83 central_park_trees_benches_lamps_cafe", t83_detail)
+
+	# T84 — Vulkan Glow/Bloom runaway guard (5639 s05/s42): conservative glow (threshold >= 1.6, luminance cap <= 2.5,
+	# intensity <= 0.35, bloom <= 0.04, wide glow mips off), NO emissive material > 1.6 anywhere (ambulance / police /
+	# helicopter / buildings / signs / interiors, day AND night), night-only subtle headlight cones, edge-only speed lines
+	var en84 = main.env_ctrl
+	var presets_ok84 := true
+	var pdetail84 := ""
+	for pk84 in ["day", "sunset", "night"]:
+		var pr84: Dictionary = en84.PRESETS[pk84]
+		var gi84: float = float(pr84.get("glow", 9.0))
+		var gt84: float = float(pr84.get("glow_threshold", 0.0))
+		var gb84: float = float(pr84.get("glow_bloom", 9.0))
+		if gi84 > 0.35 or gt84 < 1.6 or gb84 > 0.04:
+			presets_ok84 = false
+		pdetail84 += "%s(i%.2f,t%.2f,b%.2f) " % [pk84, gi84, gt84, gb84]
+	main.env_ctrl.select("sunset")
+	await _wait(1.7)
+	var env84 = en84.env
+	var live_ok84: bool = env84.glow_hdr_threshold >= 1.6 and env84.glow_hdr_luminance_cap <= 2.5 and env84.glow_intensity <= 0.35 and env84.glow_bloom <= 0.04 and env84.glow_hdr_scale <= 1.0 \
+		and env84.get_glow_level(3) <= 0.0001 and env84.get_glow_level(4) <= 0.0001 and env84.get_glow_level(5) <= 0.0001 and env84.get_glow_level(6) <= 0.0001
+	var cone_sunset84: bool = main.hcone_mmi.visible   # must be FALSE: no cones at sunset any more
+	var scan_sun84: Array = _max_emission_scan(main)
+	main.env_ctrl.select("night")
+	await _wait(1.7)
+	var scan_night84: Array = _max_emission_scan(main)
+	var amb84 = null
+	for v84 in main.vehicles:
+		if is_instance_valid(v84) and String(v84.model_path).to_lower().contains("ambulance"):
+			amb84 = v84
+			break
+	var amb_ok84: bool = amb84 != null and EmissiveGuard.max_emission_in_tree(amb84) <= 1.6005 and (amb84.beacon_mats as Array).size() >= 1
+	var police_ok84 := false
+	for v84b in main.vehicles:
+		if is_instance_valid(v84b) and bool(v84b.is_police):
+			var lbe84: Array = v84b.lightbar_energies()
+			police_ok84 = EmissiveGuard.max_emission_in_tree(v84b) <= 1.6005 and maxf(float(lbe84[0]), float(lbe84[1])) <= 1.6005 and maxf(float(lbe84[0]), float(lbe84[1])) >= 1.0
+			break
+	var heli_ok84 := false
+	for h84 in main.helicopters:
+		if is_instance_valid(h84):
+			heli_ok84 = EmissiveGuard.max_emission_in_tree(h84) <= 1.6005
+			break
+	# park cafe at night also <= 1.6 and there are warm orange (not cyan) glow sources
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var scan_day84: Array = _max_emission_scan(main)
+	var em_max84: float = maxf(float(scan_sun84[0]), maxf(float(scan_night84[0]), float(scan_day84[0])))
+	var em_over84: int = int(scan_sun84[2]) + int(scan_night84[2]) + int(scan_day84[2])
+	var cone_int84: float = float(main.hcone_mat.get_shader_parameter("intensity"))
+	var cone_code84: String = main.hcone_mat.shader.code
+	var cone_ok84: bool = (not cone_sunset84) and cone_int84 <= 0.30 and cone_code84.contains("0.10 + 0.32 * vf") and cone_code84.contains("0.15 + 0.85 * fade")
+	var sl84 = main.hud.speed_lines
+	var sl_src84 := ""
+	var fsl84 := FileAccess.open("res://scripts/speed_lines.gd", FileAccess.READ)
+	if fsl84 != null:
+		sl_src84 = fsl84.get_as_text()
+	var inner_min84 := 9.0
+	if sl84 != null:
+		for sd84 in sl84._seeds:
+			inner_min84 = minf(inner_min84, float(sd84["r"]))
+	var sl_ok84: bool = sl84 != null and sl84._seeds.size() >= 30 and inner_min84 >= 0.60 and sl_src84.contains("EDGE_INNER_MIN") and sl_src84.contains("edge") and not sl_src84.contains("0.30, 0.52")
+	var t84_ok: bool = presets_ok84 and live_ok84 and em_over84 == 0 and em_max84 <= 1.6005 and amb_ok84 and police_ok84 and heli_ok84 and cone_ok84 and sl_ok84
+	var t84_detail := "glow presets %s| live thr=%.2f cap=%.1f int=%.2f bloom=%.2f tight_mips=%s | emission max day/sunset/night = %.2f/%.2f/%.2f (%s) over=%d | ambulance=%s police=%s heli=%s | headlight cone sunset_visible=%s intensity=%.2f subtle=%s | speed-lines inner_min=%.2f edge-only=%s -> %s" % [pdetail84, env84.glow_hdr_threshold, env84.glow_hdr_luminance_cap, env84.glow_intensity, env84.glow_bloom, str(live_ok84), float(scan_day84[0]), float(scan_sun84[0]), float(scan_night84[0]), String(scan_night84[1]), em_over84, str(amb_ok84), str(police_ok84), str(heli_ok84), str(cone_sunset84), cone_int84, str(cone_code84.contains("0.10 + 0.32 * vf")), inner_min84, str(sl_ok84), str(t84_ok)]
+	_check(t84_ok, "T84 vulkan_glow_caps_emissive_cone_speedlines", t84_detail)
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+
+	# T85 — police chase: NO immediate foot-officer pop-in on wanted rise; the patrol car races in first,
+	# brakes to a stop 12-19 m away, opens its driver door and 1-2 officers dismount and chase / aim
+	var ch85 = main.chase
+	main.player.revive_full()
+	main.player.hp = main.player.max_hp
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	ch85.cleanup_all()
+	ch85.test_active = true
+	await _wait(0.3)
+	var open0_85: int = ch85.total_door_opens
+	var dis0_85: int = ch85.total_dismounts
+	var spawn0_85: int = ch85.total_spawned_officers
+	main.player.revive_full()
+	main.player.global_position = Vector3(0.0, 0.8, 10.5)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.25)
+	main.wanted = 2
+	main.heat = 28.0
+	main.hud.set_wanted(2)
+	ch85.on_wanted_changed()
+	ch85.force_sync(30)
+	var cars_imm85: int = ch85.count_alive_cars()
+	var off_imm85: int = ch85.count_officers()
+	var dist_imm85 := 9999.0
+	var car85 = null
+	for c85 in ch85.cars:
+		if is_instance_valid(c85) and not bool(c85.get("destroyed")):
+			if car85 == null:
+				car85 = c85
+			dist_imm85 = minf(dist_imm85, Vector2(c85.global_position.x - main.player.global_position.x, c85.global_position.z - main.player.global_position.z).length())
+	var phases85: Array = []
+	var arrived_ok85 := false
+	var stopped_ok85 := false
+	var door_ok85 := false
+	var stop_d85 := 9999.0
+	var prev_phase85 := ""
+	var door_before85: int = int(car85.get("door_open_count")) if car85 != null else 0
+	for i85 in 120:
+		await _wait(0.2)
+		main.player.hp = main.player.max_hp
+		if car85 == null or not is_instance_valid(car85):
+			break
+		var ph85: String = String(car85.get_meta("chase_phase", ""))
+		if ph85 != prev_phase85:
+			phases85.append(ph85)
+			prev_phase85 = ph85
+		var d85: float = Vector2(car85.global_position.x - main.player.global_position.x, car85.global_position.z - main.player.global_position.z).length()
+		if d85 <= 24.0:
+			arrived_ok85 = true
+		if ph85 == "stopping" or ph85 == "dismount" or ph85 == "deployed":
+			stop_d85 = minf(stop_d85, d85)
+			if absf(float(car85.get("vel_fwd"))) <= 0.7:
+				stopped_ok85 = true
+			if int(car85.get("door_open_count")) > door_before85 or int(car85.get("door_open_count")) > 0:
+				door_ok85 = true
+		if ph85 == "deployed" and ch85.count_officers() > 0:
+			break
+	var officer_from_car85 := 0
+	for o85 in ch85.officers:
+		if is_instance_valid(o85) and o85.has_meta("dismounted_from") and o85.get_meta("dismounted_from") == car85:
+			officer_from_car85 += 1
+	var off_final85: int = ch85.count_officers()
+	var dismount_ok85: bool = officer_from_car85 >= 1 and off_final85 >= 1 and off_final85 <= 3 and ch85.total_door_opens > open0_85 and ch85.total_dismounts > dis0_85 and ch85.total_spawned_officers > spawn0_85
+	var seq_ok85: bool = cars_imm85 >= 1 and cars_imm85 <= 2 and off_imm85 == 0 and dist_imm85 >= 30.0 and arrived_ok85 and stopped_ok85 and door_ok85 and dismount_ok85 and stop_d85 >= 9.0 and stop_d85 <= 26.0 and phases85.has("enroute") and phases85.has("stopping") and phases85.has("dismount") and phases85.has("deployed")
+	var cm85 := ""
+	for c85d in ch85.cars:
+		if is_instance_valid(c85d):
+			cm85 += "%s need=%d door=%d d=%.0f | " % [String(c85d.get_meta("chase_phase", "?")), int(c85d.get_meta("dismount_need", -1)), int(c85d.get("door_open_count")), Vector2(c85d.global_position.x - main.player.global_position.x, c85d.global_position.z - main.player.global_position.z).length()]
+	var t85_detail := "wanted=%d ★2 immediate: cars=%d officers=%d (must be 0) nearest=%.0f m | phases=%s | arrived=%s stopped=%s stop_dist=%.1f m door_open=+%d (%s) | dismount: from_car=%d officers=%d total_dismounts=%d | cars[%s] -> %s" % [main.wanted,cars_imm85, off_imm85, dist_imm85, str(phases85), str(arrived_ok85), str(stopped_ok85), stop_d85, int(car85.get("door_open_count")) - door_before85 if car85 != null and is_instance_valid(car85) else 0, str(door_ok85), officer_from_car85, off_final85, ch85.total_dismounts - dis0_85, cm85, str(seq_ok85)]
+	_check(seq_ok85, "T85 police_car_arrives_stops_door_dismount", t85_detail)
+	ch85.test_active = false
+	ch85.cleanup_all()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	main.player.revive_full()
+	await _wait(0.3)

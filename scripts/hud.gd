@@ -910,7 +910,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v1.0.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v1.0.1", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -934,7 +934,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v1.0.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v1.0.1", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()

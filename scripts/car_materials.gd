@@ -8,6 +8,10 @@ extends RefCounted
 #  - tyres / matte trim / interior: stay properly matte (roughness >= 0.88)
 
 const PAINT_MIN_LUM := 0.115
+# v1.0.1 — Mobile-Vulkan Glow/Bloom guard: tevy GLBs carry KHR_materials_emissive_strength up to 12
+# (sedan light_rear), 8 (police bar_blue), 6 (light_front), 3 (ambulance blue / lamp). Every emissive
+# material duplicated onto a car is capped at 1.6 so no HDR pixel can trigger the screen-filling bloom.
+const EMISSION_CAP := 1.6
 
 
 static func _lift_dark(c: Color) -> Color:
@@ -77,4 +81,7 @@ static func apply(inst: Node3D, tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void
 					mat.clearcoat = 0.55
 					mat.clearcoat_roughness = 0.12
 				mat.metallic_specular = 0.55
+				# v1.0.1 — emissive safety cap (beacons / strobes / lamps never exceed 1.6)
+				if mat.emission_enabled and mat.emission_energy_multiplier > EMISSION_CAP:
+					mat.emission_energy_multiplier = EMISSION_CAP
 				mi.set_surface_override_material(s, mat)

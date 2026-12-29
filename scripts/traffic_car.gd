@@ -34,9 +34,9 @@ var night_level: float = 0.0
 var model_path_s: String = ""
 var tint_c: Color = Color(0.0, 0.0, 0.0, 0.0)
 var braking: bool = false
-const HEAD_BASE_ENERGY := 2.2
-const TAIL_BASE_ENERGY := 1.25
-const BRAKE_TAIL_ENERGY := 2.0
+const HEAD_BASE_ENERGY := 1.5
+const TAIL_BASE_ENERGY := 1.0
+const BRAKE_TAIL_ENERGY := 1.5
 
 # v0.7.0 — knock-back (pushed / spun by a crashing player car or an explosion) + durability
 var hp: float = 100.0

@@ -268,7 +268,7 @@ func _setup_headlight_pool() -> void:
 		var sp := SpotLight3D.new()
 		sp.name = "HeadBeam_%d" % i
 		sp.light_color = Color(1.0, 0.94, 0.82)
-		sp.light_energy = 3.2
+		sp.light_energy = 2.4
 		sp.spot_range = 30.0
 		sp.spot_angle = 32.0
 		sp.spot_angle_attenuation = 1.2
@@ -1112,7 +1112,7 @@ func _update_headlight_pool(delta: float) -> void:
 				break
 			var sp: SpotLight3D = headlight_pool[idx]
 			sp.global_transform = car.headlight_local_xform(side)
-			sp.light_energy = 3.2
+			sp.light_energy = 2.4
 			sp.visible = true
 			idx += 1
 	for j in range(idx, headlight_pool.size()):
@@ -1187,7 +1187,7 @@ func spawn_tracer(from: Vector3, to: Vector3, color: Color = Color(1, 0.85, 0.5)
 		mat.albedo_color = color
 		mat.emission_enabled = true
 		mat.emission = color
-		mat.emission_energy_multiplier = 3.0
+		mat.emission_energy_multiplier = 1.5
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_tracer_mat_cache[key] = mat
 	var mi := MeshInstance3D.new()
@@ -1213,11 +1213,13 @@ func _setup_vehicle_fx() -> void:
 	sh.code = """shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform vec4 cone_color : source_color = vec4(1.0, 0.92, 0.76, 1.0);
-uniform float intensity = 0.62;
+	// v1.0.1 — subtle additive beam (intensity 0.22, was 0.62): at sunset the old cone read as a pale plastic
+	// cone in front of every car (5638 s05). Formula max alpha ~ 0.13, and the cones only show at NIGHT.
+uniform float intensity = 0.22;
 void fragment() {
 	float vf = pow(1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 1.5);
 	float fade = pow(clamp(1.0 - UV.y, 0.0, 1.0), 1.35);
-	float a = intensity * (0.20 + 0.55 * vf + 0.35 * fade) * (0.25 + 0.75 * fade);
+	float a = intensity * (0.10 + 0.32 * vf + 0.18 * fade) * (0.15 + 0.85 * fade);
 	ALBEDO = cone_color.rgb * a;
 	ALPHA = clamp(a, 0.0, 1.0);
 }
@@ -1225,7 +1227,7 @@ void fragment() {
 	hcone_mat = ShaderMaterial.new()
 	hcone_mat.shader = sh
 	hcone_mat.set_shader_parameter("cone_color", Color(1.0, 0.92, 0.76))
-	hcone_mat.set_shader_parameter("intensity", 0.62)
+	hcone_mat.set_shader_parameter("intensity", 0.22)
 	var cone := CylinderMesh.new()
 	cone.top_radius = HCONE_TOP_R
 	cone.bottom_radius = HCONE_BOT_R
@@ -1292,7 +1294,9 @@ func _update_vehicle_fx() -> void:
 	if hcone_mmi == null or vblob_mmi == null:
 		return
 	var cars := _all_fx_cars()
-	var night_on: bool = env_ctrl != null and env_ctrl.night_factor > 0.18
+	# v1.0.1 — cones only at NIGHT (night_factor > 0.6; sunset is 0.35): at sunset they looked like white cones
+	# in front of parked cars / police forecourt (5638 s05 "하얀 덩어리" = parked police cars' cones).
+	var night_on: bool = env_ctrl != null and env_ctrl.night_factor > 0.6
 	var zero := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0.0, -100.0, 0.0))
 	var hmm: MultiMesh = hcone_mmi.multimesh
 	var vmm: MultiMesh = vblob_mmi.multimesh

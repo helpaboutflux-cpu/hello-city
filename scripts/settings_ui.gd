@@ -14,7 +14,7 @@ extends Control
 const PhoneButton := preload("res://scripts/phone_button.gd")
 const TouchSlider := preload("res://scripts/touch_slider.gd")
 const ICON_DIR := "res://assets/icons/"
-const VERSION_STR := "Hello City v1.0.0 · Tomorrow Games · Vulkan"
+const VERSION_STR := "Hello City v1.0.1 · Tomorrow Games · Vulkan"
 const PANEL_W := 620.0
 const PANEL_H := 612.0
 const SENS_MIN := 0.4

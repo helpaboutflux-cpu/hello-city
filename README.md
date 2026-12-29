@@ -1,4 +1,4 @@
-# Hello City — v1.0.0
+# Hello City — v1.0.1
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,8 +8,51 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v1.0.0` → `HelloCity-v1.0.0.apk` (versionCode 11)
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v1.0.1` → `HelloCity-v1.0.1.apk` (versionCode 12)
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
+
+## What's new in v1.0.1 — Vulkan Bloom 폭발 수정 · 해변 바다/모래 · 센트럴 파크 카페 · 경찰차 먼저 출동 → 하차 · 창문 판자 제거
+
+> 실기기 피드백: **"이런 건물이 여러개 있어"(5656/5638 공중 부양 창문 판자) · "그리고 해변가의 바다와 모래를 좀 개선해줘" · "센트럴 파크에는 나무나 벤치, 가로등, 카페도 배치해줘" · "수배가 되자마자 경찰이 바로 나타나는게 아니라 경찰차가 먼저 오고 거기서 경찰이 내리는거야"** + `5638` 영상 버그 3건 + `5639` **P0 Vulkan Glow/Bloom 청백색 화면 폭발**(구급차 `s05`, 헬기 `s42`) + 박물관 간판 겹침(`s20`).
+> v1.0.0 기능(29종 PNG 아이콘 HUD, 스티어링 휠·페달·속도계, 설정, 스마트폰)과 v0.9.0/v0.8.0/v0.7.0 그래픽·시스템은 **그대로 보존**했습니다.
+
+### 1) [P0] Mobile Vulkan Glow/Bloom 폭발 차단 (`environment_controller.gd`, 신규 `emissive_guard.gd`, `car_materials.gd`, `vehicle.gd`, `helicopter.gd`, `world_builder.gd`, `interiors.gd`, `traffic_light.gd`, `rig_character.gd`, `main.gd`)
+- **원인**: tevy GLB의 `KHR_materials_emissive_strength`(구급차 `blue` 3·`beacon` 2·`lamp` 3, 경찰 `bar_blue` **8**·`bar_white` 4·`light_front_body` 6, 헬기 `strobe_white`/`beacon_red`/`nav_*` **4**, `tevy_village_shop` `canopy_light` **20**, 병원 `lamp_green` 6, 경찰서 `lamp_blue` 6, `tevy_walk_signal` 4, 세단 `light_rear` 12) + 3.2~3.4로 잡혀 있던 경찰 경광등·헬기 비콘. Godot의 넓은 glow mip(레벨 3+5, additive, luminance cap 12)이 그 HDR 픽셀을 화면 70% 크기의 시안/흰 원형 구름으로 번지게 했다.
+- **Environment 안전 상한** (프리셋·`_apply_state()`에서 강제 클램프): `glow_hdr_threshold` **1.85/1.75/1.65** (≥1.6), `glow_hdr_luminance_cap` **2.2** (≤2.5), `glow_hdr_scale` 1.0, `glow_intensity` 0.22/0.26/0.30 (≤0.35), `glow_bloom` 0/0/0.02 (≤0.04), **glow 레벨 4~7 끔**(레벨 2=0.55, 레벨 3=0.35만).
+- **발광 전수 상한 1.6** (`EmissiveGuard.EMISSION_CAP`): GLB의 emissive strength 20 → 1.6, 경찰 경광등 3.2→**1.6**, 헬기 비콘 3.4→**1.5**, 전조등 2.6→**1.6**(트래픽 1.5), 후미등 1.0, 브레이크 1.5, 구급차/소방차 `blue`/`beacon`은 **0.30(낮)→1.30(밤)** 비콘으로 직접 구동, 가로등 3.3→1.6, 건물 창문 2.3→1.45, 실내등 2.4→1.55, 신호등 3.4→1.6, 예광탄 3.0→1.5, 총구 화염 4.0→1.5, 폭발 플래시 11→4.0, 헬기 수색등 7.5→3.0. 월드 빌드·`main._ready()` 끝에서 `MeshInstance3D`+`MultiMeshInstance3D` 전체를 스캔해 클램프.
+- **T84**가 낮/노을/밤 전수 스캔으로 **최대 발광 1.60**·glow 상한·넓은 mip 꺼짐을 검증합니다.
+
+### 2) 공중 부양 `interior_mapping` 판자 — 최종 패널 **0개** (`scripts/interiors.gd`)
+- 96개였던 파사드 후보를 실제 모델 정점의 높이 슬라이스 외곽(`WorldBuilder._window_profile`)으로 재검증: 각 후보 면의 높이 밴드에서 표면 편차 `var`가 0.25 m 이하이고 폭이 충분하며 0.06 m 간격으로 정확히 밀착할 때만 유지.
+- 시네마·호텔(차양/아르데코 외곽), 유리 타워(테이퍼), 아파트 타워(발코니), 외곽 빌딩 전부 편차 2 m 이상 → **386개 후보 전부 탈락, `InteriorMappingWindows` MultiMesh 제거**(하늘에 뜬 흰 스티커 0건). 셰이더의 낮 톤도 차분하게(벽 0.46~0.50, 실내 0.26~0.44, 야간 1.05 이하) 낮춰 두어 재활성화 시에도 번쩍이지 않습니다.
+
+### 3) 박물관 실내 간판 (`interiors.gd::_build_museum`)
+- `HELLO 뮤지엄 전시홀` 간판을 뒷벽 상단 오른쪽(로컬 x 5.15, y 4.46, 3.4×0.68 m)으로 올려, 입구에서 보이는 공룡 실루엣(뒷벽 투영 폭 ±1.2 m)과 겹치지 않게 정돈(액자 상단 3.975 m 위, 천장 5.2 m 아래).
+
+### 4) 해변 — `water.gdshader` 바다 · `sand.gdshader` 모래 · 소품 (`world_builder.gd`)
+- **바다**: 1900×640 m `PlaneMesh`(40×14 분할) 1장에 `water.gdshader` — 정현 스웰 버텍스 파동, 해석적 리플 노멀(PBR 태양 스페큘러), 해안→먼바다 **터콰이즈↔틸↔딥 네이비** 그라데이션, 밀려오는 흰 **파도 거품**(shore foam) 2중 밴드 + 원거리 거품, 프레넬 하늘 반사(텍스처·루프 없는 Mobile Vulkan 호환).
+- **모래**: `sand.gdshader` — 해안선 근처 **젖은 모래**(어둡고 광택, roughness 0.20) ↔ 마른 따뜻한 모래(roughness 0.90) 그라데이션 + 밀물/썰물 경계(swash) + 그레인/능선 노멀.
+- **소품**(모래사장 z 322~354, |x|≤396, 부두 통로 |x|≤10 제외 — 침범 **0건**): 파라솔 **50** + 썬베드 **100**(머지 1 메시 7서피스), 야자수 **25**(MultiMesh), 해변 안내판(한글 Label3D `해변 안내 · BEACH GUIDE`).
+
+### 5) 센트럴 파크 — 나무·벤치·가로등·**PARK CAFE** (`world_builder.gd::_build_park_details`)
+- **나무**: 플라타너스 추가 **50그루**(`tevy_plane_tree_lod2`, 기존 바람 셰이더 MultiMesh) + 히어로 4그루(`tevy_plane_tree` LOD1) — 공원 나무 총 62그루(기존 12 + 50).
+- **벤치 48개**(기존 광장 8 + 산책로 40), **공원 가로등 33기**(같은 curved lamp 모델, `_add_lamp_anchor`로 밤 점등 풀에 연결).
+- **PARK CAFE**: 11×7×3.4 m 키오스크(크림 벽·목재 데크·차양·전면 유리·지붕 간판), 간판 텍스처 `assets/textures/signs/park_cafe.png`(768×154, `PARK CAFE` + `파크 카페 · 커피 & 베이커리`), 테라스 테이블 4·의자 8(`cafe_chair.glb`)·파라솔 2·따뜻한 조명 3기(밤 1.6). 산책로·광장·수직 보행로와 겹치지 않음.
+
+### 6) 경찰차 먼저 출동 → 정차 → 문 열림 → 경찰 하차 (`scripts/police_chase.gd`)
+- 수배가 오를 때 도보 경찰을 플레이어 옆에 즉시 스폰하던 동작을 **제거**(즉시 스폰 0명).
+- 경찰차가 먼 도로(46~84 m)에서 경광등·사이렌으로 달려와 `stop_dist(14~19 m) + v²/2a` 지점에서 제동 → **14~19 m에 정차** → `open_driver_door(0.42 s)` + `door_open.wav` → 운전석·조수석에서 **1~2명** 하차(예약 인원 계산으로 총 목표 인원 준수) → 추격/조준. 차량별 상태 `enroute → stopping → dismount → deployed`. 로드블록·★5 헬기 유지.
+
+### 7) 영상 버그 정리
+- **헤드라이트 원뿔**: `night_factor > 0.6`(밤 전용)에서만 표시, 셰이더 강도 0.62→**0.22**(최대 알파 ~0.13) — 노을에서 차 앞·경찰서 앞 주차 차량의 뿌연 흰 원뿔(`5638 s05`의 하얀 덩어리 = 주차된 경찰차들의 헤드라이트 원뿔) 제거.
+- **스피드 라인**: 화면 중심에서 가장자리까지 거리의 **66~88% 지점에서 시작**해 가장자리로 뻗도록(`EDGE_INNER_MIN 0.66`) — 고속 낙하 시 캐릭터 몸을 관통하던 흰 막대(`5638 s55`) 제거.
+
+### Self-test (v1.0.1)
+- Headless `--touch-ui --selftest`: **85 checks** T1–T85 — 신규 **T81** interior_mapping 0패널(386 후보 탈락)·낮 톤·박물관 간판, **T82** 물/모래 셰이더·해변 소품·침범 0, **T83** 공원 나무 50+4·벤치 48·가로등 33·PARK CAFE, **T84** glow 상한·발광 1.60 전수 상한(낮/노을/밤)·밤 전용 원뿔·외곽 스피드라인, **T85** 경찰차 정차(19m)·문 열림·하차 3명(즉시 0명). 기존 T1–T80 유지(발광 상한에 맞춰 T34/T37/T39/T67/T71/T74/T24/T42의 기준값만 조정).
+- **로컬 검증**: `--upto63` 63/63 PASS, `--only-new` 22/22 PASS (T64–T85). Render budget `mesh_instances=3048`, `triangles=2,786,088`, `multimesh_triangles=1,802,254`, **total 4,588,342** (한도 5.2M / 3200 / 1.9M).
+- **CI / Release 수치**: (CI 완료 후 갱신 예정)
+- **헤드리스 검증 한계 (정직)**: 실기기 Vulkan에서의 bloom 잔존 여부(구급차·헬기 접근 시), 물결·거품·모래 그라데이션의 시각 품질, 카페·해변 소품 배치 감각, 경찰차 정차 거리·하차 타이밍 체감, 실기기 60fps는 헤드리스 dummy 렌더러로 측정할 수 없습니다.
+
 
 ## What's new in v1.0.0 — 아이콘 기반 모던 HUD · 운전 핸들/페달 · 설정 화면 · 스마트폰 UI 대개편
 

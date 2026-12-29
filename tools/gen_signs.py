@@ -67,6 +67,8 @@ SIGNS = [
     ("in_museum", "HELLO 뮤지엄 전시홀", "EXHIBITION HALL", "#F4EEDD", "#4A3320", "#8A6A3B", "temple", 5.0),
     ("in_apt", "101동 로비", "APT LOBBY", "#0F4C5C", "#FFFFFF", "#E7C873", "none", 4.2),
     ("in_model", "101동 모델하우스", "MODEL HOUSE · 84㎡", "#124A34", "#F7E9C9", "#D9B45B", "house", 5.0),
+    # v1.0.1 — Central Park cafe (PARK CAFE · 파크 카페)
+    ("park_cafe", "PARK CAFE", "파크 카페 · 커피 & 베이커리", "#F7EFDC", "#1F4D2E", "#C98A3C", "cup", 5.0),
 ]
 
 # v0.6.0 — vertical department-store advertising posters on the mall facade (rendered by render_banner)

@@ -11,7 +11,7 @@ extends Node3D
 const CYCLE := 20.0
 const GREEN_T := 8.0
 const YELLOW_T := 2.0
-const ACTIVE_ENERGY := 3.4
+const ACTIVE_ENERGY := 1.6   # v1.0.1 — capped (was 3.4): below the 1.65 Vulkan glow threshold
 const DIM_ENERGY := 0.06
 
 const LAMP_COLORS := {
@@ -51,7 +51,7 @@ func setup(p_center: Vector2, x_min: float, x_max: float, z_min: float, z_max: f
 func set_night(f: float) -> void:
 	# integrated LED street lamp on the same pole: off by day, warm at sunset / night
 	if lamp_mat != null:
-		lamp_mat.emission_energy_multiplier = 3.0 * clampf((f - 0.08) / 0.92, 0.0, 1.0)
+		lamp_mat.emission_energy_multiplier = 1.5 * clampf((f - 0.08) / 0.92, 0.0, 1.0)
 
 
 func _build_mast(pos: Vector3, axis: String, arm: Vector3, face: Vector3) -> void:

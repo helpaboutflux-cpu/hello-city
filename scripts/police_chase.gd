@@ -1,7 +1,13 @@
 extends Node3D
 # Hello City v0.9.0 — wanted-star-scaled LARGE POLICE PURSUIT director (GTA style).
 #
-#   ★1–2  : 2–3 foot officers + 1–2 patrol cars chasing (light bar red/blue ON, siren wail ON)
+# v1.0.1 (real-device feedback "수배가 되자마자 경찰이 바로 나타나는게 아니라 경찰차가 먼저 오고 거기서
+# 경찰이 내리는거야"): foot officers NEVER pop in next to the player any more. A chase car first drives in
+# from a far road (46-84 m) with its light bar + siren, brakes to a stop 12-19 m from the player, opens its
+# driver door (open_driver_door tween + door_open.wav) and 1-2 officers step out of that car (driver side,
+# then passenger side) into CHASE/COMBAT. Sequence per car: enroute -> stopping -> dismount -> deployed.
+#
+#   ★1–2  : 1–2 patrol cars racing in (light bar red/blue ON, siren wail ON) then 2–3 dismounting officers
 #   ★3–4  : 4–6 patrol cars / police SUV + roadblocks spawned across the road AHEAD of the player +
 #           4–6 foot officers
 #   ★5    : 8 police cars + POLICE HELICOPTER circling 30 m around the player at ~40 m altitude with a
@@ -38,6 +44,12 @@ const CALM_ROADBLOCK_GRACE := 2.0
 const CALM_HELI_GRACE := 4.0
 const WRECK_LINGER_SEC := 6.0
 const MAX_SPAWN_PER_TICK := 2
+# v1.0.1 — arrive -> stop -> door -> dismount sequence
+const STOP_DIST_MIN := 14.0
+const STOP_DIST_MAX := 19.0
+const STOP_SPEED_EPS := 0.45
+const DOOR_OPEN_SEC := 0.42
+const DISMOUNT_MAX_PER_CAR := 2
 
 
 # ---------------------------------------------------------------------------
@@ -54,6 +66,7 @@ class ChaseDriver extends RefCounted:
 	var reverse_t: float = 0.0
 	var rev_steer: float = 0.0
 	var reverse_count: int = 0
+	var stop_mode: bool = false     # v1.0.1 — arrival: brake to a stop, hold the handbrake
 
 	func get_vehicle_input() -> Dictionary:
 		return input
@@ -66,6 +79,13 @@ class ChaseDriver extends RefCounted:
 		if not chasing:
 			# wanted 0 — pull over: brake, then hold the handbrake until the director frees the car
 			if speed > 0.4:
+				input = {"throttle": -1.0 if float(veh.get("vel_fwd")) > 0.0 else 1.0, "steer": 0.0, "handbrake": false}
+			else:
+				input = {"throttle": 0.0, "steer": 0.0, "handbrake": true}
+			return
+		if stop_mode:
+			# v1.0.1 — the car has reached the player: brake, then hold the handbrake while the officers get out
+			if speed > 0.35:
 				input = {"throttle": -1.0 if float(veh.get("vel_fwd")) > 0.0 else 1.0, "steer": 0.0, "handbrake": false}
 			else:
 				input = {"throttle": 0.0, "steer": 0.0, "handbrake": true}
@@ -122,6 +142,9 @@ var peak_cars: int = 0
 var peak_officers: int = 0
 var peak_roadblocks: int = 0
 var heli_down_count: int = 0
+var total_door_opens: int = 0      # v1.0.1 — chase cars that opened the driver door to let officers out
+var total_dismounts: int = 0       # v1.0.1 — cars that actually dismounted >= 1 officer
+var immediate_foot_spawns: int = 0 # v1.0.1 — must stay 0 (no pop-in foot officers on wanted rise)
 
 var sync_t: float = 0.0
 var calm_t: float = 0.0
@@ -218,6 +241,8 @@ func update_chase(delta: float) -> void:
 	calm_t = 0.0
 	was_engaged = true
 	var want: Dictionary = wanted_targets(wanted)
+	# v1.0.1 — drive the car-first arrival / stop / door-open / dismount sequence every physics tick
+	_update_dismounts(delta, focus, want)
 	# ---- reap far stragglers (frame-budget guard) ----
 	for c in cars.duplicate():
 		if is_instance_valid(c) and _xz_dist(c.global_position, focus) > CAR_DESPAWN_DIST:
@@ -247,11 +272,8 @@ func update_chase(delta: float) -> void:
 			break
 		alive_cars += 1
 		budget -= 1
-	var ob: int = MAX_SPAWN_PER_TICK
-	while count_officers() < int(want["officers"]) and ob > 0:
-		if not _spawn_chase_officer():
-			break
-		ob -= 1
+	# v1.0.1 — NO immediate foot-officer pop-in: officers now dismount ONLY from chase cars after they
+	# stop 12-19 m away (see _update_dismounts, called every physics tick below).
 	if roadblocks.size() < int(want["roadblocks"]):
 		_spawn_roadblock()
 	if bool(want["heli"]) and (chase_heli == null or not is_instance_valid(chase_heli)):
@@ -422,6 +444,8 @@ func _spawn_chase_car():
 	veh.set_meta("chase_kind", kind)
 	veh.set_meta("chase_wreck_t", WRECK_LINGER_SEC)
 	veh.set_meta("chase_counted_wreck", false)
+	veh.set_meta("chase_phase", "enroute")
+	veh.set_meta("stop_dist", randf_range(STOP_DIST_MIN, STOP_DIST_MAX))
 	var drv := ChaseDriver.new()
 	drv.veh = veh
 	drv.target_pos = focus
@@ -513,48 +537,110 @@ func _remove_car(veh) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Spawning — foot officers
+# v1.0.1 — car-first sequence: enroute -> stopping -> dismount (door tween) -> deployed officers
 # ---------------------------------------------------------------------------
-func _spawn_chase_officer() -> bool:
-	var focus: Vector3 = main.player.global_position
+func _update_dismounts(delta: float, focus: Vector3, want: Dictionary) -> void:
+	var target_off: int = int(want["officers"])
+	# officers already dismounted + seats already promised to another car still braking / opening its door
+	var reserved: int = count_officers()
+	for c0 in cars:
+		if is_instance_valid(c0) and not bool(c0.get("destroyed")) and String(c0.get_meta("chase_phase", "")) == "dismount":
+			reserved += int(c0.get_meta("dismount_need", 0))
+	for c in cars:
+		if not is_instance_valid(c) or bool(c.get("destroyed")):
+			continue
+		var phase: String = String(c.get_meta("chase_phase", "enroute"))
+		var d: float = _xz_dist(c.global_position, focus)
+		var spd: float = absf(float(c.get("vel_fwd")))
+		if phase == "enroute":
+			# v1.0.1 — start braking early enough to stop AT stop_dist (14-19 m): + v²/(2a) + reaction margin
+			var v_enr: float = absf(float(c.get("vel_fwd")))
+			var brake_d: float = (v_enr * v_enr) / 44.0 + v_enr * 0.12
+			if d <= float(c.get_meta("stop_dist", 15.0)) + brake_d:
+				c.set_meta("chase_phase", "stopping")
+				if c.driver != null and c.driver is ChaseDriver:
+					c.driver.stop_mode = true
+		elif phase == "stopping":
+			if spd <= STOP_SPEED_EPS or bool(c.get_meta("stopping_hold", false)):
+				c.set_meta("stopping_hold", true)
+				var need: int = clampi(target_off - reserved, 0, DISMOUNT_MAX_PER_CAR)
+				reserved += need
+				if need <= 0:
+					c.set_meta("chase_phase", "deployed")
+					continue
+				c.set_meta("dismount_need", need)
+				c.set_meta("door_open_before", int(c.get("door_open_count")))
+				c.open_driver_door(DOOR_OPEN_SEC)
+				if main != null and main.sound != null and main.sound.has_method("play_door_open"):
+					main.sound.play_door_open()
+				c.set_meta("chase_phase", "dismount")
+				c.set_meta("dismount_t", DOOR_OPEN_SEC)
+				total_door_opens += 1
+		elif phase == "dismount":
+			var t: float = float(c.get_meta("dismount_t", 0.0)) - delta
+			c.set_meta("dismount_t", t)
+			if t <= 0.0:
+				var want_n: int = clampi(target_off - count_officers(), 0, int(c.get_meta("dismount_need", 1)))
+				_spawn_officers_from_car(c, want_n)
+				c.close_driver_door(DOOR_OPEN_SEC)
+				c.set_meta("chase_phase", "deployed")
+				c.set_meta("deployed_ms", Time.get_ticks_msec())
+
+
+func _spawn_officers_from_car(car, n: int) -> int:
+	# Officers step out of the stopped chase car: driver door side first, then the passenger side;
+	# a behind-the-car spot is the fallback when a side spot has no ground / is blocked.
+	if n <= 0 or car == null or not is_instance_valid(car):
+		return 0
+	var side: Vector3 = car.global_transform.basis.x
+	side.y = 0.0
+	if side.length() < 0.01:
+		side = Vector3(1.0, 0.0, 0.0)
+	side = side.normalized()
+	var fwd: Vector3 = car.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3(0.0, 0.0, 1.0)
+	fwd = fwd.normalized()
+	var w: float = float(car.get("width")) if car.get("width") != null else 1.9
+	var len_c: float = float(car.get("length")) if car.get("length") != null else 4.6
+	var spots: Array = []
+	spots.append(car.get_exit_position())
+	spots.append(car.global_position - side * (w * 0.5 + 1.05) + fwd * 0.2 + Vector3(0.0, 0.35, 0.0))
+	spots.append(car.global_position - fwd * (len_c * 0.5 + 0.95) + Vector3(0.0, 0.35, 0.0))
+	spots.append(car.global_position - fwd * (len_c * 0.5 + 0.95) + side * 0.9 + Vector3(0.0, 0.35, 0.0))
+	var focus: Vector3 = main.player.global_position if main != null and main.player != null else car.global_position
 	var space = main.get_world_3d().direct_space_state
-	for attempt in 12:
-		var ang: float = randf() * TAU
-		var r: float = randf_range(15.0, 32.0)
-		var px: float = focus.x + cos(ang) * r
-		var pz: float = focus.z + sin(ang) * r
-		if pz > 352.0:
-			continue   # not in the sea
-		var q := PhysicsRayQueryParameters3D.create(Vector3(px, focus.y + 18.0, pz), Vector3(px, focus.y - 8.0, pz), 1)
+	var made := 0
+	for sp in spots:
+		if made >= n:
+			break
+		var p: Vector3 = sp
+		var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 3.0, p.z), Vector3(p.x, p.y - 5.0, p.z), 1)
 		var hit: Dictionary = space.intersect_ray(q)
 		if hit.is_empty():
 			continue
 		var hp: Vector3 = hit["position"]
-		if absf(hp.y - focus.y) > 3.5:
-			continue   # that's a roof / the overpass deck — try another spot
-		if _xd_gap_to_cars(Vector3(hp.x, hp.y, hp.z)) < 3.2:
+		if absf(hp.y - car.global_position.y) > 3.0:
 			continue
-		var sp := Vector3(hp.x, hp.y + 0.32, hp.z)
+		var sp2 := Vector3(hp.x, hp.y + 0.32, hp.z)
 		var o = OfficerScript.new()
-		o.position = sp
-		o.rotation.y = PI
+		o.position = sp2
+		var to_p: Vector3 = focus - sp2
+		o.rotation.y = atan2(-to_p.x, -to_p.z) if to_p.length() > 0.1 else float(car.get("heading"))
 		main.add_child(o)
-		o.setup(main, [sp])
-		o.home_pos = sp
+		o.setup(main, [sp2])
+		o.home_pos = sp2
 		o.state = OfficerScript.State.CHASE
+		o.set_meta("dismounted_from", car)
+		o.set_meta("dismount_index", made)
 		main.officers.append(o)
 		officers.append(o)
 		total_spawned_officers += 1
-		return true
-	return false
-
-
-func _xd_gap_to_cars(p: Vector3) -> float:
-	var best: float = 9999.0
-	for v in main.vehicles:
-		if is_instance_valid(v):
-			best = minf(best, _xz_dist(v.global_position, p))
-	return best
+		made += 1
+	if made > 0:
+		total_dismounts += 1
+	return made
 
 
 func _trim_officers(target: int, focus: Vector3) -> void:

@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v1.0.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v1.0.1 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).

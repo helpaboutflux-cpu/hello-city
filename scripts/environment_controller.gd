@@ -41,6 +41,14 @@ const SHADOW_SPLIT_3 := 0.52
 const SHADOW_BIAS := 0.04
 const SHADOW_NORMAL_BIAS := 0.8
 
+# v1.0.1 — conservative Forward Mobile (Vulkan) glow limits (real-device 5639 s05/s42: a single bright
+# emissive lamp flooded ~70% of the screen with a cyan/white bloom cloud). Hard safety rails, enforced in
+# _create_environment() and again in _apply_state() so no preset can ever exceed them.
+const GLOW_INTENSITY_MAX := 0.35
+const GLOW_HDR_THRESHOLD_MIN := 1.65
+const GLOW_HDR_LUMINANCE_CAP := 2.2
+const GLOW_BLOOM_MAX := 0.04
+
 # v0.7.0 presets — sun_pitch / sun_yaw derived from the HDRI sun pixel (see header).
 #  sky_energy       : PanoramaSkyMaterial.energy_multiplier (keeps the HDR sky from blowing out to white)
 #  ambient_energy   : ambient_light_energy with AMBIENT_SOURCE_SKY (sky radiance average × this)
@@ -62,7 +70,7 @@ const PRESETS := {
 		"cloud_color": Color(1.0, 0.99, 0.97), "cloud_shadow": Color(0.60, 0.67, 0.79),
 		"cloud_cover": 0.46, "cloud_scale": 0.85, "cloud_speed": 0.012,
 		"sun_disc": 1.0, "star_intensity": 0.0, "haze": 0.35,
-		"glow": 0.12, "glow_threshold": 1.30, "glow_bloom": 0.0,
+		"glow": 0.22, "glow_threshold": 1.85, "glow_bloom": 0.0,
 	},
 	"sunset": {
 		"sun_pitch": -8.0, "sun_yaw": 176.4,
@@ -77,7 +85,7 @@ const PRESETS := {
 		"cloud_color": Color(1.0, 0.76, 0.60), "cloud_shadow": Color(0.36, 0.28, 0.44),
 		"cloud_cover": 0.52, "cloud_scale": 0.9, "cloud_speed": 0.014,
 		"sun_disc": 1.0, "star_intensity": 0.06, "haze": 0.55,
-		"glow": 0.20, "glow_threshold": 1.25, "glow_bloom": 0.02,
+		"glow": 0.26, "glow_threshold": 1.75, "glow_bloom": 0.0,
 	},
 	"night": {
 		"sun_pitch": -11.5, "sun_yaw": 144.3,
@@ -92,7 +100,7 @@ const PRESETS := {
 		"cloud_color": Color(0.22, 0.27, 0.40), "cloud_shadow": Color(0.05, 0.07, 0.14),
 		"cloud_cover": 0.28, "cloud_scale": 0.8, "cloud_speed": 0.008,
 		"sun_disc": 0.0, "star_intensity": 1.0, "haze": 0.25,
-		"glow": 0.22, "glow_threshold": 1.20, "glow_bloom": 0.02,
+		"glow": 0.30, "glow_threshold": 1.65, "glow_bloom": 0.02,
 	},
 }
 
@@ -186,13 +194,22 @@ func setup(lights: Array, world_node: Node = null) -> void:
 	env.fog_depth_curve = 1.3
 	env.fog_sky_affect = 0.04
 	env.fog_sun_scatter = 0.05
-	# subtle glow — only the hottest emissive lamps / sun disc bloom (threshold >= 1.15 keeps whites crisp)
+	# v1.0.1 — conservative glow: high threshold (1.65-1.85), luminance cap 2.2, bloom 0, and ONLY the
+	# two tightest glow mips (levels 2-3) so a bright lamp / sun disc gets a small soft halo instead of the
+	# v0.9.0 wide-mip additive cloud that filled the Vulkan screen (5639 s05/s42).
 	env.glow_enabled = true
-	env.glow_intensity = 0.10
-	env.glow_strength = 0.85
+	env.glow_intensity = 0.22
+	env.glow_strength = 0.80
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.30
+	env.glow_hdr_threshold = 1.85
+	env.glow_hdr_scale = 1.0
+	env.glow_hdr_luminance_cap = GLOW_HDR_LUMINANCE_CAP
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	for g_lv in range(7):
+		env.set_glow_level(g_lv, 0.0)
+	env.set_glow_level(1, 0.55)   # glow level 2 (tight halo)
+	env.set_glow_level(2, 0.35)   # glow level 3
+	env.set_glow_level(3, 0.00)   # wide mips (levels 4-7) stay OFF — these produced the screen-filling cloud
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -315,9 +332,14 @@ func _apply_state(s: Dictionary) -> void:
 	env.tonemap_exposure = float(s["exposure"])
 	env.adjustment_contrast = float(s["contrast"])
 	env.adjustment_saturation = float(s["saturation"])
-	env.glow_intensity = float(s.get("glow", 0.10))
-	env.glow_hdr_threshold = float(s.get("glow_threshold", 1.30))
-	env.glow_bloom = float(s.get("glow_bloom", 0.0))
+	# v1.0.1 — hard safety clamp (Vulkan bloom runaway guard): threshold >= 1.65, intensity <= 0.35,
+	# bloom <= 0.04, luminance cap 2.2, tight glow mips only.
+	env.glow_intensity = clampf(float(s.get("glow", 0.10)), 0.0, GLOW_INTENSITY_MAX)
+	env.glow_hdr_threshold = clampf(float(s.get("glow_threshold", 1.85)), GLOW_HDR_THRESHOLD_MIN, 4.0)
+	env.glow_bloom = clampf(float(s.get("glow_bloom", 0.0)), 0.0, GLOW_BLOOM_MAX)
+	env.glow_hdr_scale = 1.0
+	env.glow_hdr_luminance_cap = GLOW_HDR_LUMINANCE_CAP
+	env.glow_strength = 0.80
 
 
 func _set_night_factor(f: float) -> void:

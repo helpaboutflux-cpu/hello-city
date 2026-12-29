@@ -1,5 +1,10 @@
 // Hello City v0.8.0 — cheap interior-mapping facade windows for outer towers / downtown buildings.
 //
+// v1.0.1 — calm daytime glass tone (real-device 5636/5638 s28·s40: white glowing sticker panels). The quad is
+// unshaded, so the old 0.74 concrete wall + 0.52-0.86 day rooms read as pure white. Day wall is now a
+// mid blue-grey concrete (0.46-0.50) and day rooms are dim glass (0.28-0.45); night lit rooms are capped below
+// the 1.65 Vulkan glow threshold. Placement is now validated against the real model wall in interiors.gd.
+//
 // Each MultiMesh instance is one facade quad (UV 0..1 = the whole facade). INSTANCE_CUSTOM carries
 // (seed, lit_ratio, cols, rows). Every grid cell is one window cell; clear sky-facing wall surround is
 // painted in a concrete tone while the window opening ray-marches a tiny room box (back wall + side
@@ -13,7 +18,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_opaque, fog_disabled;
 
 uniform float night_factor : hint_range(0.0, 1.0) = 0.0;
-uniform vec3 wall_day : source_color = vec3(0.74, 0.72, 0.68);
+uniform vec3 wall_day : source_color = vec3(0.46, 0.47, 0.50);
 uniform vec3 wall_night : source_color = vec3(0.085, 0.095, 0.125);
 uniform vec3 glass_tint : source_color = vec3(0.62, 0.78, 0.95);
 uniform float room_depth = 1.75;
@@ -160,15 +165,15 @@ void fragment() {
 	float depth_fog = mix(0.52, 1.0, exp(-t * 0.55));
 	float lit = step(1.0 - lit_ratio, h_lit);
 	// day: daylight-dimmed room behind glass; night: lit rooms glow warm, dark rooms deep blue
-	vec3 day_room = room_col * (0.52 + 0.34 * shade) + glass_tint * 0.10;
-	vec3 night_lit = room_col * vec3(1.22, 1.02, 0.78) * (1.05 + 0.55 * lamp) * shade;
+	vec3 day_room = room_col * (0.26 + 0.18 * shade) + glass_tint * 0.07;
+	vec3 night_lit = room_col * vec3(1.05, 0.92, 0.74) * (0.95 + 0.35 * lamp) * shade;
 	vec3 night_dark = room_col * 0.13 + vec3(0.020, 0.030, 0.055);
 	vec3 night_room = mix(night_dark, night_lit, lit);
 	vec3 room = mix(day_room, night_room, night_factor) * depth_fog;
 	// glass reflection of the sky (stronger by day and at glancing angles)
 	float ndv = clamp(dot(to_cam, wn), 0.0, 1.0);
 	float fres = pow(1.0 - ndv, 3.0);
-	room = mix(room, glass_tint * mix(0.95, 0.22, night_factor), fres * mix(0.42, 0.16, night_factor));
+	room = mix(room, glass_tint * mix(0.95, 0.22, night_factor), fres * mix(0.34, 0.16, night_factor));
 	// inner frame shadow
 	float edge = min(min(wuv.x, 1.0 - wuv.x), min(wuv.y, 1.0 - wuv.y));
 	room *= mix(0.70, 1.0, smoothstep(0.0, 0.05, edge));

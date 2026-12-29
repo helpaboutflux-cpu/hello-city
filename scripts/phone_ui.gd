@@ -418,7 +418,7 @@ func _build_page_home() -> void:
 		app_buttons[String(app["id"])] = b
 		var aid := String(app["id"])
 		_btn_tap(b, func(): open_app(aid))
-	var foot := _mk_label("Hello City v1.0.0 · Tomorrow Games", 11, Color(0.52, 0.58, 0.66), hud.f_med)
+	var foot := _mk_label("Hello City v1.0.1 · Tomorrow Games", 11, Color(0.52, 0.58, 0.66), hud.f_med)
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(foot)
 

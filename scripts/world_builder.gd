@@ -8,6 +8,7 @@ extends Node3D
 
 const TEX := "res://assets/textures/"
 const MDL := "res://assets/models/"
+const EmissiveGuard := preload("res://scripts/emissive_guard.gd")
 const InteriorsScript = preload("res://scripts/interiors.gd")
 const TREE_WIND_SHADER := "res://scripts/tree_wind.gdshader"
 const BUILDING_PALETTE := [
@@ -243,13 +244,24 @@ var boardwalk_rect: Rect2
 var ocean_rect: Rect2
 var pier_rect: Rect2
 var park_plaza_center: Vector2 = Vector2(0.0, -235.0)
-var mat_sand: StandardMaterial3D
+var mat_sand: Material
 var mat_wood: StandardMaterial3D
 var mat_ocean: StandardMaterial3D
 var mat_ocean_mid: StandardMaterial3D
 var mat_ocean_shallow: StandardMaterial3D
 var mat_foam: StandardMaterial3D
 var water_nodes: Array = []
+# v1.0.1 — animated ocean water shader + sand PBR shader + beach / park dressing records (selftest)
+var ocean_mat: ShaderMaterial
+var water_shader_ok: bool = false
+var sand_shader_ok: bool = false
+var beach_props: Dictionary = {}
+var park_details: Dictionary = {}
+var park_lamp_count: int = 0
+var park_bench_count: int = 0
+var park_hero_tree_count: int = 0
+var park_extra_tree_count: int = 0
+var cafe_lights: Array = []
 
 var geo_root: Node3D
 var buildings_root: Node3D
@@ -368,12 +380,17 @@ func build() -> void:
 	_build_expansion_furniture()
 	_build_trees()
 	_build_expansion_trees()
+	# v1.0.1 — Central Park trees/benches/lamps/PARK CAFE + beach parasols/sunbeds/palms/info board
+	_build_park_details()
+	_build_beach_props()
 	_build_props()
 	_build_map_details()
 	_build_v060_street_details()
 	# v0.8.0 — walk-in interiors, transparent glass fronts and interior-mapping facade windows
 	_build_interiors()
 	_build_night_lighting()
+	# v1.0.1 — global emissive ceiling (<= 1.6) over every MeshInstance3D / MultiMeshInstance3D material
+	_clamp_all_emissive()
 	_build_static_collision()
 	_validate_prop_clearance()
 	# v0.7.0 — occlusion boxes, blob contact shadows, and distance/shadow culling pass (frame-rate guard)
@@ -455,13 +472,15 @@ func _build_materials() -> void:
 	mat_glow.albedo_color = Color(0.72, 0.95, 1.0)
 	mat_glow.emission_enabled = true
 	mat_glow.emission = Color(0.40, 0.86, 1.0)
-	mat_glow.emission_energy_multiplier = 2.6
+	mat_glow.emission_energy_multiplier = 1.5
 	mat_dark_metal = StandardMaterial3D.new()
 	mat_dark_metal.albedo_color = Color(0.11, 0.13, 0.16)
 	mat_dark_metal.roughness = 0.38
 	mat_dark_metal.metallic = 0.55
 	# v0.3: waterfront / park materials
-	mat_sand = _texmat("pavers-albedo.jpg", Color(0.96, 0.87, 0.65), 0.10, "", 0.96)
+	# v1.0.1 — sand becomes a wet <-> dry PBR gradient shader (wet dark glossy near the waterline, dry warm
+	# matte inland) instead of a flat pavers-textured slab.
+	mat_sand = _make_sand_material()
 	mat_wood = _texmat("pavers-albedo.jpg", Color(0.66, 0.47, 0.29), 0.36, "pavers-normal.jpg", 0.82, 0.0, "", 0.45)
 	mat_water = StandardMaterial3D.new()
 	mat_water.albedo_color = Color(0.16, 0.48, 0.62, 0.82)
@@ -473,6 +492,21 @@ func _build_materials() -> void:
 	mat_foam = StandardMaterial3D.new()
 	mat_foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_foam.albedo_color = Color(0.93, 0.97, 1.0)
+
+
+func _make_sand_material() -> Material:
+	sand_shader_ok = false
+	var sp := "res://scripts/sand.gdshader"
+	if ResourceLoader.exists(sp):
+		var sh: Shader = load(sp) as Shader
+		if sh != null:
+			sand_shader_ok = true
+			var sm := ShaderMaterial.new()
+			sm.shader = sh
+			sm.set_shader_parameter("shore_z", SHORE_Z)
+			sm.set_shader_parameter("wet_width", 15.0)
+			return sm
+	return _texmat("pavers-albedo.jpg", Color(0.96, 0.87, 0.65), 0.10, "", 0.96)
 
 
 func _water_mat(c: Color, rough: float, metal: float) -> StandardMaterial3D:
@@ -891,6 +925,11 @@ func _mesh_tris(m: Mesh) -> int:
 func _register_emissive_mat(m: StandardMaterial3D, base_e: float) -> void:
 	if m == null or not m.emission_enabled:
 		return
+	# v1.0.1 — cap every registered emissive base at 1.6 (tevy GLBs ship KHR emissive strength up to 20:
+	# tevy_village_shop canopy_light = 20, hospital lamp_green = 6, police lamp_blue = 6 … — the Vulkan
+	# bloom runaway seen in real-device 5639 s05/s42/s20).
+	base_e = clampf(base_e, 0.0, EmissiveGuard.EMISSION_CAP)
+	m.emission_energy_multiplier = minf(m.emission_energy_multiplier, EmissiveGuard.EMISSION_CAP)
 	for e in emissive_mats:
 		if e["mat"] == m:
 			return
@@ -1385,6 +1424,7 @@ func _build_model_multimesh(file: String, items: Array, prefix: String, ground_y
 			if src is StandardMaterial3D:
 				var mat: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
 				if mat.emission_enabled:
+					mat.emission_energy_multiplier = minf(mat.emission_energy_multiplier, EmissiveGuard.EMISSION_CAP)
 					_register_emissive_mat(mat, mat.emission_energy_multiplier)
 				base_mesh.surface_set_material(s_i, mat)
 		total_tris += _mesh_tris(base_mesh)
@@ -2514,10 +2554,9 @@ func _build_expansion_ground() -> void:
 		_vbox(Vector3(sx * (PIER_X_HALF - 0.15), BOARDWALK_Y + 0.55, (BOARDWALK_Z1 + PIER_Z1) * 0.5), Vector3(0.26, 1.1, PIER_Z1 - BOARDWALK_Z1), mat_wood, geo_root)
 	_vbox(Vector3(0.0, BOARDWALK_Y + 0.55, PIER_Z1 - 0.15), Vector3(PIER_X_HALF * 2.0, 1.1, 0.26), mat_wood, geo_root)
 	# layered ocean colour bands (adjacent strips — never overlap, so no z-fighting)
-	_water_plane(-950.0, SHORE_Z, 950.0, SHORE_Z + 4.0, mat_foam)
-	_water_plane(-950.0, SHORE_Z + 4.0, 950.0, SHORE_Z + 70.0, mat_ocean_shallow)
-	_water_plane(-950.0, SHORE_Z + 70.0, 950.0, SHORE_Z + 200.0, mat_ocean_mid)
-	_water_plane(-950.0, SHORE_Z + 200.0, 950.0, SHORE_Z + 640.0, mat_ocean)
+	# v1.0.1 — replaced by ONE water.gdshader surface (animated swell + ripple normal + sun specular +
+	# shallow/deep turquoise-navy gradient + shore foam).
+	_build_ocean_water()
 
 	# -------------------- District metadata (minimap + selftest) --------------------
 	district_rects = {
@@ -2556,6 +2595,40 @@ func _water_plane(x0: float, z0: float, x1: float, z1: float, mat: Material) -> 
 	geo_root.add_child(mi)
 	water_nodes.append(mi)
 	return mi
+
+
+func _build_ocean_water() -> void:
+	# v1.0.1 — one subdivided PlaneMesh over the whole ocean rect with water.gdshader (Mobile Vulkan safe:
+	# arithmetic only, 40x14 subdivision = 1,120 tris). Falls back to the old flat strip if the shader is absent.
+	ocean_mat = null
+	water_shader_ok = false
+	var wp := "res://scripts/water.gdshader"
+	if not ResourceLoader.exists(wp):
+		_water_plane(-950.0, SHORE_Z, 950.0, SHORE_Z + 640.0, mat_ocean)
+		return
+	var ws: Shader = load(wp) as Shader
+	if ws == null:
+		_water_plane(-950.0, SHORE_Z, 950.0, SHORE_Z + 640.0, mat_ocean)
+		return
+	water_shader_ok = true
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1900.0, 640.0)
+	pm.subdivide_width = 40
+	pm.subdivide_depth = 14
+	var mi := MeshInstance3D.new()
+	mi.name = "OceanWater"
+	mi.mesh = pm
+	ocean_mat = ShaderMaterial.new()
+	ocean_mat.shader = ws
+	ocean_mat.set_shader_parameter("shore_z", SHORE_Z)
+	ocean_mat.set_shader_parameter("deep_span", 520.0)
+	ocean_mat.set_shader_parameter("foam_width", 7.0)
+	ocean_mat.set_shader_parameter("wave_height", 0.10)
+	mi.material_override = ocean_mat
+	mi.position = Vector3(0.0, 0.04, SHORE_Z + 320.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geo_root.add_child(mi)
+	water_nodes.append(mi)
 
 
 func _build_expansion_markings() -> void:
@@ -3084,6 +3157,7 @@ func _build_simple_multimesh(file: String, spots: Array, target_h: float, ground
 					var cc: Color = dm.albedo_color
 					dm.albedo_color = Color(cc.r * tint_mul.r, cc.g * tint_mul.g, cc.b * tint_mul.b, cc.a)
 					if dm.emission_enabled:
+						dm.emission_energy_multiplier = minf(dm.emission_energy_multiplier, EmissiveGuard.EMISSION_CAP)
 						_register_emissive_mat(dm, dm.emission_energy_multiplier)
 					use_mesh.surface_set_material(s_i, dm)
 		var mm := MultiMesh.new()
@@ -3224,6 +3298,21 @@ func _build_expansion_furniture() -> void:
 	for zs in [-SIDE_Z, SIDE_Z]:
 		for xx in [-350.0, -230.0, 230.0, 350.0]:
 			lamps.append({"x": xx, "z": zs + 7.4, "yaw_deg": 0.0 if zs > 0.0 else 180.0, "y": 0.16})
+	# v1.0.1 — Central Park walk lamps (same curved lamp model; _add_lamp_anchor below feeds night bulbs + pool)
+	var park_lamps: Array = []
+	for deg in [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]:
+		var prad := deg_to_rad(deg + 22.5)
+		park_lamps.append({"x": park_plaza_center.x + cos(prad) * 20.5, "z": park_plaza_center.y + sin(prad) * 20.5, "yaw_deg": deg + 112.5, "y": PARK_Y + 0.05})
+	for lx in [-252.0, -184.0, -116.0, -50.0, 50.0, 116.0, 184.0, 252.0]:
+		park_lamps.append({"x": lx, "z": park_plaza_center.y - 4.9, "yaw_deg": 0.0, "y": PARK_Y + 0.05})
+		park_lamps.append({"x": lx + 13.0, "z": park_plaza_center.y + 4.9, "yaw_deg": 180.0, "y": PARK_Y + 0.05})
+	for vx in [-150.0, 0.0, 150.0]:
+		park_lamps.append({"x": vx - 3.6, "z": -275.0, "yaw_deg": 90.0, "y": PARK_Y + 0.05})
+		park_lamps.append({"x": vx + 3.6, "z": -215.0, "yaw_deg": 270.0, "y": PARK_Y + 0.05})
+		park_lamps.append({"x": vx - 3.6, "z": -193.0, "yaw_deg": 90.0, "y": PARK_Y + 0.05})
+	for pl in park_lamps:
+		lamps.append(pl)
+	park_lamp_count = park_lamps.size()
 	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 320.0, LAMP_POLE_DARK) > 0:
 		lamp_multimesh_count = lamps.size()
 		for lp in lamps:
@@ -3237,6 +3326,24 @@ func _build_expansion_furniture() -> void:
 		benches.append({"x": cos(rad) * 24.5, "z": park_plaza_center.y + sin(rad) * 24.5, "yaw_deg": deg + 90.0, "y": PARK_Y + 0.07})
 	for bx in [-240.0, -150.0, -60.0, 60.0, 150.0, 240.0]:
 		benches.append({"x": bx, "z": 310.7, "yaw_deg": 0.0, "y": BOARDWALK_Y})
+	# v1.0.1 — park walkway benches along the horizontal promenade (z=-235 ± 5.6 m) and the three vertical
+	# walks (x=-150/0/150 ± 4.4 m), facing the path; clear of the plaza disc (r 24.5 benches) and the cafe.
+	var park_bench_spots: Array = []
+	for pbx in range(-270, 271, 34):
+		var pbxf: float = float(pbx)
+		if absf(pbxf) < 30.0 or absf(absf(pbxf) - 150.0) < 7.0:
+			continue
+		if pbxf > 24.0 and pbxf < 58.0:
+			continue   # PARK CAFE terrace (cafe + keep-clear) sits on the north side of the promenade there
+		park_bench_spots.append({"x": pbxf, "z": park_plaza_center.y - 5.6, "yaw_deg": 180.0, "y": PARK_Y + 0.07})
+		park_bench_spots.append({"x": pbxf + 17.0, "z": park_plaza_center.y + 5.6, "yaw_deg": 0.0, "y": PARK_Y + 0.07})
+	for vx in [-150.0, 0.0, 150.0]:
+		for bz in [-274.0, -208.0]:
+			park_bench_spots.append({"x": vx - 4.4, "z": bz, "yaw_deg": 90.0, "y": PARK_Y + 0.07})
+			park_bench_spots.append({"x": vx + 4.4, "z": bz + 16.0, "yaw_deg": 270.0, "y": PARK_Y + 0.07})
+	for pb in park_bench_spots:
+		benches.append(pb)
+	park_bench_count = 8 + park_bench_spots.size()
 	_build_simple_multimesh(MDL + "props/picnic_table.glb", benches, 0.80, PARK_Y + 0.07, furniture_root, false, 130.0)
 	# Park entrance sign (faces the downtown side)
 	for sx in [-4.7, 4.7]:
@@ -3320,6 +3427,356 @@ func _build_expansion_trees() -> void:
 
 
 # ---------------------------------------------------------------------------
+# v1.0.1 — Central Park dressing (trees, benches via _build_expansion_furniture, lamps, PARK CAFE kiosk)
+#          + beach dressing (parasols, sunbeds, palms, beach info board)
+# ---------------------------------------------------------------------------
+
+func _mk_bucket_mesh(buckets: Array) -> ArrayMesh:
+	# buckets: [{mat: Material, st: SurfaceTool}] -> ONE multi-surface ArrayMesh (1 MeshInstance)
+	var am := ArrayMesh.new()
+	for b in buckets:
+		var st: SurfaceTool = b["st"]
+		var arrays: Array = st.commit_to_arrays()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		am.surface_set_material(am.get_surface_count() - 1, b["mat"])
+	return am
+
+
+func _build_park_details() -> void:
+	# v1.0.1 ("센트럴 파크에는 나무나 벤치, 가로등, 카페도 배치해줘"): extra plane-tree rows with the tevy wind
+	# shader, 4 hero plane trees around the plaza, and the PARK CAFE kiosk (glass front, awning, warm sign,
+	# terrace tables / chairs / parasols / night lights). Everything stays inside PARK_RECT and clear of the
+	# walks (|z + 235| <= 4, x = -150/0/150 ± 3) and the plaza disc (r 18).
+	var gy := PARK_Y
+	var pc := park_plaza_center
+	var cafe_c := Vector3(40.0, gy, -262.0)
+	var cafe_keep := Rect2(cafe_c.x - 6.8, cafe_c.z - 4.4, 13.6, 12.6)
+	park_details = {}
+
+	# ---- extra plane-tree rows (MultiMesh, existing tevy wind shader) ----
+	var pt_spots: Array = []
+	var seq := 0
+	for ax in range(-276, 277, 30):
+		var axf: float = float(ax)
+		if absf(axf) < 30.0 or absf(absf(axf) - 150.0) < 7.0:
+			continue
+		for zz in [pc.y - 7.8, pc.y + 7.8]:
+			var pp := Vector2(axf + float((seq * 13) % 7 - 3), float(zz) + float((seq % 2) * 1.4 - 0.7))
+			if _mm_tree_spot_ok(pp) and not cafe_keep.has_point(pp):
+				pt_spots.append({"x": pp.x, "z": pp.y, "yaw_deg": float((seq * 79 + 11) % 360), "h": 9.2 + float(seq % 4) * 0.55})
+				seq += 1
+	for vx in [-150.0, 0.0, 150.0]:
+		for az in range(-280, -190, 28):
+			var azf: float = float(az)
+			if absf(azf - pc.y) < 10.0:
+				continue
+			for sx in [-6.4, 6.4]:
+				var pp2 := Vector2(float(vx) + float(sx), azf + float((seq % 3) * 2.0 - 2.0))
+				if _mm_tree_spot_ok(pp2) and not cafe_keep.has_point(pp2):
+					pt_spots.append({"x": pp2.x, "z": pp2.y, "yaw_deg": float((seq * 61 + 23) % 360), "h": 8.8 + float(seq % 4) * 0.6})
+					seq += 1
+	var rows_ok: int = _build_multimesh_tree_group(MDL + "trees/tevy_plane_tree_lod2.glb", "plane", pt_spots, gy, true)
+	park_extra_tree_count = pt_spots.size() if rows_ok > 0 else 0
+	park_tree_count += park_extra_tree_count
+	# ---- 4 hero plane trees (LOD1, full wind shader) on the plaza ring ----
+	var hero_spots := [Vector2(-17.5, -257.5), Vector2(19.0, -256.0), Vector2(-18.5, -212.0), Vector2(20.0, -213.0)]
+	var hi := 0
+	for hs in hero_spots:
+		if not _mm_tree_spot_ok(hs) or cafe_keep.has_point(hs):
+			continue
+		_place_tree("tevy_plane_tree.glb", "plane", hs.x, hs.y, float((hi * 97 + 31) % 360), 11.2 + float(hi % 2) * 0.7, gy)
+		hi += 1
+	park_hero_tree_count = hi
+
+	# ---- PARK CAFE kiosk ----
+	var cx: float = cafe_c.x
+	var cz: float = cafe_c.z
+	var CW := 11.0
+	var CD := 7.0
+	var CH := 3.4
+	var box := BoxMesh.new()
+	box.size = Vector3(1.0, 1.0, 1.0)
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.5
+	cyl.bottom_radius = 0.5
+	cyl.height = 1.0
+	cyl.radial_segments = 12
+	cyl.rings = 1
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.05
+	cone.bottom_radius = 1.0
+	cone.height = 1.0
+	cone.radial_segments = 10
+	cone.rings = 1
+	cone.cap_top = true
+	cone.cap_bottom = false
+	var m_wall := StandardMaterial3D.new()
+	m_wall.albedo_color = Color(0.95, 0.90, 0.80)
+	m_wall.roughness = 0.82
+	var m_wood := StandardMaterial3D.new()
+	m_wood.albedo_color = Color(0.58, 0.41, 0.26)
+	m_wood.roughness = 0.62
+	var m_roof := StandardMaterial3D.new()
+	m_roof.albedo_color = Color(0.19, 0.22, 0.24)
+	m_roof.roughness = 0.55
+	var m_glass := StandardMaterial3D.new()
+	m_glass.albedo_color = Color(0.20, 0.17, 0.12)
+	m_glass.roughness = 0.12
+	m_glass.metallic = 0.25
+	m_glass.emission_enabled = true
+	m_glass.emission = Color(1.0, 0.80, 0.52)
+	m_glass.emission_energy_multiplier = 0.45
+	_register_emissive_mat(m_glass, 0.45)
+	var m_lamp := StandardMaterial3D.new()
+	m_lamp.albedo_color = Color(1.0, 0.92, 0.72)
+	m_lamp.emission_enabled = true
+	m_lamp.emission = Color(1.0, 0.84, 0.58)
+	m_lamp.emission_energy_multiplier = 1.3
+	_register_emissive_mat(m_lamp, 1.3)
+	var m_table := StandardMaterial3D.new()
+	m_table.albedo_color = Color(0.96, 0.95, 0.92)
+	m_table.roughness = 0.45
+	var m_canopy := StandardMaterial3D.new()
+	m_canopy.albedo_color = Color(0.86, 0.36, 0.26)
+	m_canopy.roughness = 0.68
+	m_canopy.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var st_wall := SurfaceTool.new()
+	st_wall.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_wood := SurfaceTool.new()
+	st_wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_roof := SurfaceTool.new()
+	st_roof.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_glass := SurfaceTool.new()
+	st_glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_lamp := SurfaceTool.new()
+	st_lamp.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_table := SurfaceTool.new()
+	st_table.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_canopy := SurfaceTool.new()
+	st_canopy.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bz: float = cz + CD * 0.5     # front facade z
+	# deck (wood) under kiosk + terrace
+	st_wood.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(13.6, 0.16, 12.6)), Vector3(cx, gy + 0.08, cz + 1.4)))
+	# walls + roof + parapet box
+	st_wall.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(CW, CH, CD)), Vector3(cx, gy + 0.16 + CH * 0.5, cz)))
+	st_roof.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(CW + 0.8, 0.30, CD + 0.8)), Vector3(cx, gy + 0.16 + CH + 0.15, cz)))
+	# front glass band + door + mullions (dark wood)
+	st_glass.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(9.0, 2.05, 0.14)), Vector3(cx, gy + 0.16 + 1.42, bz + 0.03)))
+	for mx in [-4.5, -2.7, -0.9, 0.9, 2.7, 4.5]:
+		st_wood.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.14, 2.15, 0.20)), Vector3(cx + float(mx), gy + 0.16 + 1.42, bz + 0.08)))
+	# awning over the terrace (wood) + under-awning warm lamp strip
+	st_wood.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(9.4, 0.12, 2.1)), Vector3(cx, gy + 0.16 + 2.66, bz + 1.0)))
+	st_lamp.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(8.6, 0.07, 0.16)), Vector3(cx, gy + 0.16 + 2.56, bz + 1.5)))
+	# roof fascia + sign board frame above the front eave
+	st_roof.append_from(box, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(7.4, 1.12, 0.22)), Vector3(cx, gy + 0.16 + CH + 0.62, bz + 0.34)))
+	# terrace tables (4) + parasols (2)
+	var table_spots: Array = []
+	var txs := [-3.6, -1.2, 1.2, 3.6]
+	for ti in 4:
+		var tx: float = cx + float(txs[ti])
+		var tz: float = bz + 3.4
+		table_spots.append(Vector3(tx, gy + 0.16, tz))
+		st_table.append_from(cyl, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.96, 0.06, 0.96)), Vector3(tx, gy + 0.16 + 0.76, tz)))
+		st_roof.append_from(cyl, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.10, 0.74, 0.10)), Vector3(tx, gy + 0.16 + 0.37, tz)))
+		st_roof.append_from(cyl, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.52, 0.05, 0.52)), Vector3(tx, gy + 0.16 + 0.025, tz)))
+	for pi2 in [0, 3]:
+		var px2: float = cx + float(txs[pi2])
+		var pz2: float = bz + 3.4
+		st_canopy.append_from(cone, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(1.55, 0.42, 1.55)), Vector3(px2, gy + 0.16 + 2.38, pz2)))
+		st_table.append_from(cyl, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.06, 2.32, 0.06)), Vector3(px2, gy + 0.16 + 1.16, pz2)))
+	var buckets: Array = [
+		{"mat": m_wall, "st": st_wall}, {"mat": m_wood, "st": st_wood}, {"mat": m_roof, "st": st_roof},
+		{"mat": m_glass, "st": st_glass}, {"mat": m_lamp, "st": st_lamp}, {"mat": m_table, "st": st_table},
+		{"mat": m_canopy, "st": st_canopy},
+	]
+	var am := _mk_bucket_mesh(buckets)
+	var cafe_mi := MeshInstance3D.new()
+	cafe_mi.name = "ParkCafe"
+	cafe_mi.mesh = am
+	cafe_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	furniture_root.add_child(cafe_mi)
+	# collider for the kiosk body
+	_add_box_collider(Vector3(cx, gy + 0.16 + CH * 0.5, cz), Vector3(CW, CH + 0.4, CD))
+	# terrace chairs (8) via cafe_chair.glb MultiMesh
+	var chair_spots: Array = []
+	for ts in table_spots:
+		var tp: Vector3 = ts
+		chair_spots.append({"x": tp.x - 0.78, "z": tp.z, "yaw_deg": 90.0, "y": gy + 0.16})
+		chair_spots.append({"x": tp.x + 0.78, "z": tp.z, "yaw_deg": 270.0, "y": gy + 0.16})
+	_build_simple_multimesh(MDL + "props/cafe_chair.glb", chair_spots, 0.92, gy + 0.16, furniture_root, false, 130.0)
+	# park cafe sign (PARK CAFE · 파크 카페) on the roof fascia
+	_add_sign("park_cafe", Vector3(cx, gy + 0.16 + CH + 0.62, bz + 0.47), 0.0, Vector2(6.6, 1.02))
+	# warm terrace / window lights (night only)
+	cafe_lights = []
+	for lpos in [Vector3(cx - 2.6, gy + 2.3, bz + 1.5), Vector3(cx + 2.6, gy + 2.3, bz + 1.5), Vector3(cx, gy + 2.2, bz + 3.6)]:
+		var ol := OmniLight3D.new()
+		ol.name = "ParkCafeLight"
+		ol.light_color = Color(1.0, 0.82, 0.55)
+		ol.light_energy = 0.0
+		ol.omni_range = 11.0
+		ol.omni_attenuation = 1.3
+		ol.shadow_enabled = false
+		ol.position = lpos
+		ol.visible = false
+		lights_root.add_child(ol)
+		cafe_lights.append(ol)
+	park_details = {
+		"cafe_pos": Vector3(cx, gy + 0.16 + CH * 0.5, cz), "cafe_size": Vector3(CW, CH, CD),
+		"cafe_rect": Rect2(cx - CW * 0.5, cz - CD * 0.5, CW, CD), "cafe_mesh": cafe_mi, "cafe_glass": m_glass,
+		"cafe_lamp": m_lamp, "cafe_sign_key": "park_cafe", "cafe_sign_pos": Vector3(cx, gy + 0.16 + CH + 0.62, bz + 0.47),
+		"cafe_tables": table_spots, "cafe_chairs": chair_spots.size(), "cafe_parasols": 2, "cafe_lights": cafe_lights,
+		"park_lamp_count": park_lamp_count, "park_bench_count": park_bench_count,
+		"park_extra_tree_count": park_extra_tree_count, "park_hero_tree_count": park_hero_tree_count,
+	}
+
+
+func _build_beach_props() -> void:
+	# v1.0.1 ("해변가의 바다와 모래를 좀 개선해줘"): parasols + sunbed pairs (ONE merged multi-surface mesh),
+	# a beach palm row (cheap palm MultiMesh) and a beach info board. Every item sits on the sand strip only
+	# (z 322..354, |x| <= 396) and outside the pier corridor (|x| <= 10) -> 0 pier / road / boardwalk intrusion.
+	beach_props = {"parasols": 0, "sunbeds": 0, "palms": 0, "info_signs": 0, "intrusions": 0, "min_z": 999.0, "max_z": -999.0, "min_x": 999.0, "max_x": -999.0, "spots": []}
+	var gy := BEACH_Y
+	var box := BoxMesh.new()
+	box.size = Vector3(1.0, 1.0, 1.0)
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.5
+	cyl.bottom_radius = 0.5
+	cyl.height = 1.0
+	cyl.radial_segments = 8
+	cyl.rings = 1
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.05
+	cone.bottom_radius = 1.0
+	cone.height = 1.0
+	cone.radial_segments = 10
+	cone.rings = 1
+	cone.cap_top = true
+	cone.cap_bottom = false
+	var m_pole := StandardMaterial3D.new()
+	m_pole.albedo_color = Color(0.90, 0.90, 0.88)
+	m_pole.roughness = 0.5
+	var m_bed := StandardMaterial3D.new()
+	m_bed.albedo_color = Color(0.94, 0.94, 0.92)
+	m_bed.roughness = 0.78
+	var m_leg := StandardMaterial3D.new()
+	m_leg.albedo_color = Color(0.70, 0.68, 0.64)
+	m_leg.roughness = 0.62
+	var canopy_cols := [Color(0.93, 0.32, 0.27), Color(0.14, 0.62, 0.68), Color(0.96, 0.71, 0.22), Color(0.90, 0.90, 0.88)]
+	var buckets: Array = []
+	var st_can: Array = []
+	for c in canopy_cols:
+		var cm := StandardMaterial3D.new()
+		cm.albedo_color = c
+		cm.roughness = 0.66
+		cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var stc := SurfaceTool.new()
+		stc.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_can.append(stc)
+		buckets.append({"mat": cm, "st": stc})
+	var st_pole := SurfaceTool.new()
+	st_pole.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_bed := SurfaceTool.new()
+	st_bed.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_leg := SurfaceTool.new()
+	st_leg.begin(Mesh.PRIMITIVE_TRIANGLES)
+	buckets.append({"mat": m_pole, "st": st_pole})
+	buckets.append({"mat": m_bed, "st": st_bed})
+	buckets.append({"mat": m_leg, "st": st_leg})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026122912
+	var rows := [330.5, 344.5]
+	var pi := 0
+	for rz in rows:
+		var x: float = -380.0 + (8.0 if pi % 2 == 1 else 0.0)
+		while x <= 380.01:
+			if absf(x) > 12.0:
+				var px: float = clampf(x + rng.randf_range(-1.4, 1.4), -394.0, 394.0)
+				var pz: float = clampf(float(rz) + rng.randf_range(-1.8, 1.8), 322.0, 351.5)
+				var P := Vector3(px, gy, pz)
+				beach_props["parasols"] = int(beach_props["parasols"]) + 1
+				(st_can[pi % st_can.size()] as SurfaceTool).append_from(cone, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(1.30, 0.42, 1.30)), P + Vector3(0.0, 2.30, 0.0)))
+				st_pole.append_from(cyl, 0, Transform3D(Basis.IDENTITY.scaled(Vector3(0.07, 2.30, 0.07)), P + Vector3(0.0, 1.15, 0.0)))
+				var yaw_b: float = rng.randf_range(-0.20, 0.20)
+				var bR := Basis(Vector3.UP, yaw_b)
+				for so in [-0.64, 0.64]:
+					var bp: Vector3 = P + Vector3(float(so), 0.0, 1.42)
+					beach_props["sunbeds"] = int(beach_props["sunbeds"]) + 1
+					st_bed.append_from(box, 0, Transform3D(bR.scaled(Vector3(0.72, 0.10, 1.90)), bp + Vector3(0.0, 0.40, 0.0)))
+					st_bed.append_from(box, 0, Transform3D(bR * Basis(Vector3.RIGHT, deg_to_rad(-32.0)) * Basis.from_scale(Vector3(0.72, 0.08, 0.72)), bp + Vector3(0.0, 0.55, -1.02)))
+					for lx in [-0.27, 0.27]:
+						for lz in [-0.76, 0.76]:
+							var lp: Vector3 = bp + bR * Vector3(float(lx), 0.17, float(lz))
+							st_leg.append_from(box, 0, Transform3D(bR.scaled(Vector3(0.07, 0.34, 0.07)), lp))
+				beach_props["spots"].append(Vector2(px, pz))
+				beach_props["min_x"] = minf(float(beach_props["min_x"]), px)
+				beach_props["max_x"] = maxf(float(beach_props["max_x"]), px)
+				beach_props["min_z"] = minf(float(beach_props["min_z"]), pz)
+				beach_props["max_z"] = maxf(float(beach_props["max_z"]), pz + 2.4)
+			x += 30.0
+		pi += 1
+	var am := _mk_bucket_mesh(buckets)
+	if am.get_surface_count() > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "BeachParasolsSunbeds"
+		mi.mesh = am
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		furniture_root.add_child(mi)
+	# palm row (cheap palm MultiMesh at the beach back / near the waterline)
+	var palm_spots: Array = []
+	var pj := 0
+	var bx2: float = -392.0
+	while bx2 <= 392.01:
+		if absf(bx2) > 11.0:
+			var pz2: float = 322.6 if pj % 2 == 0 else 351.0
+			palm_spots.append({"x": clampf(bx2 + float((pj * 37) % 9 - 4), -396.0, 396.0), "z": pz2, "yaw_deg": float((pj * 71 + 15) % 360), "h": 5.4 + float(pj % 3) * 0.45})
+		bx2 += 31.0
+		pj += 1
+	if _build_simple_multimesh(MDL + "props/tree_palm.glb", palm_spots, 5.6, gy, furniture_root, true, 280.0) > 0:
+		for sp in palm_spots:
+			tree_positions.append(Vector3(float(sp["x"]), gy, float(sp["z"])))
+			tree_blob_radii.append(clampf(float(sp.get("h", 5.6)) * 0.34, 1.5, 4.0))
+		mm_tree_count += palm_spots.size()
+		beach_props["palms"] = palm_spots.size()
+	# beach info board near the boardwalk steps, left of the pier (z 321.2 -> sand strip)
+	var isx := -22.0
+	var isz := 321.2
+	_vbox(Vector3(isx - 1.25, gy + 0.95, isz), Vector3(0.10, 1.9, 0.10), mat_dark_metal, furniture_root)
+	_vbox(Vector3(isx + 1.25, gy + 0.95, isz), Vector3(0.10, 1.9, 0.10), mat_dark_metal, furniture_root)
+	_vbox(Vector3(isx, gy + 1.65, isz), Vector3(2.9, 1.0, 0.10), mat_wood, furniture_root)
+	var blbl := Label3D.new()
+	blbl.text = "해변 안내 · BEACH GUIDE"
+	blbl.font = load("res://assets/fonts/Pretendard-Bold.otf")
+	blbl.font_size = 56
+	blbl.pixel_size = 0.0048
+	blbl.modulate = Color(1.0, 0.97, 0.88)
+	blbl.outline_size = 8
+	blbl.outline_modulate = Color(0.10, 0.08, 0.05)
+	blbl.position = Vector3(isx, gy + 1.74, isz - 0.07)
+	blbl.rotation.y = PI
+	furniture_root.add_child(blbl)
+	var blbl2 := Label3D.new()
+	blbl2.text = "수영 가능 구역 · 안전요원 상시 대기"
+	blbl2.font = blbl.font
+	blbl2.font_size = 34
+	blbl2.pixel_size = 0.0042
+	blbl2.modulate = Color(0.95, 0.93, 0.82)
+	blbl2.outline_size = 6
+	blbl2.outline_modulate = Color(0.10, 0.08, 0.05)
+	blbl2.position = Vector3(isx, gy + 1.42, isz - 0.07)
+	blbl2.rotation.y = PI
+	furniture_root.add_child(blbl2)
+	beach_props["info_signs"] = 1
+	beach_props["info_sign_pos"] = Vector3(isx, gy + 1.65, isz)
+	# validate: every prop strictly on the sand strip, outside the pier corridor
+	var intr := 0
+	for s2 in beach_props["spots"]:
+		var v: Vector2 = s2
+		if v.x < beach_rect.position.x + 2.0 or v.x > beach_rect.end.x - 2.0 or v.y < beach_rect.position.y + 2.0 or v.y > beach_rect.end.y - 4.0 or absf(v.x) < 10.0:
+			intr += 1
+	beach_props["intrusions"] = intr
+
+
+# ---------------------------------------------------------------------------
 # v0.3.1 Night lighting: street-lamp glow + pooled OmniLight3D + warm window lights
 # ---------------------------------------------------------------------------
 
@@ -3342,9 +3799,10 @@ func _collect_emissive_overrides(inst: Node3D) -> void:
 		for s in mi.mesh.get_surface_count():
 			var src = mi.mesh.surface_get_material(s)
 			if src is StandardMaterial3D and (src as StandardMaterial3D).emission_enabled:
-				var dup: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
-				mi.set_surface_override_material(s, dup)
-				_register_emissive_mat(dup, dup.emission_energy_multiplier)
+					var dup: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
+					dup.emission_energy_multiplier = minf(dup.emission_energy_multiplier, EmissiveGuard.EMISSION_CAP)
+					mi.set_surface_override_material(s, dup)
+					_register_emissive_mat(dup, dup.emission_energy_multiplier)
 
 
 func _window_profile(file: String) -> Dictionary:
@@ -3845,17 +4303,21 @@ func apply_night_factor(f: float) -> void:
 	var eff: float = clampf((f - 0.04) / 0.96, 0.0, 1.0)
 	var inv: float = clampf((f - 0.18) / 0.82, 0.0, 1.0)
 	if night_lamp_mat != null:
-		night_lamp_mat.emission_energy_multiplier = 3.3 * eff
+		night_lamp_mat.emission_energy_multiplier = 1.6 * eff     # v1.0.1 cap (was 3.3)
 	if mat_bollard_glow != null:
-		mat_bollard_glow.emission_energy_multiplier = 2.4 * eff
+		mat_bollard_glow.emission_energy_multiplier = 1.45 * eff   # v1.0.1 cap (was 2.4)
 	if lamp_glow_mmi != null:
 		lamp_glow_mmi.visible = eff > 0.02
+	# v1.0.1 — PARK CAFE terrace warm lights (off by day, warm by night)
+	for cl in cafe_lights:
+		if is_instance_valid(cl):
+			cl.light_energy = 1.6 * eff
 	for l in lamp_pool:
 		if is_instance_valid(l):
 			(l as OmniLight3D).light_energy = 2.6 * eff
 	var we: float = 0.0
 	if f >= 0.18:
-		we = lerpf(0.55, 2.3, inv)
+		we = lerpf(0.45, 1.45, inv)   # v1.0.1 cap (was 0.55..2.3)
 	if window_mats.has("warm"):
 		(window_mats["warm"] as StandardMaterial3D).emission_energy_multiplier = we
 	if window_mats.has("cream"):
@@ -3868,11 +4330,11 @@ func apply_night_factor(f: float) -> void:
 	for m in window_mmi_late:
 		if is_instance_valid(m):
 			m.visible = late_on
-	var se: float = 0.0 if f < 0.12 else lerpf(0.35, 1.15, inv)
+	var se: float = 0.0 if f < 0.12 else lerpf(0.35, 1.0, inv)   # v1.0.1: base <= 1.6 × se <= 1.0 -> <= 1.6
 	for e in emissive_mats:
 		var sm: StandardMaterial3D = e["mat"]
 		if is_instance_valid(sm):
-			sm.emission_energy_multiplier = float(e["base"]) * se
+			sm.emission_energy_multiplier = minf(float(e["base"]) * se, EmissiveGuard.EMISSION_CAP)
 	# v0.7.0 building signs: matte print by day, gentle own-colour backlight at sunset / night
 	# (EMISSION_OP_MULTIPLY × the PNG keeps logos / posters sharp instead of blank white — real-device 6064)
 	var sgn_e: float = 0.0 if f < 0.12 else lerpf(0.55, 0.95, inv)
@@ -4112,6 +4574,14 @@ const PROBE_DEFS := [
 	{"name": "ProbeHelloMallFront", "kind": "hello_mall_front", "pos": Vector3(-70.0, 10.0, -22.0), "size": Vector3(86.0, 38.0, 72.0)},
 	{"name": "ProbeBeachRoad", "kind": "beach_road", "pos": Vector3(0.0, 9.0, 296.0), "size": Vector3(260.0, 34.0, 104.0)},
 ]
+
+
+func _clamp_all_emissive() -> void:
+	# v1.0.1 — Mobile-Vulkan glow guard: after night lighting is built, NO emissive material anywhere in the
+	# world may exceed EmissiveGuard.EMISSION_CAP (1.6). (tevy_walk_signal lamp_hand = 4.0 etc. never pass
+	# through _register_emissive_mat when they are baked into a shared MultiMesh mesh.)
+	EmissiveGuard.clamp_tree(self, EmissiveGuard.EMISSION_CAP)
+	EmissiveGuard.clamp_multimesh_tree(self, EmissiveGuard.EMISSION_CAP)
 
 
 func _build_reflection_probes() -> void:

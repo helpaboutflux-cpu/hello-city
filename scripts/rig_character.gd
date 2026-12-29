@@ -226,7 +226,7 @@ func _make_gun(with_light: bool) -> void:
 	fm.albedo_color = Color(1.0, 0.84, 0.45)
 	fm.emission_enabled = true
 	fm.emission = Color(1.0, 0.70, 0.30)
-	fm.emission_energy_multiplier = 4.0
+	fm.emission_energy_multiplier = 1.5
 	flash.material_override = fm
 	flash.position = Vector3(0.0, 0.006, -0.2)
 	flash.visible = false
@@ -438,7 +438,7 @@ func _update_attachments(delta: float) -> void:
 			if flash != null:
 				flash.visible = true
 			if flash_light != null:
-				flash_light.light_energy = 4.5
+				flash_light.light_energy = 2.5
 		else:
 			if flash != null:
 				flash.visible = false

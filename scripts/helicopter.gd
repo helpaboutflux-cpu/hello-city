@@ -17,6 +17,7 @@ const MAX_ALT := 112.0
 const BOUND_XZ := 460.0   # v0.3: expanded city + bay out-of-bounds engine-failure threshold
 
 const FxMaterials = preload("res://scripts/fx_materials.gd")
+const EmissiveGuard = preload("res://scripts/emissive_guard.gd")
 
 var main
 var state: int = State.PARKED
@@ -203,6 +204,11 @@ func _tune_model_materials() -> void:
 					mat.metallic = maxf(mat.metallic, 0.35)
 				elif nm.contains("metal"):
 					mat.roughness = minf(mat.roughness, 0.28)
+				# v1.0.1 — Mobile-Vulkan glow guard: the GLB ships strobe_white / beacon_red / nav_red / nav_green at
+				# KHR emissive strength 4 (always on). Cap them (0.9 for blinkers, 1.6 for anything else).
+				if mat.emission_enabled:
+					var cap_h: float = 0.9 if (nm.contains("strobe") or nm.contains("beacon") or nm.contains("nav_")) else EmissiveGuard.EMISSION_CAP
+					mat.emission_energy_multiplier = minf(mat.emission_energy_multiplier, cap_h)
 				mi.set_surface_override_material(s, mat)
 
 
@@ -673,7 +679,7 @@ func explode() -> void:
 		smoke_plume.global_position = ex_pos + Vector3(0.0, 2.1, 0.0)
 		smoke_plume.restart()
 		smoke_plume.emitting = true
-	flash_energy = 10.0
+	flash_energy = 4.0
 	if flash_light != null:
 		flash_light.light_energy = flash_energy
 	_set_charred(true)
@@ -733,7 +739,7 @@ func _build_ai_searchlight() -> void:
 	ai_search_light = SpotLight3D.new()
 	ai_search_light.name = "PoliceSearchLight"
 	ai_search_light.light_color = Color(0.80, 0.90, 1.0)
-	ai_search_light.light_energy = 7.5
+	ai_search_light.light_energy = 3.0
 	ai_search_light.spot_range = 85.0
 	ai_search_light.spot_angle = 19.0
 	ai_search_light.spot_angle_attenuation = 1.1
@@ -847,8 +853,8 @@ func _process(delta: float) -> void:
 		ai_beacon_t += delta
 		var red_on: bool = fposmod(ai_beacon_t / 0.55, 1.0) < 0.5
 		if ai_beacon_red != null and ai_beacon_blue != null:
-			ai_beacon_red.emission_energy_multiplier = 3.4 if red_on else 0.08
-			ai_beacon_blue.emission_energy_multiplier = 0.08 if red_on else 3.4
+			ai_beacon_red.emission_energy_multiplier = 1.5 if red_on else 0.06
+			ai_beacon_blue.emission_energy_multiplier = 0.06 if red_on else 1.5
 		if ai_search_light != null and ai_search_light.visible and state == State.FLYING and main != null and main.player != null:
 			ai_aim_searchlight(main.player.global_position + Vector3(0.0, 0.8, 0.0))
 	# explosion flash decay
