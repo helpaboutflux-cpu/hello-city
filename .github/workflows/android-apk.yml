@@ -155,8 +155,8 @@ jobs:
           pb = z.read("assets/project.binary")
           assert b"mobile" in pb, "v0.9.0 mobile renderer setting not packed in project.binary"
           # v1.0.0 — 29 mipmapped UI icon textures, steering wheel / pedal / settings scripts, icon-based HUD
-          ui_icons = [n for n in names if "assets/icons/ui_" in n and n.endswith(".ctex")]
-          assert len(ui_icons) == 29, f"expected 29 v1.0.0 UI icon textures, got {len(ui_icons)}"
+          ui_icons = [n for n in names if n.endswith(".ctex") and n.rsplit("/", 1)[-1].startswith("ui_")]
+          assert len(ui_icons) == 29, f"expected 29 v1.0.0 UI icon textures, got {len(ui_icons)}: {ui_icons[:5]}"
           for ui_n in ["ui_steering_wheel", "ui_pedal_gas", "ui_pedal_brake", "ui_car_exit", "ui_crosshair", "ui_app_time", "ui_app_shield"]:
               assert any(ui_n in n and n.endswith(".ctex") for n in names), f"missing v1.0.0 UI icon: {ui_n}"
           for sc in ["touch_steering_wheel.gd", "touch_pedal.gd", "touch_slider.gd", "settings_ui.gd", "speedometer.gd", "phone_status_draw.gd"]:
