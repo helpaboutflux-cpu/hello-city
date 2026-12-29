@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.9.0.apk
-  RELEASE_TAG: v0.9.0
+  APK_NAME: HelloCity-v1.0.0.apk
+  RELEASE_TAG: v1.0.0
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (75 checks, touch UI)
+      - name: Headless self-test (80 checks, touch UI)
         timeout-minutes: 20
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
@@ -108,7 +108,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.9.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v1.0.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -154,6 +154,13 @@ jobs:
           assert any("helicopter.gd" in n for n in names) and any("environment_controller.gd" in n for n in names), "missing v0.9.0 scripts"
           pb = z.read("assets/project.binary")
           assert b"mobile" in pb, "v0.9.0 mobile renderer setting not packed in project.binary"
+          # v1.0.0 — 29 mipmapped UI icon textures, steering wheel / pedal / settings scripts, icon-based HUD
+          ui_icons = [n for n in names if "assets/icons/ui_" in n and n.endswith(".ctex")]
+          assert len(ui_icons) == 29, f"expected 29 v1.0.0 UI icon textures, got {len(ui_icons)}"
+          for ui_n in ["ui_steering_wheel", "ui_pedal_gas", "ui_pedal_brake", "ui_car_exit", "ui_crosshair", "ui_app_time", "ui_app_shield"]:
+              assert any(ui_n in n and n.endswith(".ctex") for n in names), f"missing v1.0.0 UI icon: {ui_n}"
+          for sc in ["touch_steering_wheel.gd", "touch_pedal.gd", "touch_slider.gd", "settings_ui.gd", "speedometer.gd", "phone_status_draw.gd"]:
+              assert any(sc in n for n in names), f"missing v1.0.0 script: {sc}"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
           print(f"APK OK: {len(names)} entries")
@@ -162,44 +169,45 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.9.0.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v1.0.0.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.9.0-apk
+          name: HelloCity-v1.0.0-apk
           path: |
-            dist/HelloCity-v0.9.0.apk
-            dist/SHA256SUMS-v0.9.0.txt
+            dist/HelloCity-v1.0.0.apk
+            dist/SHA256SUMS-v1.0.0.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.9.0)
+      - name: Publish GitHub Release (v1.0.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.9.0 — Forward Mobile (Vulkan) · Golden-Hour Lighting · Clear-Coat & Reflection Probes · Wanted-Star Police Chase (Cars · SUVs · Roadblocks · Helicopter)"
+          name: "Hello City v1.0.0 — Icon HUD · Steering Wheel & Pedals · Settings · Smartphone Redesign"
           body: |
-            **Hello City v0.9.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v1.0.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.9.0` · versionCode `10` · arm64-v8a · signed release APK · **Forward Mobile (Vulkan) renderer**
-            - **Forward Mobile (Vulkan) 시험 전환**: `project.godot` `rendering_method="mobile"` + `rendering_method.mobile="mobile"`, feature tag `"Mobile"`. `interior_mapping.gdshader`(96 패널) · `tree_wind.gdshader` · `sky_shader.gdshader` · HDRI `PanoramaSkyMaterial` · `StandardMaterial3D` FX 모두 mobile 파이프라인에서 파싱/로드 확인(헤드리스 import·셀프테스트 75/75·서명 export 성공). 실기기 Galaxy S26 Vulkan 첫 기동·GPU 드라이버 셰이더 컴파일·60fps는 CI에서 측정 불가 — 실기기 확인 필요.
-            - **골든아워 조명**: 낮 프리셋 태양 고도 −49° → **−24°**, 따뜻한 아이보리골드 색 `(1.00, 0.84, 0.62)`·에너지 **1.42** vs 그림자 없는 시원한 하늘색 반대편 필 라이트 `(0.46, 0.64, 1.00)`·에너지 **0.34** (주광/보조광 ≈ 4.2:1). 낮 하늘 HDRI는 v0.8.0 맑은 하늘색 그대로(`sky_energy 1.05`, `exposure 0.80`, `dark_navy < 2 %` T53). 원거리 안개 `(0.80, 0.86, 0.94)` 밀도 0.32 → **0.24**·시작 95 m·끝 860 m, 아스팔트 알베도 `(0.66, 0.672, 0.69)`로 차분히.
-            - **차체 클리어코트**: 모든 `paint`/`paint_body` 표면에 `clearcoat_enabled = true`, `clearcoat = 0.92`, `clearcoat_roughness = 0.08` (roughness 0.28–0.38, metallic 0.42) — **155/155** 표면 검증(T73). 유약 트림 0.60·텍스처 차체 0.55.
-            - **ReflectionProbe 3개** (`ReflectionProbes`): 도심 분수 광장 `(0, 10, −26)` 92×40×78 m · HELLO MALL 앞 `(−70, 10, −22)` 86×38×72 m · 해변 도로 `(0, 9, 296)` 260×34×104 m — `box_projection`, `UPDATE_ONCE`, 그림자 OFF, 1회 렌더(런타임 비용 0).
-            - **수배 별 단계별 경찰 추격전 (`scripts/police_chase.gd`)**:
-              - ★1–2: 도보 경찰 **2–3명** + 순찰차 **1–2대** (경광등 점멸 + 사이렌)
-              - ★3–4: 순찰차/경찰 SUV **4–6대** + 도보 경찰 **4–6명** + 플레이어 진행 방향 **58–142 m 앞 실제 도로에 로드블록**(순찰차 3대 가로 정차 + 노랑/검정 차단막 10조각)
-              - ★5: 경찰차 **8대** + **경찰 헬기 1대** — 플레이어 상공 약 40 m에서 반경 30 m 선회, 탐조등 추적 + 빨강/파랑 경광 비콘, 경찰 레이어(4)라 조준 사격 가능(3발 → 엔진 고장 → 추락 폭발)
-              - 기존 SAT OBB 충돌·넉백·전복·유리깨짐·연기→불꽃→폭발 파이프라인 재사용(추격차 파손·폭발·잔해 정리·보충). 수배 0 → 운전사 정차(핸드브레이크)·도보 경찰 PATROL 복귀·로드블록 2 s·헬기 4 s·70 m 이상 유닛 즉시 정리·나머지 10 s 후 정리, 상한 8+6대/6명/헬기 1대·원거리 260/110/210 m 정리로 프레임 예산 유지. 사이렌 `assets/audio/siren.wav` 3.6 s 루프(와우 640↔1320 Hz), 음량 거리 연동.
-            - **셀프테스트**: 헤드리스 **75 체크** T1–T75 (신규 T71 Vulkan/Mobile 렌더러·셰이더 파싱, T72 골든아워 조명·안개·아스팔트, T73 클리어코트 155/155·반사 프로브 3, T74 ★2→★4→★5 증원·로드블록·헬기, T75 사이렌·헬기 격추·추격차 폭발·수배 해제 정리·기준선 복구; T38은 13 WAV/4 루프). Render budget은 기준선과 동일(프로브는 MeshInstance 아님, 추격 유닛은 수배 > 0일 때만 존재).
-            - Not measured in CI (headless only): Galaxy S26 Vulkan first boot, real-GPU shader compile, 60 fps during a ★5 chase, actual clear-coat / reflection-probe visuals, siren loudness.
+            - `com.tomorrowgames.hellocity` · versionName `1.0.0` · versionCode `11` · arm64-v8a · signed release APK · Forward Mobile (Vulkan renderer)
+            - **v0.9.0 그래픽·기능 보존**: 골든아워 조명, 클리어코트(0.92/0.08), ReflectionProbe 3개, HDRI 하늘(낮/노을/밤), 실내 5곳+인테리어 매핑, 시민 51명, SAT OBB 충돌/전복/폭발, ★1~5 경찰 추격전+헬기, 사이렌.
+            - **PNG 아이콘 29종 (`assets/icons/ui_*.png`)**: `tools/make_ui_icons.py`(Pillow)로 그린 256×256 RGBA 밉맵 아이콘 — 이모지 0건. 도보 `jump·sprint·crosshair·enter_door·car_enter`, 운전 `steering_wheel·pedal_gas·pedal_brake·car_exit·horn·headlight`, 공통 `sun·sunset·moon·settings·phone·pause·sound_on·sound_off·close·back·home·joystick`, 스마트폰 앱 `app_time·app_map·app_garage·app_camera·app_shield·app_settings`.
+            - **운전 모드 자동 전환**: 차량 탑승 시 도보 조이스틱·점프·달리기·공격·탑승 버튼을 숨기고 전용 운전 HUD 표시(헬기 비행 조작은 기존 그대로 호환).
+              - 왼쪽 하단 **회전 스티어링 휠**(`touch_steering_wheel.gd`): raw 멀티터치 `InputEventScreenTouch/Drag`, 좌우 드래그로 `steer_value` −1(좌)…+1(우), 시각 회전 **±120°**, 손을 떼면 스프링 감쇠로 0° 복귀.
+              - 오른쪽 하단 **가속 페달(94×228) + 브레이크/후진 페달(106×152)**(`touch_pedal.gd`): 누르면 들어가는 눌림·강조색 피드백, 페달별 독립 손가락 인덱스로 핸들과 동시 조작. 가속 페달 위 **하차 아이콘(72px)**, 브레이크 페달 위 **경적 아이콘(64px)**.
+              - 하단 중앙 **속도계**(`speedometer.gd`): 반원 아크 + 디지털 `km/h` + 기어 `P/D/R` — 휠·페달과 겹침 0.
+            - **도보 HUD 아이콘화**: 공격/조준=`crosshair`(짧게 탭 1발 / 0.22초 이상 누르면 조준 후 발사 동작 100% 보존), 점프·달리기·상황 버튼(`car_enter`/`car_exit`/`enter_door` + 2~4자 캡션), 상단 우측에 날씨 3아이콘(낮/노을/밤)·설정·스마트폰·일시정지 아이콘 버튼(미니맵과 비겹침).
+            - **설정 화면**(`settings_ui.gd`): 모던 다크 글래스 패널(열면 월드 일시정지). 운전 조작 `핸들+페달` ↔ `조이스틱` 즉시 전환, 사운드 ON/OFF + 마스터 음량 슬라이더(Master dB), 시간대(낮/노을/밤), 카메라 감도(0.4×~2.0×, `player.look_sensitivity`), 수배 해제, 버전 표시 `Hello City v1.0.0 · Tomorrow Games · Vulkan`, 계속하기/닫기.
+            - **스마트폰 대개편**(`phone_ui.gd`): 다크 베젤 + 둥근 모서리 + 다이나믹 아일랜드 노치 + 상태바(시각·신호 바·배터리) + 하단 홈 바, 3×2 PNG 앱 아이콘 그리드 6앱(날씨·이동·차고·카메라·수배·설정). 설정 앱 → 게임 설정 패널 연결.
+            - **셀프테스트**: 헤드리스 **80 체크** T1–T80 — 신규 T76 아이콘 29종 PNG 로드·밉맵·슬롯 사용·이모지 0건, T77 운전 모드 자동 전환·비겹침·복귀·헬기 호환, T78 멀티터치 휠+가속(실제 가속·좌회전·±120°·센터 복귀)+브레이크→후진(R), T79 설정 열기/닫기·핸들↔조이스틱(운전 중)·사운드/음량(0.35 → −9.1 dB)·감도(1.60×, Δyaw −0.416 rad)·시간대·수배 해제, T80 스마트폰 노치/상태바/6앱 그리드/앱 전환/설정 연결/닫기. 기존 T1–T75 유지.
+            - v1.0.0 빌드·셀프테스트 80/80·서명 export 성공. Render budget은 v0.9.0 기준선과 동일(새 HUD 요소는 CanvasLayer 2D 컨트롤·이미지 텍스처 29개, 3D MeshInstance 변화 없음).
+            - Not measured in CI (headless only): Galaxy S26 실기기 터치 감각(핸들 회전·페달 눌림), 핸들/페달/속도계 실제 크기·여백, 폰 베젤·노치 시인성, 실기기 60fps.
 
-            Install on Android (arm64): download `HelloCity-v0.9.0.apk` and allow install from unknown sources.
-            See `CREDITS.md` for CC0 asset attribution (Poly Haven HDRI skies included; day sky recoloured in v0.8.0).
+            Install on Android (arm64): download `HelloCity-v1.0.0.apk` and allow install from unknown sources.
+            See `CREDITS.md` for CC0 asset attribution and the original UI icon generator.
           files: |
-            dist/HelloCity-v0.9.0.apk
-            dist/SHA256SUMS-v0.9.0.txt
+            dist/HelloCity-v1.0.0.apk
+            dist/SHA256SUMS-v1.0.0.txt
           fail_on_unmatched_files: true
