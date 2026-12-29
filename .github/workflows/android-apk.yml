@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.8.0.apk
-  RELEASE_TAG: v0.8.0
+  APK_NAME: HelloCity-v0.9.0.apk
+  RELEASE_TAG: v0.9.0
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (70 checks, touch UI)
+      - name: Headless self-test (75 checks, touch UI)
         timeout-minutes: 20
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
@@ -108,7 +108,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.8.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v0.9.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -148,6 +148,12 @@ jobs:
               assert any(sg80 in n and n.endswith(".ctex") for n in names), f"missing v0.8.0 interior sign: {sg80}"
           assert any(n.endswith("interior_mapping.gdshader") for n in names), "missing v0.8.0 interior mapping shader"
           assert any("sky_day.hdr" in n and n.endswith(".ctex") for n in names), "missing v0.8.0 recoloured day sky"
+          # v0.9.0 — siren wail loop, police chase director, helicopter AI-chase mode, Mobile renderer setting
+          assert any("siren.wav" in n and n.endswith(".sample") for n in names), "missing v0.9.0 siren wail loop"
+          assert any("police_chase.gd" in n for n in names), "missing v0.9.0 police chase director"
+          assert any("helicopter.gd" in n for n in names) and any("environment_controller.gd" in n for n in names), "missing v0.9.0 scripts"
+          pb = z.read("assets/project.binary")
+          assert b"mobile" in pb, "v0.9.0 mobile renderer setting not packed in project.binary"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
           print(f"APK OK: {len(names)} entries")
@@ -156,41 +162,44 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.8.0.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.9.0.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.8.0-apk
+          name: HelloCity-v0.9.0-apk
           path: |
-            dist/HelloCity-v0.8.0.apk
-            dist/SHA256SUMS-v0.8.0.txt
+            dist/HelloCity-v0.9.0.apk
+            dist/SHA256SUMS-v0.9.0.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.8.0)
+      - name: Publish GitHub Release (v0.9.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.8.0 — Enterable Interiors · Transparent Glass · Interior-Mapping Windows · Light-Blue Day Sky · Expressway Fix · Soft Smoke · 51 Citizens"
+          name: "Hello City v0.9.0 — Forward Mobile (Vulkan) · Golden-Hour Lighting · Clear-Coat & Reflection Probes · Wanted-Star Police Chase (Cars · SUVs · Roadblocks · Helicopter)"
           body: |
-            **Hello City v0.8.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v0.9.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.8.0` · versionCode `9` · arm64-v8a · signed release APK
-            - **걸어 들어가는 5개 실내 + 투명 유리 창문**: 병원 응급의료센터 로비(접수 카운터·대기 의자·안내 데스크·붉은 십자가·자동문), HELLO MALL 아트리움(2층 메자닌·에스컬레이터 2기·푸드코트 테이블·카페 카운터·의류 매대·안내 키오스크·따뜻한 천장등), HELLO 뮤지엄 전시홀(중앙 공룡/조각 전시대·현대미술 사이드 전시·벽면 액자·설명 패널·로프 차단봉·스포트라이트), 101동 로비(엘리베이터 2기·우편함·인터폰·입주민 안내판·벤치), 101동 모델하우스 84㎡(현관·거실 소파/TV/러그/테이블·주방 아일랜드·침실·큰 통유리 베란다로 도시와 HDRI 하늘 조망). 실내당 병합 메시 3개(쉘/가구/유리) 총 **15 MeshInstances**, 가구는 60 m 거리 컬링, 유리는 `TRANSPARENCY_ALPHA`(α 0.20, cull off, 밤 은은한 0.42 발광).
-            - **진입 UX**: 열린 자동문으로 그냥 걸어 들어가거나 문 앞 `들어가기 · E` / `나가기 · E`(터치 버튼 포함). 실내에서는 3인칭 카메라 암 5.2 → 2.45 m 자동 축소 + SpringArm3D 벽/천장 충돌, 실내 OmniLight 12개, `실내 · …` 토스트, 미니맵·대형 지도에 실내 문 아이콘 5개 유지. 입장 가능한 4대 건물의 `OccluderInstance3D`는 앞면에서 2 m 뒤로 물려 실내를 가리지 않음(HELLO MALL 오클루더 1개 유지).
-            - **외곽 건물 인테리어 매핑 셰이더** (`scripts/interior_mapping.gdshader`, GLES3 호환 단순 연산 전용): 아파트 타워 4동 앞/뒤 8면 + 높은 외곽 미드타운 빌딩 84면 + 호텔·시네마·유리 스카이스크래퍼 4면 = **96개 파사드 창문**을 MultiMesh 1개로 그림. `INSTANCE_CUSTOM`(seed, 점등률, 열/행), `night_factor`로 낮엔 흐린 실내·밤엔 약 절반이 따뜻하게 켜진 방(책상·액자·커튼·천장등 패럴랙스).
-            - **실기기 6068 수정 ① — 하늘 진한 남색 제거**: `sky_day.hdr`의 맑은 하늘 픽셀만 밝은 하늘색 그라디언트(천정 → 지평선, 선형 0.20/0.52/1.36 → 0.66/0.84/1.30)로 재도색(`tools/sky_lighten.py`), 흰 구름·구름 그림자·태양은 그대로. 어두운 남색 픽셀 비율 16.8 % → **0.0 %**(T53), 낮 ambient 0.85 → 0.78.
-            - **실기기 6068 수정 ② — 고가도로 노란/검정 판자 차량 덮침**: 경사로 끝 저높이 교각에서 안전띠 보간이 폭주해 30–60 m 황/흑 줄무늬 판이 도로를 덮던 버그. 지지대 높이가 1.2 m 미만인 경사로 교각은 건너뛰고(교각 39 → 37, T43 37/37 통과) 안전띠 보간을 0..1로 클램프. 도로 위 0–4.5 m에 검은·노란 판자 없음.
-            - **연기·불꽃·폭발 부드러운 텍스처**: 128×128 fBm 구름 `fx/smoke_puff.png` + 라운드 글로우 `fx/fx_glow.png`(밉맵 ON) 생성 → 차량 연기/불꽃/폭발 + 헬기 엔진연기/스파크/화염구/폭발연기 **모든 파티클 머티리얼**(`BILLBOARD_PARTICLES`, alpha, unshaded, vertex color)에 적용. 더 이상 각진 네모가 아님(T70).
-            - **NPC 51명 도시 전역 배치**: 29 → **51명** (아파트 단지·101동 로비·모델하우스·놀이터·중앙 공원·커뮤니티 광장·쇼핑몰 아트리움과 정문·병원 응급 로비와 광장·박물관 전시홀과 광장·보드워크/부두/해변·미드타운·대로 보도). 9k 트라이 저폴리 시민 위주, **`visibility_range_end = 105 m`**, 그림자 캐스트 OFF (실기기 FPS 보호).
-            - Headless self-test: **70 checks** T1–T70 (신규 T64 실내 5곳·병합 메시·가구 475·컬링, T65 실제 문 통과 걷기·바닥/천장/벽/유리 레이, T66 투명 유리 α·야간 발광, T67 인테리어 매핑 셰이더·96 패널·커스텀 데이터·night_factor, T68 들어가기/나가기 UX·카메라 암·실내등·오클루더·지도 아이콘, T69 실내 예산·시민 51명·105 m 컬링·구역 분산, T70 연기/불꽃 파티클 텍스처). Render budget ≈ 3,032–3,055 MeshInstance · ≈ 4.22 M raw triangles (limit 5.2 M / 3200 / 1.9 M). Verified headless only — Galaxy S26 real-device frame rate / visuals / GLES3 shader driver compile not measured in CI.
+            - `com.tomorrowgames.hellocity` · versionName `0.9.0` · versionCode `10` · arm64-v8a · signed release APK · **Forward Mobile (Vulkan) renderer**
+            - **Forward Mobile (Vulkan) 시험 전환**: `project.godot` `rendering_method="mobile"` + `rendering_method.mobile="mobile"`, feature tag `"Mobile"`. `interior_mapping.gdshader`(96 패널) · `tree_wind.gdshader` · `sky_shader.gdshader` · HDRI `PanoramaSkyMaterial` · `StandardMaterial3D` FX 모두 mobile 파이프라인에서 파싱/로드 확인(헤드리스 import·셀프테스트 75/75·서명 export 성공). 실기기 Galaxy S26 Vulkan 첫 기동·GPU 드라이버 셰이더 컴파일·60fps는 CI에서 측정 불가 — 실기기 확인 필요.
+            - **골든아워 조명**: 낮 프리셋 태양 고도 −49° → **−24°**, 따뜻한 아이보리골드 색 `(1.00, 0.84, 0.62)`·에너지 **1.42** vs 그림자 없는 시원한 하늘색 반대편 필 라이트 `(0.46, 0.64, 1.00)`·에너지 **0.34** (주광/보조광 ≈ 4.2:1). 낮 하늘 HDRI는 v0.8.0 맑은 하늘색 그대로(`sky_energy 1.05`, `exposure 0.80`, `dark_navy < 2 %` T53). 원거리 안개 `(0.80, 0.86, 0.94)` 밀도 0.32 → **0.24**·시작 95 m·끝 860 m, 아스팔트 알베도 `(0.66, 0.672, 0.69)`로 차분히.
+            - **차체 클리어코트**: 모든 `paint`/`paint_body` 표면에 `clearcoat_enabled = true`, `clearcoat = 0.92`, `clearcoat_roughness = 0.08` (roughness 0.28–0.38, metallic 0.42) — **155/155** 표면 검증(T73). 유약 트림 0.60·텍스처 차체 0.55.
+            - **ReflectionProbe 3개** (`ReflectionProbes`): 도심 분수 광장 `(0, 10, −26)` 92×40×78 m · HELLO MALL 앞 `(−70, 10, −22)` 86×38×72 m · 해변 도로 `(0, 9, 296)` 260×34×104 m — `box_projection`, `UPDATE_ONCE`, 그림자 OFF, 1회 렌더(런타임 비용 0).
+            - **수배 별 단계별 경찰 추격전 (`scripts/police_chase.gd`)**:
+              - ★1–2: 도보 경찰 **2–3명** + 순찰차 **1–2대** (경광등 점멸 + 사이렌)
+              - ★3–4: 순찰차/경찰 SUV **4–6대** + 도보 경찰 **4–6명** + 플레이어 진행 방향 **58–142 m 앞 실제 도로에 로드블록**(순찰차 3대 가로 정차 + 노랑/검정 차단막 10조각)
+              - ★5: 경찰차 **8대** + **경찰 헬기 1대** — 플레이어 상공 약 40 m에서 반경 30 m 선회, 탐조등 추적 + 빨강/파랑 경광 비콘, 경찰 레이어(4)라 조준 사격 가능(3발 → 엔진 고장 → 추락 폭발)
+              - 기존 SAT OBB 충돌·넉백·전복·유리깨짐·연기→불꽃→폭발 파이프라인 재사용(추격차 파손·폭발·잔해 정리·보충). 수배 0 → 운전사 정차(핸드브레이크)·도보 경찰 PATROL 복귀·로드블록 2 s·헬기 4 s·70 m 이상 유닛 즉시 정리·나머지 10 s 후 정리, 상한 8+6대/6명/헬기 1대·원거리 260/110/210 m 정리로 프레임 예산 유지. 사이렌 `assets/audio/siren.wav` 3.6 s 루프(와우 640↔1320 Hz), 음량 거리 연동.
+            - **셀프테스트**: 헤드리스 **75 체크** T1–T75 (신규 T71 Vulkan/Mobile 렌더러·셰이더 파싱, T72 골든아워 조명·안개·아스팔트, T73 클리어코트 155/155·반사 프로브 3, T74 ★2→★4→★5 증원·로드블록·헬기, T75 사이렌·헬기 격추·추격차 폭발·수배 해제 정리·기준선 복구; T38은 13 WAV/4 루프). Render budget은 기준선과 동일(프로브는 MeshInstance 아님, 추격 유닛은 수배 > 0일 때만 존재).
+            - Not measured in CI (headless only): Galaxy S26 Vulkan first boot, real-GPU shader compile, 60 fps during a ★5 chase, actual clear-coat / reflection-probe visuals, siren loudness.
 
-            Install on Android (arm64): download `HelloCity-v0.8.0.apk` and allow install from unknown sources.
-            See `CREDITS.md` for CC0 asset attribution (Poly Haven HDRI skies included; day sky recoloured).
+            Install on Android (arm64): download `HelloCity-v0.9.0.apk` and allow install from unknown sources.
+            See `CREDITS.md` for CC0 asset attribution (Poly Haven HDRI skies included; day sky recoloured in v0.8.0).
           files: |
-            dist/HelloCity-v0.8.0.apk
-            dist/SHA256SUMS-v0.8.0.txt
+            dist/HelloCity-v0.9.0.apk
+            dist/SHA256SUMS-v0.9.0.txt
           fail_on_unmatched_files: true
