@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v1.0.0.apk
-  RELEASE_TAG: v1.0.0
+  APK_NAME: HelloCity-v1.0.1.apk
+  RELEASE_TAG: v1.0.1
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (80 checks, touch UI)
+      - name: Headless self-test (85 checks, touch UI)
         timeout-minutes: 20
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
@@ -108,7 +108,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v1.0.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v1.0.1.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -161,6 +161,12 @@ jobs:
               assert any(ui_n in n and n.endswith(".ctex") for n in names), f"missing v1.0.0 UI icon: {ui_n}"
           for sc in ["touch_steering_wheel.gd", "touch_pedal.gd", "touch_slider.gd", "settings_ui.gd", "speedometer.gd", "phone_status_draw.gd"]:
               assert any(sc in n for n in names), f"missing v1.0.0 script: {sc}"
+          # v1.0.1 — Glow/Bloom guard, water/sand shaders, PARK CAFE sign, new world/guard scripts
+          for sc101 in ["water.gdshader", "sand.gdshader"]:
+              assert any(n.endswith(sc101) for n in names), f"missing v1.0.1 shader: {sc101}"
+          for gd101 in ["emissive_guard.gd", "police_chase.gd", "environment_controller.gd", "car_materials.gd", "world_builder.gd"]:
+              assert any(n.endswith(gd101) for n in names), f"missing v1.0.1 script: {gd101}"
+          assert any("park_cafe" in n and n.endswith(".ctex") for n in names), "missing v1.0.1 park cafe sign texture"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
           print(f"APK OK: {len(names)} entries")
@@ -169,45 +175,45 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v1.0.0.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v1.0.1.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v1.0.0-apk
+          name: HelloCity-v1.0.1-apk
           path: |
-            dist/HelloCity-v1.0.0.apk
-            dist/SHA256SUMS-v1.0.0.txt
+            dist/HelloCity-v1.0.1.apk
+            dist/SHA256SUMS-v1.0.1.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v1.0.0)
+      - name: Publish GitHub Release (v1.0.1)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v1.0.0 — Icon HUD · Steering Wheel & Pedals · Settings · Smartphone Redesign"
+          name: "Hello City v1.0.1 — Vulkan Bloom Fix · Beach Water & Sand · Central Park Cafe · Car-First Police Dismount"
           body: |
-            **Hello City v1.0.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v1.0.1** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `1.0.0` · versionCode `11` · arm64-v8a · signed release APK · Forward Mobile (Vulkan renderer)
-            - **v0.9.0 그래픽·기능 보존**: 골든아워 조명, 클리어코트(0.92/0.08), ReflectionProbe 3개, HDRI 하늘(낮/노을/밤), 실내 5곳+인테리어 매핑, 시민 51명, SAT OBB 충돌/전복/폭발, ★1~5 경찰 추격전+헬기, 사이렌.
-            - **PNG 아이콘 29종 (`assets/icons/ui_*.png`)**: `tools/make_ui_icons.py`(Pillow)로 그린 256×256 RGBA 밉맵 아이콘 — 이모지 0건. 도보 `jump·sprint·crosshair·enter_door·car_enter`, 운전 `steering_wheel·pedal_gas·pedal_brake·car_exit·horn·headlight`, 공통 `sun·sunset·moon·settings·phone·pause·sound_on·sound_off·close·back·home·joystick`, 스마트폰 앱 `app_time·app_map·app_garage·app_camera·app_shield·app_settings`.
-            - **운전 모드 자동 전환**: 차량 탑승 시 도보 조이스틱·점프·달리기·공격·탑승 버튼을 숨기고 전용 운전 HUD 표시(헬기 비행 조작은 기존 그대로 호환).
-              - 왼쪽 하단 **회전 스티어링 휠**(`touch_steering_wheel.gd`): raw 멀티터치 `InputEventScreenTouch/Drag`, 좌우 드래그로 `steer_value` −1(좌)…+1(우), 시각 회전 **±120°**, 손을 떼면 스프링 감쇠로 0° 복귀.
-              - 오른쪽 하단 **가속 페달(94×228) + 브레이크/후진 페달(106×152)**(`touch_pedal.gd`): 누르면 들어가는 눌림·강조색 피드백, 페달별 독립 손가락 인덱스로 핸들과 동시 조작. 가속 페달 위 **하차 아이콘(72px)**, 브레이크 페달 위 **경적 아이콘(64px)**.
-              - 하단 중앙 **속도계**(`speedometer.gd`): 반원 아크 + 디지털 `km/h` + 기어 `P/D/R` — 휠·페달과 겹침 0.
-            - **도보 HUD 아이콘화**: 공격/조준=`crosshair`(짧게 탭 1발 / 0.22초 이상 누르면 조준 후 발사 동작 100% 보존), 점프·달리기·상황 버튼(`car_enter`/`car_exit`/`enter_door` + 2~4자 캡션), 상단 우측에 날씨 3아이콘(낮/노을/밤)·설정·스마트폰·일시정지 아이콘 버튼(미니맵과 비겹침).
-            - **설정 화면**(`settings_ui.gd`): 모던 다크 글래스 패널(열면 월드 일시정지). 운전 조작 `핸들+페달` ↔ `조이스틱` 즉시 전환, 사운드 ON/OFF + 마스터 음량 슬라이더(Master dB), 시간대(낮/노을/밤), 카메라 감도(0.4×~2.0×, `player.look_sensitivity`), 수배 해제, 버전 표시 `Hello City v1.0.0 · Tomorrow Games · Vulkan`, 계속하기/닫기.
-            - **스마트폰 대개편**(`phone_ui.gd`): 다크 베젤 + 둥근 모서리 + 다이나믹 아일랜드 노치 + 상태바(시각·신호 바·배터리) + 하단 홈 바, 3×2 PNG 앱 아이콘 그리드 6앱(날씨·이동·차고·카메라·수배·설정). 설정 앱 → 게임 설정 패널 연결.
-            - **셀프테스트**: 헤드리스 **80 체크** T1–T80 — 신규 T76 아이콘 29종 PNG 로드·밉맵·슬롯 사용·이모지 0건, T77 운전 모드 자동 전환·비겹침·복귀·헬기 호환, T78 멀티터치 휠+가속(실제 가속·좌회전·±120°·센터 복귀)+브레이크→후진(R), T79 설정 열기/닫기·핸들↔조이스틱(운전 중)·사운드/음량(0.35 → −9.1 dB)·감도(1.60×, Δyaw −0.416 rad)·시간대·수배 해제, T80 스마트폰 노치/상태바/6앱 그리드/앱 전환/설정 연결/닫기. 기존 T1–T75 유지.
-            - v1.0.0 빌드·셀프테스트 80/80·서명 export 성공. Render budget은 v0.9.0 기준선과 동일(새 HUD 요소는 CanvasLayer 2D 컨트롤·이미지 텍스처 29개, 3D MeshInstance 변화 없음).
-            - Not measured in CI (headless only): Galaxy S26 실기기 터치 감각(핸들 회전·페달 눌림), 핸들/페달/속도계 실제 크기·여백, 폰 베젤·노치 시인성, 실기기 60fps.
+            - `com.tomorrowgames.hellocity` · versionName `1.0.1` · versionCode `12` · arm64-v8a · signed release APK · Forward Mobile (Vulkan renderer)
+            - **v1.0.0 기능 보존**: 29종 PNG 아이콘 HUD, 회전 스티어링 휠·가속/브레이크 페달·하차/경적·속도계(P/D/R), 다크 글래스 설정, 스마트폰(베젤/노치/상태바/앱 6개), v0.9.0 골든아워·클리어코트·ReflectionProbe 3·HDRI 하늘·실내 5곳·시민 51명·★1~5 경찰 추격전/헬기, v0.7.0 SAT OBB 충돌/전복/폭발.
+            - **[P0] Vulkan `Glow/Bloom` 청백색 화면 폭발 수정** (`environment_controller.gd`, `emissive_guard.gd`, `car_materials.gd`, `vehicle.gd`, `helicopter.gd`, `world_builder.gd`, `interiors.gd`):
+              - `Environment`: `glow_hdr_threshold` 1.65~1.85 (≥1.6), `glow_hdr_luminance_cap` 2.2 (≤2.5), `glow_hdr_scale` 1.0, `glow_intensity` 0.22/0.26/0.30 (≤0.35), `glow_bloom` 0~0.02 (≤0.04), **넓은 glow mip(레벨 4~7) 끔** — 레벨 2(0.55)·3(0.35)만.
+              - **모든 발광 재질 `emission_energy_multiplier ≤ 1.6`** — 원인은 tevy GLB의 `KHR_materials_emissive_strength`(구급차 blue/beacon 3/2, 경찰 bar_blue 8·bar_white 4·전조등 6, 헬기 strobe/beacon/nav 4, `tevy_village_shop` canopy_light **20**, 병원 lamp_green 6, 경찰서 lamp_blue 6, walk signal 4, 세단 후미등 12)와 3.2~3.4로 잡혀 있던 경찰 경광등·헬기 비콘. 구급차 beacon/blue는 0.30(낮)→1.30(밤)으로 직접 구동, 경찰 경광등 1.6, 헬기 비콘 1.5, 전조등 1.6/1.5, 후미등 1.0, 브레이크 1.5, 가로등 1.6, 창문 1.45, 실내등 1.55, 신호등 1.6, 예광탄 1.5, 총구 화염 1.5, 폭발 플래시 라이트 4.0, 헬기 수색등 3.0. 월드 빌드·`main._ready` 끝에 전수 스캔 클램프.
+            - **공중 부양 `interior_mapping` 흰 판자 제거**: 96개 파사드 후보를 실제 모델의 높이 슬라이스 정점 외곽(`_window_profile`)으로 재검증 — 시네마·호텔·유리 타워·아파트 타워·외곽 빌딩 전부 비정형(발코니/차양/돌출부, 표면 편차 2m 이상)이라 **386개 후보 전부 탈락, 최종 패널 0개**(MultiMesh 제거). 낮 톤도 차분한 유리창(벽 0.46~0.50, 실내 0.26~0.44)으로 낮춰 둠.
+            - **박물관 실내 간판 겹침**: `HELLO 뮤지엄 전시홀` 간판을 뒷벽 상단 오른쪽(로컬 x 5.15, y 4.46, 크기 3.4×0.68)으로 올려 공룡 실루엣(문에서 투영 시 뒷벽 최대 ±1.2m)을 완전히 벗어남.
+            - **해변**: `water.gdshader` 바다(정현 스웰 버텍스 파동 + 해석적 리플 노멀 + PBR 태양 스페큘러 + 얕은 터콰이즈↔깊은 네이비 그라데이션 + 밀려오는 흰 파도 거품/원근 거품) 1개 평면(1900×640, 40×14 분할), `sand.gdshader` 젖은 모래(해안선 근처 어둡고 광택 roughness 0.20)↔마른 따뜻한 모래(roughness 0.90) 그라데이션 + 밀물/썰물 경계. 모래사장 소품: 파라솔 **50**·썬베드 **100**(머지 1 메시 7서피스)·야자수 **25**·해변 안내판(한글 Label3D). 부두/도로/보드워크 침범 **0건**.
+            - **센트럴 파크**: 플라타너스 추가 **50그루**(MultiMesh 바람 셰이더) + 히어로 4그루, 산책로 벤치 **48개**, 공원 가로등 **33기**(밤 점등 앵커), **PARK CAFE** 키오스크(11×7×3.4m, 전면 유리, 차양, 지붕 간판 `PARK CAFE · 파크 카페`, 테라스 테이블 4·의자 8·파라솔 2·따뜻한 조명 3기).
+            - **경찰차 먼저 출동 → 정차 → 문 열림 → 하차**: 수배 상승 시 도보 경찰 즉시 스폰 **0명**. 경찰차가 원거리 도로에서 경광등·사이렌으로 달려와 제동거리(`v²/2a`)까지 계산해 **14~19m**에 정차 → `open_driver_door`(0.42초)+`door_open.wav` → 운전석/조수석에서 **1~2명** 하차(총 목표 인원 예약분 계산)해 추격/조준. 로드블록·★5 헬기 유지.
+            - **영상 버그 정리**: 헤드라이트 원뿔 **밤 전용**(sunset night_factor 0.35에서는 숨김, 0.6 초과에서만) + 강도 0.62→**0.22**(최대 알파 ~0.13) — `5638 s05` 차 앞 뿌연 원뿔/경찰서 앞 하얀 덩어리(주차된 경찰차들의 원뿔) 제거. 스피드 라인 **화면 외곽 밴드 전용**(중심에서 가장자리까지 거리의 66~88% 지점에서 시작, `EDGE_INNER_MIN 0.66`).
+            - **셀프테스트**: 헤드리스 **85 체크** T1–T85 — 신규 T81 인터리어 매핑 0패널·박물관 간판, T82 해변 물/모래/소품, T83 공원 나무·벤치·가로등·카페, T84 glow 안전 상한·발광 1.6 상한(낮/노을/밤 전수 스캔)·밤 전용 원뿔·외곽 스피드라인, T85 경찰차 정차·문 열림·하차(즉시 0명→3명). 기존 T1–T80 유지.
+            - Not measured in CI (headless only): Galaxy S26 실기기에서의 Vulkan bloom 시각 확인(구급차·헬기 접근 시), 물결/거품/모래 그라데이션 시각 품질, 카페·해변 소품 배치 감각, 경찰차 정차 거리·하차 타이밍 체감, 실기기 60fps.
 
-            Install on Android (arm64): download `HelloCity-v1.0.0.apk` and allow install from unknown sources.
-            See `CREDITS.md` for CC0 asset attribution and the original UI icon generator.
+            Install on Android (arm64): download `HelloCity-v1.0.1.apk` and allow install from unknown sources.
+            See `CREDITS.md` for CC0 asset attribution and the original sign/icon generators.
           files: |
-            dist/HelloCity-v1.0.0.apk
-            dist/SHA256SUMS-v1.0.0.txt
+            dist/HelloCity-v1.0.1.apk
+            dist/SHA256SUMS-v1.0.1.txt
           fail_on_unmatched_files: true
