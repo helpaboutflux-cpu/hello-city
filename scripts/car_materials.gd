@@ -6,7 +6,7 @@ extends RefCounted
 #  - Mint single-texture cars: moderate paint gloss (roughness 0.30, metallic 0.35)
 
 
-static func apply(inst: Node3D) -> void:
+static func apply(inst: Node3D, tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	for m in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = m
 		if mi.mesh == null:
@@ -32,6 +32,8 @@ static func apply(inst: Node3D) -> void:
 				elif nm.contains("paint"):
 					mat.roughness = 0.20
 					mat.metallic = 0.62
+					if tint.a > 0.0 and nm == "paint":
+						mat.albedo_color = tint   # v0.4.0 realistic body-colour palette swap
 				elif nm.contains("trim_gloss"):
 					mat.roughness = 0.10
 					mat.metallic = 0.35

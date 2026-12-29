@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Hello City v0.4.0 procedural audio generator.
+
+Synthesises every in-game sound effect from scratch (pure Python, no external
+samples, 100 % original -> license-clean) as 16-bit PCM mono WAV files under
+assets/audio/. All loop files are built from exact integer-cycle harmonics so
+they loop without a seam. Total size stays well under 1 MB.
+
+Usage: python3 _tools/gen_audio.py
+"""
+import math
+import os
+import random
+import struct
+import wave
+
+SR = 22050
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "audio")
+
+
+def write_wav(name, samples, sr=SR):
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, name + ".wav")
+    peak = max(1e-9, max(abs(s) for s in samples))
+    scale = 0.72 / peak
+    data = bytearray()
+    for s in samples:
+        v = int(max(-1.0, min(1.0, s * scale)) * 32767.0)
+        data += struct.pack("<h", v)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(bytes(data))
+    print(f"{name}.wav  {len(samples) / sr:.2f}s @ {sr}Hz  {os.path.getsize(path):,} bytes")
+
+
+def lowpass_noise(rng, n, cutoff=0.15):
+    """One-pole low-pass filtered white noise (decaying independent samples)."""
+    out = []
+    y = 0.0
+    for _ in range(n):
+        y += cutoff * (rng.uniform(-1.0, 1.0) - y)
+        out.append(y)
+    return out
+
+
+def band_noise(rng, n, lo=0.05, hi=0.5):
+    """Simple two-pole band-ish noise: low-passed minus slow low-pass."""
+    a = lowpass_noise(rng, n, hi)
+    b = lowpass_noise(rng, n, lo)
+    return [x - y for x, y in zip(a, b)]
+
+
+def footstep():
+    n = int(SR * 0.16)
+    rng = random.Random(11)
+    nz = band_noise(rng, n, 0.02, 0.22)
+    out = []
+    for i in range(n):
+        t = i / SR
+        env = math.exp(-t * 42.0)
+        thump = math.sin(2 * math.pi * (95.0 - 40.0 * t) * t) * math.exp(-t * 34.0) * 0.9
+        grit = nz[i] * 1.8 * math.exp(-t * 70.0)
+        out.append((thump + grit) * env)
+    return out
+
+
+def gunshot():
+    n = int(SR * 0.38)
+    rng = random.Random(23)
+    nz = band_noise(rng, n, 0.03, 0.85)
+    out = []
+    for i in range(n):
+        t = i / SR
+        attack = min(1.0, t / 0.002)
+        crack = nz[i] * 2.6 * math.exp(-t * 26.0)
+        body = math.sin(2 * math.pi * 130.0 * t) * 1.4 * math.exp(-t * 22.0)
+        tail = nz[i] * 0.55 * math.exp(-t * 9.0)
+        out.append(attack * (crack + body + tail))
+    return out
+
+
+def shutter():
+    n = int(SR * 0.17)
+    rng = random.Random(37)
+    nz = band_noise(rng, n, 0.10, 0.75)
+    out = []
+    for i in range(n):
+        t = i / SR
+        s = 0.0
+        # first click (mirror up)
+        if t < 0.05:
+            s += nz[i] * 3.0 * math.exp(-t * 140.0)
+        # second click (curtain close) at 0.06 s
+        t2 = t - 0.06
+        if t2 >= 0.0:
+            s += (nz[i] * 2.4 + math.sin(2 * math.pi * 210.0 * t2) * 0.8) * math.exp(-t2 * 120.0)
+        out.append(s)
+    return out
+
+
+def engine_loop():
+    dur = 1.5
+    n = int(SR * dur)
+    out = []
+    # exact integer cycles over 1.5 s: 50, 100, 150, 200, 250, 300 Hz (and 25.33 Hz throb 38 cycles)
+    harm = [(50.0, 1.0), (100.0, 0.55), (150.0, 0.34), (200.0, 0.22), (250.0, 0.14), (300.0, 0.09), (400.0, 0.05)]
+    for i in range(n):
+        t = i / SR
+        ph = 2 * math.pi * t
+        v = 0.0
+        for f, a in harm:
+            v += math.sin(ph * f + 0.15 * math.sin(ph * 50.0)) * a
+        # chug: 24 Hz AM (36 cycles) + 26.6667 Hz (40 cycles) mix -> lumpy idle
+        am = 0.78 + 0.22 * math.sin(ph * 24.0) + 0.08 * math.sin(ph * 26.6666666667 + 1.3)
+        out.append(v * am)
+    return out
+
+
+def heli_loop():
+    dur = 1.2
+    n = int(SR * dur)
+    rng = random.Random(53)
+    # periodic "noise": harmonics of 1/1.2 Hz = 0.8333 Hz, in the 170..900 Hz band
+    comps = []
+    k = int(170 / (1 / dur))
+    kmax = int(900 / (1 / dur))
+    for kk in range(k, kmax):
+        f = kk / dur
+        a = 1.0 / (1.0 + (f / 380.0) ** 2)
+        comps.append((f, rng.uniform(0, 2 * math.pi), a * rng.uniform(0.5, 1.0)))
+    thr = [(55.0, 0.9), (110.0, 0.45), (165.0, 0.2)]   # 55 Hz * 1.2 = 66 cycles
+    out = []
+    for i in range(n):
+        t = i / SR
+        ph = 2 * math.pi * t
+        nz = 0.0
+        for f, p0, a in comps:
+            nz += math.sin(ph * f + p0) * a
+        nz /= 26.0
+        thump = sum(math.sin(ph * f) * a for f, a in thr)
+        # rotor blade chop: 16.6667 Hz = 20 cycles per 1.2 s
+        chop = 0.55 + 0.45 * math.sin(ph * 16.6666666667)
+        out.append((nz * 0.9 + thump * 0.55) * chop)
+    return out
+
+
+def city_ambient():
+    sr = 16000
+    dur = 4.0
+    n = int(sr * dur)
+    rng = random.Random(71)
+    comps = []
+    # harmonics of 0.25 Hz from 32 Hz to 420 Hz -> seamless gentle wind
+    for k in range(int(32 / 0.25), int(420 / 0.25)):
+        f = k * 0.25
+        a = 1.0 / (1.0 + (f / 90.0) ** 2.2)
+        comps.append((f, rng.uniform(0, 2 * math.pi), a * rng.uniform(0.4, 1.0)))
+    out = []
+    for i in range(n):
+        t = i / sr
+        ph = 2 * math.pi * t
+        v = 0.0
+        for f, p0, a in comps:
+            v += math.sin(ph * f + p0) * a
+        # slow swell 0.25 Hz and 0.5 Hz
+        swell = 0.72 + 0.18 * math.sin(ph * 0.25) + 0.10 * math.sin(ph * 0.5 + 0.8)
+        out.append(v * swell / 18.0)
+    return out, sr
+
+
+def ui_tap():
+    n = int(SR * 0.06)
+    out = []
+    for i in range(n):
+        t = i / SR
+        s = math.sin(2 * math.pi * 1250.0 * t) * math.exp(-t * 90.0)
+        s += math.sin(2 * math.pi * 1875.0 * t) * 0.35 * math.exp(-t * 130.0)
+        out.append(s)
+    return out
+
+
+def main():
+    write_wav("footstep", footstep())
+    write_wav("gunshot", gunshot())
+    write_wav("shutter", shutter())
+    write_wav("engine_loop", engine_loop())
+    write_wav("heli_loop", heli_loop())
+    amb, sr = city_ambient()
+    write_wav("city_ambient", amb, sr)
+    write_wav("ui_tap", ui_tap())
+    total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith(".wav"))
+    print(f"TOTAL {total:,} bytes ({total / 1024:.1f} KiB)")
+
+
+if __name__ == "__main__":
+    main()

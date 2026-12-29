@@ -3,10 +3,13 @@ extends CanvasLayer
 # speedometer, contextual prompt, touch controls (joystick + action buttons), pause overlay.
 # v0.3.1: _process() copies joystick.value into move_vec (the vector Player / Vehicle / Helicopter
 #         read) — it was never assigned before, so every touch-control character stood still.
+# v0.4.0: in-game smartphone (phone_ui.gd) with 폰 toggle button, pause-overlay mute switch,
+#         touch-control hiding while the phone is open and UI tap sounds.
 
 const TouchButton := preload("res://scripts/touch_button.gd")
 const TouchJoystick := preload("res://scripts/touch_joystick.gd")
 const MinimapScript := preload("res://scripts/minimap.gd")
+const PhoneUIScript := preload("res://scripts/phone_ui.gd")
 const ACCENT := Color(1.0, 0.80, 0.45)
 
 var main
@@ -57,6 +60,9 @@ var heli_up_btn
 var heli_down_btn
 var heli_fail_btn
 var minimap
+var phone
+var phone_open: bool = false
+var pause_mute_btn: Button
 var btn_heli_up: bool = false
 var btn_heli_down: bool = false
 var _heli_fail_q: bool = false
@@ -93,6 +99,10 @@ func setup(main_node) -> void:
 	_build_minimap()
 	_build_touch_controls()
 	_build_overlays()
+	phone = PhoneUIScript.new()
+	phone.name = "PhoneUI"
+	game_ui.add_child(phone)
+	phone.setup(self, main)
 
 
 func _process(delta: float) -> void:
@@ -424,13 +434,6 @@ func _build_touch_controls() -> void:
 func _set_flight_buttons_visible(on: bool) -> void:
 	if heli_up_btn == null:
 		return
-	heli_up_btn.visible = on
-	heli_down_btn.visible = on
-	heli_fail_btn.visible = on
-	if attack_btn != null:
-		attack_btn.visible = not on
-		jump_btn.visible = not on
-		sprint_btn.visible = not on
 	if on:
 		cancel_attack()
 	else:
@@ -438,6 +441,38 @@ func _set_flight_buttons_visible(on: bool) -> void:
 		btn_heli_down = false
 		heli_up_btn.reset_state()
 		heli_down_btn.reset_state()
+	_apply_touch_controls_visibility()
+
+
+func _apply_touch_controls_visibility() -> void:
+	# Single source of truth for touch-control visibility: flight mode vs on-foot + phone overlay.
+	if joystick == null:
+		return
+	var show_game: bool = not phone_open
+	joystick.visible = show_game
+	if enter_btn != null:
+		enter_btn.visible = show_game
+	if flight_mode:
+		heli_up_btn.visible = show_game
+		heli_down_btn.visible = show_game
+		heli_fail_btn.visible = show_game
+		attack_btn.visible = false
+		jump_btn.visible = false
+		sprint_btn.visible = false
+	else:
+		heli_up_btn.visible = false
+		heli_down_btn.visible = false
+		heli_fail_btn.visible = false
+		attack_btn.visible = show_game
+		jump_btn.visible = show_game
+		sprint_btn.visible = show_game
+
+
+func set_phone_open(open: bool) -> void:
+	phone_open = open
+	if open:
+		reset_touch_state()
+	_apply_touch_controls_visibility()
 
 
 func _mk_touch_button(text: String, hold: bool, off_l: float, off_t: float, sz: float):
@@ -493,7 +528,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.3.1", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v0.4.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -517,7 +552,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v0.3.1", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v0.4.0", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()
@@ -544,6 +579,15 @@ func _build_overlays() -> void:
 	resume.pressed.connect(toggle_pause)
 	pv.add_child(resume)
 	_style_button(resume, true, 20)
+	pause_mute_btn = Button.new()
+	pause_mute_btn.text = "사운드: 켜짐"
+	pause_mute_btn.custom_minimum_size = Vector2(220, 44)
+	pause_mute_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	pause_mute_btn.focus_mode = Control.FOCUS_NONE
+	pause_mute_btn.pressed.connect(_on_pause_mute_pressed)
+	pv.add_child(pause_mute_btn)
+	_style_button(pause_mute_btn, false, 17)
+	_refresh_pause_mute_label()
 
 
 # ---------------------------------------------------------------------------
@@ -683,8 +727,25 @@ func _notification(what: int) -> void:
 
 
 func _on_time_pressed(preset: String) -> void:
+	if main != null and main.sound != null:
+		main.sound.play_ui()
 	if main != null and main.env_ctrl != null:
 		main.env_ctrl.select(preset)
+
+
+func _on_pause_mute_pressed() -> void:
+	if main != null and main.sound != null:
+		main.sound.toggle_muted()
+	_refresh_pause_mute_label()
+	if main != null and main.sound != null:
+		main.sound.play_ui()
+
+
+func _refresh_pause_mute_label() -> void:
+	if pause_mute_btn == null:
+		return
+	var muted: bool = main != null and main.sound != null and main.sound.muted
+	pause_mute_btn.text = "사운드: 음소거" if muted else "사운드: 켜짐"
 
 
 func toggle_pause() -> void:
@@ -692,11 +753,16 @@ func toggle_pause() -> void:
 		return
 	if main.selftest_running:
 		return
+	if main.sound != null:
+		main.sound.play_ui()
+	if phone != null and phone.is_open:
+		phone.close_phone()
 	reset_touch_state()
 	is_paused = not is_paused
 	get_tree().paused = is_paused
 	pause_overlay.visible = is_paused
 	game_ui.visible = not is_paused
+	_refresh_pause_mute_label()
 	if is_paused:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif not touch_mode:
@@ -737,6 +803,8 @@ func consume_fire() -> bool:
 
 func _point_over_control(p: Vector2) -> bool:
 	if joystick != null and joystick.visible and joystick.get_global_rect().has_point(p):
+		return true
+	if phone != null and phone.blocks_point(p):
 		return true
 	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
 		if b != null and b.visible and b.get_global_rect().has_point(p):

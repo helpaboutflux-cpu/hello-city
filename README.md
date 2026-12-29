@@ -1,4 +1,4 @@
-# Hello City — v0.3.1
+# Hello City — v0.4.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,52 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.3.1` → `HelloCity-v0.3.1.apk`
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.4.0` → `HelloCity-v0.4.0.apk`
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.3.1 — Touch joystick hotfix · Night lighting · Unified attack/aim button
+## What's new in v0.4.0 — In-game smartphone · 20 vehicle models · Night car lights · Procedural sound · Working traffic signals
+
+### 1) In-game smartphone (`scripts/phone_ui.gd`, `scripts/phone_button.gd`, `hud.gd`)
+- Clean **폰** toggle button below the mini-map (top-right, 80 px, raw `InputEventScreenTouch` in `_input()` with finger-index tracking — never dropped on a real phone, emulated mouse ignored, desktop mouse still works).
+- Tapping it slides a modern dark translucent phone frame up from the bottom-right (status-bar clock `HH:MM`, `Hello City 5G`, close ✕, back/home bar). While the phone is open the game touch controls hide so no tap falls through; closing restores them (including flight buttons).
+- **5 apps** (all real taps, UI tap sound on every press):
+  1. **시간/날씨** — `낮` · `노을` · `밤` pills, synced with the top HUD toggle and `environment_controller`.
+  2. **빠른 이동** — `경찰서` · `센트럴 파크` · `해변 부두` · `옥상 전망대` one-tap fade teleport (`hud.fade_teleport`). Exits a car / grounded helicopter first; an airborne helicopter is set back on its pad before the jump.
+  3. **차고** — 24-entry vehicle catalog over 20 distinct GLB models (4 police, 10 new tevy CC0 vehicles with colour variants, 6 sports cars), 6 per page with prev/next. Tapping summons the car on flat clear ground in front of the player; **max 3 summoned cars** (oldest is replaced), checked against vehicles / traffic / obstacles / ground slope.
+  4. **카메라** — hides HUD + phone, plays the shutter sound, white flash, then `촬영 완료!` toast. On a real device it captures the viewport to `user://shots/hellocity_<timestamp>.png` (app-private, no storage permission needed); when capture is unavailable (headless) it degrades gracefully to flash + sound.
+  5. **설정** — `사운드 음소거` toggle, `경찰 수배 해제` (clears wanted + sends officers home), controls summary.
+
+### 2) 10 new CC0 vehicle models — 20 distinct models in total, 18 NPC traffic cars
+- New **CC0 1.0** models from **tevy.dev** (LOD2, metric scale, normalized with gltf-transform; see CREDITS.md):
+  `family-sedan`, `hatchback`, `suv`, `city-taxi`, `yellow-taxi`, `delivery-van`, `pickup-truck`, `muscle-car`, `city-bus` (12.4 m), `ambulance` (7.3 m).
+- **Realistic body-colour palette** swaps the tevy `paint` material: silver / white / navy / black / beige / deep green / burgundy / taxi yellow (no neon).
+- Metric tevy vehicles keep their true size (sedan 4.9 m, van 5.9 m, pickup 5.3 m, ambulance 7.3 m, bus 12.4 m); only tiny unit models (Mint police cars) are normalized to 4.7 m. Traffic obstacle / separation math now uses each car's real length & width.
+- **NPC traffic 7 → 18 cars** (9 distinct models): core avenue both directions (2 per lane), cross streets x = ±40, Coastal Blvd, Hello Ring loop, and the outer x = +300 boulevard (bus) — keeping the intersection spacing / yield / overlap rules.
+- **Parked cars 10 → 25**: 4 police + 6 sports + 15 new (side streets, beach sand parking, park edge, residential north road). The `차고` app can summon any catalog entry.
+
+### 3) Night car lights + police light bars
+- Every vehicle (player-driven, parked, NPC traffic) has emissive **headlight lenses** (day 0 → night 2.6) and **red tail lenses** (day 0.06 → night 1.3) that brighten to **2.1 when braking / coasting to a stop / waiting at a red light**.
+- **Shared 8-SpotLight3D headlight pool** (4 cars × 2 beams, `shadow_enabled=false`, 30 m range) owned by `main` — repositioned every 0.25 s to the player's car + nearest 3 vehicles/traffic cars at night; no per-vehicle spotlight nodes, zero beams in daylight.
+- **Police light bars**: red (left) / blue (right) roof bars on all 4 police cars, alternating every 0.35 s (per-car phase offset); deterministic phase helper `set_lightbar_time()` for tests.
+
+### 4) Procedural sound (`scripts/sound_manager.gd`, `tools/gen_audio.py`)
+- 7 WAV clips synthesized from scratch in Python (16-bit PCM mono, **281,334 bytes total** — no external audio, license-clean):
+  `footstep.wav` 0.16 s · `gunshot.wav` 0.38 s · `shutter.wav` 0.17 s · `engine_loop.wav` 1.50 s · `heli_loop.wav` 1.20 s · `city_ambient.wav` 4.00 s · `ui_tap.wav` 0.06 s. Loops use integer-cycle harmonics so they repeat without a seam.
+- `SoundManager`: footsteps follow walk / run cadence; gunshot on fire; shutter on phone camera; engine loop pitch & volume follow car speed; helicopter rotor loop while piloting; city-breeze ambient whose volume rises as the player nears the beach (z > 250 m); UI tap on HUD & phone buttons.
+- `muted` switch (Master bus mute) in phone **설정** and in the **pause overlay** (`사운드: 켜짐/음소거`).
+
+### 5) Working traffic signals (`scripts/traffic_light.gd`)
+- 4 intersections downtown: cross streets **x = −40 and x = +40** × both avenue carriageways (z ∈ 6..15 and −15..−6), where the E-W lanes (z = ±8.7) cross the N-S lanes (x = ∓43.2 / ∓36.8). Each has 2 signal masts with 3 emissive lamp spheres (visible from every side) on a dark housing + pole.
+- 20 s cycle: **E-W green 8 s → yellow 2 s → red 10 s**; N-S is complementary (red 10 s → green 8 s → yellow 2 s). Lamp emission 3.4 active / 0.06 dim.
+- `traffic_car.gd` asks `state_for_axis()` / `stop_distance()`: on red (or late yellow within 5 m) it brakes smoothly to the stop line (dead-band at 2.2 m — stops ~2 m before the line), brake lights brighten, and the follower keeps its gap; it pulls away on green.
+- The old decorative Kenney lights at x = ±40 were removed (real ones replace them); x = ±100 keeps the static props.
+
+### Version & tests
+- Version **`0.4.0` (`versionCode = 5`)**, package `com.tomorrowgames.hellocity`.
+- Headless self-test **34 → 39 checks — 39/39 PASS**: T35 smartphone (open/close by touch + all 5 apps), T36 catalog (24 entries / 20 distinct loaded models / 10 new tevy / 18 traffic cars / 9 types / 0 overlaps / real sizes), T37 night vehicle lights (head 0→2.6, brake tail 2.1, 8 pooled beams, light-bar red/blue swap), T38 SoundManager (7/7 WAVs valid, mute bus, trigger counts, engine/heli loops), T39 traffic signals (green→yellow→red, red stop 2.2 m before the line, follower gap, green departure). T1–T34 kept passing (T22 isolates itself from the signals).
+- Render budget: 1.70 k MeshInstance (~2.03 M tris) + 0.30 M MultiMesh = **2.33 M raw** (+0.4 % vs v0.3.1). New vehicle GLBs ~1.8 MB total, audio 275 KiB.
+
+## v0.3.1 — Touch joystick hotfix · Night lighting · Unified attack/aim button
 
 ### Touch joystick / buttons actually work on the Galaxy S26 (3 stacked bugs fixed)
 - **Missing link (`scripts/hud.gd`)**: `move_vec` was declared but **never assigned from `joystick.value`**,
@@ -62,7 +104,7 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 - Render budget: 1.99 M MeshInstance triangles + 0.30 M MultiMesh triangles = **2.29 M raw** (+1.3 %
   vs v0.3.0: +18.6k window tris + 7.9k lamp bulb tris, all night-only).
 
-## What's new in v0.3.0 — Massive map expansion
+## v0.3.0 — Massive map expansion
 
 ### 840 m × 840 m city (`±420 m`, 2.2× linear scale, ~4.7× area)
 - **Hello Ring** — a 16 m wide rectangular loop boulevard around downtown (centerline `±185 / ±170`)
@@ -102,7 +144,7 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
   MultiMesh, T25 extended expressway + zero pillar/outer-building overlaps, T26 mini-map,
   T27 expanded traffic, T28 district ground + shoreline).
 
-## What's new in v0.2.0 (previous release)
+## v0.2.0 — Expansion release
 
 ### Real trees + GPU wind sway
 - **48 real trees** replace the blocky Kenney palms:
@@ -198,6 +240,8 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 | Camera | mouse (captured) | drag anywhere |
 | Time of day | T or 낮/노을/밤 | 낮/노을/밤 |
 | Pause | Esc | II |
+| In-game phone | click 폰 below the mini-map | tap 폰 |
+| Phone apps | mouse click | tap (시간/날씨 · 빠른 이동 · 차고 · 카메라 · 설정) |
 
 ## Project layout
 
@@ -227,10 +271,14 @@ scripts/
   police_officer.gd      patrol / chase / combat AI, aim+recoil shooting, damage/down/respawn
   pedestrian.gd          sidewalk walkers
   hud.gd, touch_button.gd, touch_joystick.gd   HUD & touch controls (flight HUD, fade, toast)
+  phone_ui.gd, phone_button.gd   v0.4.0 in-game smartphone (5 apps) + rounded tap-target drawing/touch
+  sound_manager.gd       v0.4.0 procedural audio player (7 WAVs, mute, engine/heli loops, ambient)
+  traffic_light.gd       v0.4.0 working 20 s traffic-signal cycle + stop-line distance helper
   mesh_builder.gd        SurfaceTool quad accumulator for markings / deck / barriers
-  selftest.gd            headless automated test (34 checks) — `godot --headless --path . -- --selftest --touch-ui`
+  selftest.gd            headless automated test (39 checks) — `godot --headless --path . -- --selftest --touch-ui`
 assets/
   models/{buildings,vehicles,characters,props,trees}   normalised GLBs (see CREDITS.md)
+  audio/                 7 procedurally generated WAVs (tools/gen_audio.py, 275 KiB total)
   textures/              ambientCG CC0 PBR textures
   fonts/                 Pretendard (OFL)
   ui/                    launcher icons
@@ -245,7 +293,7 @@ CREDITS.md               CC0 vs CC BY 4.0 attribution
 1. Downloads Godot **4.3-stable** + Android export templates.
 2. Sets up JDK 17 and uses the runner's Android SDK; creates the standard debug keystore for the
    editor settings.
-3. Runs `godot --headless --import` then the **headless self-test** (`-- --selftest --touch-ui`, 34/34 checks:
+3. Runs `godot --headless --import` then the **headless self-test** (`-- --selftest --touch-ui`, 39/39 checks:
    grounding, walking, aim pose, shooting, driving, overpass ramp, night toggle, officer AI,
    officer down, pillar clearance, building overlaps, police parking, tree assets + wind shader +
    clear tree spots, dense skyline, police car ground contact, steering left/right, emulated touch
@@ -253,16 +301,18 @@ CREDITS.md               CC0 vs CC BY 4.0 attribution
    helicopter fly + rotors, engine-fail → explosion → recovery, traffic collision avoidance,
    expanded bounds, districts + MultiMesh, extended expressway cleanliness, mini-map active,
    expanded traffic, district ground + shoreline, joystick up→forward, joystick left→strafe,
-   점프 button, attack tap single shot, attack long-press aim → release shot, day/sunset/night lighting).
-4. Exports a **signed release APK** `HelloCity-v0.3.1.apk` (arm64-v8a) with `--export-release`,
-   uploads it as the `HelloCity-v0.3.1-apk` artifact and attaches it to the `v0.3.1` GitHub Release.
+   점프 button, attack tap single shot, attack long-press aim → release shot, day/sunset/night lighting,
+   smartphone 5 apps, vehicle catalog + 18-car traffic, night vehicle lights + light bars, sound manager,
+   traffic signals stop & go).
+4. Exports a **signed release APK** `HelloCity-v0.4.0.apk` (arm64-v8a) with `--export-release`,
+   uploads it as the `HelloCity-v0.4.0-apk` artifact and attaches it to the `v0.4.0` GitHub Release.
 
 Local rebuild (same as CI):
 
 ```bash
 godot --headless --path . --import
 godot --headless --path . -- --selftest --touch-ui
-godot --headless --path . --export-release "Android" dist/HelloCity-v0.3.1.apk
+godot --headless --path . --export-release "Android" dist/HelloCity-v0.4.0.apk
 ```
 
 > **Release keystore note:** `android/hellocity-release.keystore` (alias `hellocity`) is a
@@ -270,18 +320,18 @@ godot --headless --path . --export-release "Android" dist/HelloCity-v0.3.1.apk
 > services. It is committed to this repo (password `hellocity-release`). If Hello City is ever
 > published on Google Play, generate a new private keystore outside the repo before the first upload.
 
-## Self-test output (headless, Godot 4.3.stable, v0.3.1, `-- --selftest --touch-ui`)
+## Self-test output (headless, Godot 4.3.stable, v0.4.0, `-- --selftest --touch-ui`)
 
 ```
-[SELFTEST] buildings=624 props=228 vehicles=10 officers=4 peds=8 traffic=7 pillars=39 pillars_skipped=8 building_rects=624
+[SELFTEST] buildings=624 props=224 vehicles=25 officers=4 peds=8 traffic=18 pillars=39 pillars_skipped=8 building_rects=624
 [SELFTEST] PASS T1 player_grounded  y=0.16 on_floor=true
 [SELFTEST] PASS T2 walk  dist=6.04
-[SELFTEST] PASS T3 aim_pose  before=(-0.252075, -0.942498, -0.219444) after=(0.318823, 0.049816, 0.946504)
+[SELFTEST] PASS T3 aim_pose  before=(-0.252085, -0.942499, -0.219429) after=(0.318823, 0.049816, 0.946504)
 [SELFTEST] PASS T4 shoot_hits_officer  shots 0->1 officer_hp 100.0->66.0
 [SELFTEST] PASS T5 drive  kmh=70.7
 [SELFTEST] PASS T6 overpass_ramp  y 0.19 -> 8.05 at x=-277.3
 [SELFTEST] PASS T7 night_toggle  sun_energy=0.30 street_lights=true
-[SELFTEST] PASS T8 officer_combat  state=2 shots=5 player_hp 100.0->63.5
+[SELFTEST] PASS T8 officer_combat  state=2 shots=5 player_hp 100.0->77.2
 [SELFTEST] PASS T9 officer_down  state=3 down_count=1
 [SELFTEST] PASS T10 pillars_clean  pillars=39 bad=0 skipped=8
 [SELFTEST] PASS T11 buildings_no_overlap  overlaps=0
@@ -291,50 +341,65 @@ godot --headless --path . --export-release "Android" dist/HelloCity-v0.3.1.apk
 [SELFTEST] PASS T15 police_cars_grounded   v0:0.020 v1:0.050 v2:0.020 v3:0.020
 [SELFTEST] PASS T16 steering_left_right  left: heading 1.57->2.27 z 75.0->73.7 | right: heading ->0.89 z 75.0->76.2
 [SELFTEST] PASS T17 touch_buttons_deadzone  emulate_mouse=true night_btn_tap=true emu_ignored=true screen_tap_once=true deadzone_zero=true drag_nonzero=true drag_up_plus_y=true release_zero=true
-[SELFTEST] PASS T18 idle_legs_stop  stand_foot_drift=0.0000 standing=true walk_foot_move=39.760 has_stand=true
+[SELFTEST] PASS T18 idle_legs_stop  stand_foot_drift=0.0000 standing=true walk_foot_move=39.836 has_stand=true
 [SELFTEST] PASS T19 rooftop_elevator  prompt_up=true prompt_down=true roof_y=60.22 on_floor=true near_roof=true ground_y=0.16 uses=2
-[SELFTEST] PASS T20 helicopter_fly  near=true entered=true alt=9.6 moved=13.2 main_rotor=77.5 tail_rotor=143.1 flight_hud=true
-[SELFTEST] PASS T21 engine_fail_explosion_recovery  light_pre=true state_fail=2 smoke_spark=true exploded=true wreck=3 flash=8.1 dead=true override=true alive=true near_respawn=true heli_back=true t_explode=0.8
-[SELFTEST] PASS T22 traffic_collision_avoidance  min_dist=6.3 overlaps=0 crossed(x=true z=true) follow_gap=6.4 stopped=true
+[SELFTEST] PASS T20 helicopter_fly  near=true entered=true alt=9.8 moved=13.2 main_rotor=77.5 tail_rotor=143.1 flight_hud=true
+[SELFTEST] PASS T21 engine_fail_explosion_recovery  light_pre=true state_fail=2 smoke_spark=true exploded=true wreck=3 flash=8.6 dead=true override=true alive=true near_respawn=true heli_back=true t_explode=0.8
+[SELFTEST] PASS T22 traffic_collision_avoidance  min_dist=6.3 overlaps=0 crossed(x=true z=true) follow_gap=11.5 stopped=true
 [SELFTEST] PASS T23 expanded_bounds  playable=420 road_extent=420 ring_rects=4 heli_bound=460 player_bound=470
 [SELFTEST] PASS T24 districts_multimesh  ocean=[P: (-950, 360), S: (1900, 640)] park=586x115 beach_h=42 board_h=11 water=4 outer_bld=388 outer_mm=7 mm_trees=51 park_trees=12 bw_palms=35 lamps=114 mm_tris=297426
 [SELFTEST] PASS T25 overpass_extension_clean  span=340 h(0)=8.00 h(300)=7.73 pillars=39 skipped=8 bad_pillars=0 outer_on_road=0
 [SELFTEST] PASS T26 minimap_active  visible=true base_tex=true updated=true world=[P: (-470, -450), S: (940, 940)] player_px=(96.29787, 85.95744) station_px=(94, 100.1277) helis=2
-[SELFTEST] PASS T27 traffic_expanded  traffic=7 coastal_limits=[-410,410] ring_limits=[-181,181] moved_coastal=14.0 moved_ring=11.2 overlaps=0
+[SELFTEST] PASS T27 traffic_expanded  traffic=18 coastal_limits=[-410,410] ring_limits=[-181,181] moved_coastal=13.8 moved_ring=11.0 overlaps=0
 [SELFTEST] PASS T28 district_ground_shore   park(y=0.16 floor=true) beach(y=0.13 floor=true) boardwalk(y=0.34 floor=true) shore_z=353.0
 [SELFTEST] PASS T29 joystick_up_forward  move_vec=(0.00,0.83) fwd=1.74 side=0.00 look_leak=0.000 released=(0, 0) active=false stop_drift=0.000 joy_rect=[P: (22, 1028), S: (230, 230)]
-[SELFTEST] PASS T30 joystick_left_strafe  move_vec=(-0.83,-0.00) left=-1.74 fwd_drift=0.00 look_leak=0.000 released=(0, 0)
+[SELFTEST] PASS T30 joystick_left_strafe  move_vec=(-0.83,-0.00) left=-1.68 fwd_drift=0.00 look_leak=0.000 released=(0, 0)
 [SELFTEST] PASS T31 touch_button_jump  jump_y 0.16->1.39 airborne=true landed=true
 [SELFTEST] PASS T32 attack_tap_fires_once  shots 1 -> hold 1 -> release 2 -> after 2 (aim_short=false)
 [SELFTEST] PASS T33 attack_hold_aim_release_fire  aim_while_held=true btn_aim_held=true label=조준 highlight=true | shots hold 2 -> release 3 -> after 3 | aim_off=true
 [SELFTEST] PASS T34 day_sunset_night_lighting  day: lamp_e=0.00 | sunset: lamp_e=1.07 win_e=0.91 pool_e=0.84 early=true late=false | night: lamp_e=3.30 win_e=2.30 pool_e=2.60 early=true late=true pool_visible=true pool_max_dist=87.2 | lamps=141 windows=5080+4216
-[SELFTEST] render_budget mesh_instances=1014 triangles=1994929 multimesh_triangles=297426 total_triangles=2292355
-[SELFTEST] RESULT 34/34
+[SELFTEST] PASS T35 smartphone_5apps  open=true ctrls_hidden=true weather=true/true travel(police=0.4m/true harbor=true) garage=true[summoned=3 min_d=8.2 grounded=true] camera=true settings=true close=true photo=flash
+[SELFTEST] PASS T36 vehicle_catalog_traffic  catalog=24 distinct_models=20 new_tevy=10/10 traffic=18 traffic_types=9 overlaps=0 | sizes: bus=12.4 sedan=4.9 pickup=5.3 ambulance=7.3 | parked+summoned=28 bad=[]
+[SELFTEST] PASS T37 vehicle_lights_night  day: head=0.00 tail=0.06 traffic_head=0.00 beams=0 | night: head=2.60 tail=1.36 traffic_head=2.20 traffic_tail=2.00 beams=8 energy=3.2 max_d=77.5 | brake: braking=true tail=2.10 | lightbar a=[3.2,0.1] b=[0.1,3.2]
+[SELFTEST] PASS T38 sound_manager_wavs  loaded=7/7 missing=[] loops=3 one_shots=4 mute=false bus_mute_ok=true restore=true triggers_ok=true engine_loop=true heli_loop=true | footstep=0.16s gunshot=0.38s shutter=0.17s engine_loop=1.50s heli_loop=1.20s city_ambient=4.00s ui_tap=0.06s
+[SELFTEST] PASS T39 traffic_signals_stop_go  signals=4 state x:green→yellow→red (z=green) lamps g=3.4 y=3.4 r=3.4 dim=0.06 | red: x=-51.5 speed=0.0 front_gap=2.2 brake_tail=2.0 behind_gap=7.3 overlaps=0 | green: x=-42.4 speed=9.5
+[SELFTEST] render_budget mesh_instances=1697 triangles=2033961 multimesh_triangles=297426 total_triangles=2331387
+[SELFTEST] RESULT 39/39
 [SELFTEST] hud_time=day
 ```
 
-## Known limits (v0.3.1)
+## Known limits (v0.4.0)
 
 - Built and verified **headlessly in the cloud** (import, scripts, physics, self-test, APK signature).
-  On-device frame rate on the Galaxy S26 has **not** been measured yet — do not assume 60 fps until
-  it runs on the phone. The build is arm64-v8a only.
+  On-device frame rate, touch feel, sound loudness/mix and the night-light look on the Galaxy S26
+  have **not** been measured yet — do not assume 60 fps until it runs on the phone. arm64-v8a only.
+- **Phone camera**: the headless self-test verifies the shutter flow (HUD hides → flash + shutter
+  sound → HUD restores → `촬영 완료!`); the actual PNG capture (`user://shots/hellocity_*.png`) only
+  runs with a real renderer and has not been checked on a device yet. If capture fails it falls back
+  to flash + sound with no crash.
+- **Traffic signals** exist at the 4 downtown intersections around x = ±40 only; other junctions
+  (x = ±100, ring / coastal junctions) are uncontrolled. No pedestrian signals and no turn phases;
+  cars stop/start kinematically (the red-light and spacing logic is in `traffic_car.gd`).
+- **Garage summon** picks the first clear flat spot in front of the player (distances 7.5 / 12 / 9.5 /
+  5.5 m × lateral offsets). If every candidate is blocked it falls back to directly in front of the
+  player (may overlap); only 3 summoned cars are kept at once.
+- **Vehicle sizes**: tevy.dev models keep metric dimensions (bus 12.4 m); the arcade handling uses
+  one speed/steering model for all cars, so the bus turns as tightly as the sedan.
+- **Sound**: all 7 WAVs are self-synthesized (274.7 KiB); pitch/volume curves are tuned numerically
+  and by ear on desktop only — device speaker latency/levels are unmeasured. No siren sound yet
+  (the police light bar flashes, but there is no audible siren).
+- Render budget: 1.70 k MeshInstance triangles 2.03 M + 0.30 M MultiMesh = **2.33 M raw**
+  (+0.4 % vs v0.3.1). Far MultiMesh layers carry `visibility_range_end` 440–560 m; window batches
+  360 m. Night-only window/lamp layers are hidden in daylight.
 - The ocean is a visual plane (no swimming / boats); helicopters may land on the invisible ground
   boundary above the bay, and the walking player / cars are stopped at the shoreline.
-- Render budget: 1.99 M MeshInstance triangles + 0.30 M MultiMesh triangles = **2.29 M raw**
-  (+29.9k vs v0.3.0: 9,296 window quads ≈ 18.6k tris + 141 lamp bulbs ≈ 7.9k tris — both hidden in
-  daylight). Far MultiMesh layers carry `visibility_range_end` 440–560 m; window batches 360 m.
-  If the S26 needs more headroom, lower the park plane-tree instances or outer building spacing first.
-- Night lighting verified numerically (emission energies / visibility toggles / pool placement) on
-  headless — actual on-device look (window density, lamp brightness) still needs a Galaxy S26 check.
-  Windows are placed from a height-sliced model silhouette, not from sampled wall triangles; on
-  strongly sculpted facades a few quads may sit a few centimetres off the wall (never inside it).
-- Controls: the unified 공격/조준 button fires once per tap and once per aim-release; holding does not
-  auto-fire (desktop left-mouse still auto-fires at 0.17 s cadence).
-- No audio yet; siren/rotor/explosion sounds are not implemented.
+- Night lighting windows are placed from a height-sliced model silhouette, not from sampled wall
+  triangles; on strongly sculpted facades a few quads may sit a few centimetres off the wall.
+- Controls: the unified 공격/조준 button fires once per tap and once per aim-release; holding does
+  not auto-fire (desktop left-mouse still auto-fires at 0.17 s cadence).
 - Traffic cars brake and separate kinematically (no rigid-body physics); traffic cars do not damage
   the player on contact.
-- The tree wind shader is height-based (it ignores tevy's `_WIND` mask attribute for size); trees
-  are visual only (no trunk collision).
+- The tree wind shader is height-based; trees are visual only (no trunk collision).
 - Rooftop access is on the central 60 m glass landmark only; other skyscrapers have no interior
   elevators.
 - The rigged police officer is the tevy CC0 citizen rig re-dressed with a navy tint + procedural cap.

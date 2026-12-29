@@ -12,7 +12,47 @@ const PedScript = preload("res://scripts/pedestrian.gd")
 const TrafficScript = preload("res://scripts/traffic_car.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const SelfTestScript = preload("res://scripts/selftest.gd")
+const SoundManagerScript = preload("res://scripts/sound_manager.gd")
+const TrafficLightScript = preload("res://scripts/traffic_light.gd")
 const MDL := "res://assets/models/"
+
+# v0.4.0 vehicle catalog — 24 garage entries over 20 distinct GLB models:
+#   4 police (Mint ×3 + tevy patrol), 10 new CC0 tevy.dev vehicles (LOD2, metric scale),
+#   6 CC0 sports cars. `tint` swaps the tevy `paint` material to a realistic body colour.
+const VEHICLE_CATALOG := [
+	{"id": "police_bw", "name": "경찰차 흑백", "kind": "경찰차", "model": "vehicles/police_bw.glb", "tint": Color(0, 0, 0, 0), "police": true},
+	{"id": "police_suv", "name": "경찰 SUV", "kind": "경찰차", "model": "vehicles/police_suv.glb", "tint": Color(0, 0, 0, 0), "police": true},
+	{"id": "police_patrol", "name": "순찰차", "kind": "경찰차", "model": "vehicles/police_patrol_tevy.glb", "tint": Color(0, 0, 0, 0), "police": true},
+	{"id": "police_future", "name": "미래형 경찰차", "kind": "경찰차", "model": "vehicles/police_futuristic.glb", "tint": Color(0, 0, 0, 0), "police": true},
+	{"id": "sedan_silver", "name": "패밀리 세단 실버", "kind": "세단", "model": "vehicles/tevy_sedan.glb", "tint": Color(0.62, 0.64, 0.67)},
+	{"id": "sedan_navy", "name": "패밀리 세단 네이비", "kind": "세단", "model": "vehicles/tevy_sedan.glb", "tint": Color(0.09, 0.13, 0.25)},
+	{"id": "sedan_white", "name": "패밀리 세단 화이트", "kind": "세단", "model": "vehicles/tevy_sedan.glb", "tint": Color(0.84, 0.85, 0.86)},
+	{"id": "hatch_white", "name": "해치백 화이트", "kind": "해치백", "model": "vehicles/tevy_hatchback.glb", "tint": Color(0.84, 0.85, 0.86)},
+	{"id": "hatch_green", "name": "해치백 딥그린", "kind": "해치백", "model": "vehicles/tevy_hatchback.glb", "tint": Color(0.10, 0.22, 0.16)},
+	{"id": "suv_black", "name": "SUV 블랙", "kind": "SUV", "model": "vehicles/tevy_suv.glb", "tint": Color(0.06, 0.065, 0.07)},
+	{"id": "suv_beige", "name": "SUV 베이지", "kind": "SUV", "model": "vehicles/tevy_suv.glb", "tint": Color(0.68, 0.62, 0.52)},
+	{"id": "taxi_yellow", "name": "옐로 택시", "kind": "택시", "model": "vehicles/tevy_taxi_yellow.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "taxi_city", "name": "도시 택시", "kind": "택시", "model": "vehicles/tevy_taxi.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "van_delivery", "name": "배달 밴", "kind": "밴", "model": "vehicles/tevy_van.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "pickup", "name": "픽업트럭", "kind": "픽업", "model": "vehicles/tevy_pickup.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "muscle_burgundy", "name": "머슬카 버건디", "kind": "머슬카", "model": "vehicles/tevy_muscle.glb", "tint": Color(0.34, 0.08, 0.10)},
+	{"id": "bus_city", "name": "시내버스", "kind": "버스", "model": "vehicles/tevy_bus.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "ambulance", "name": "앰뷸런스", "kind": "긴급차", "model": "vehicles/tevy_ambulance.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "sports_bluehour", "name": "스포츠카 블루아워", "kind": "스포츠카", "model": "vehicles/sports_bluehour.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "sports_broadside", "name": "스포츠카 브로드사이드", "kind": "스포츠카", "model": "vehicles/sports_broadside.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "sports_longnote", "name": "스포츠카 롱노트", "kind": "스포츠카", "model": "vehicles/sports_longnote.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "sports_quickstep", "name": "스포츠카 퀵스텝", "kind": "스포츠카", "model": "vehicles/sports_quickstep.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "sports_skipjack", "name": "스포츠카 스킵잭", "kind": "스포츠카", "model": "vehicles/sports_skipjack.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "sports_windshift", "name": "스포츠카 윈드시프트", "kind": "스포츠카", "model": "vehicles/sports_windshift.glb", "tint": Color(0, 0, 0, 0)},
+]
+
+const QUICK_TRAVEL := {
+	"police": {"pos": Vector3(0.0, 0.6, 21.0), "yaw": PI, "name": "경찰서"},
+	"park": {"pos": Vector3(0.0, 0.6, -224.0), "yaw": 0.0, "name": "센트럴 파크"},
+	"harbor": {"pos": Vector3(0.0, 0.75, 312.0), "yaw": PI, "name": "해변 부두"},
+	"rooftop": {"pos": Vector3.ZERO, "yaw": 0.0, "name": "옥상 전망대"},
+}
+
 const CHARACTERS := [
 	"characters/citizen_hiker.glb",
 	"characters/citizen_cyclist.glb",
@@ -33,12 +73,25 @@ var world
 var env_ctrl
 var player
 var hud
+var sound
+var phone
 var vehicles: Array = []
 var helicopters: Array = []
 var officers: Array = []
 var pedestrians: Array = []
 var traffic: Array = []
 var guards: Array = []
+var traffic_signals: Array = []
+var traffic_signals_enabled: bool = true
+var summoned_vehicles: Array = []
+var vehicle_catalog: Array = VEHICLE_CATALOG
+var headlight_pool: Array = []
+var headlight_pool_active: int = 0
+var _light_pool_timer: float = 0.0
+var _last_night_level: float = -1.0
+var quick_travel_count: int = 0
+var last_travel_key: String = ""
+var summon_count: int = 0
 var wanted: int = 0
 var heat: float = 0.0
 var selftest_running: bool = false
@@ -63,6 +116,12 @@ func _ready() -> void:
 	env_ctrl.setup(world.night_lights, world)
 	env_ctrl.time_changed.connect(_on_time_changed)
 
+	sound = SoundManagerScript.new()
+	add_child(sound)
+	sound.setup()
+
+	_setup_traffic_signals()
+	_setup_headlight_pool()
 	_spawn_vehicles()
 	_spawn_helicopters()
 	_spawn_officers()
@@ -76,6 +135,7 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(self)
+	phone = hud.phone
 	hud.set_time(env_ctrl.current)
 	hud.set_health(player.hp, player.max_hp)
 	hud.set_wanted(0)
@@ -134,14 +194,57 @@ func _setup_input() -> void:
 # Spawning
 # ---------------------------------------------------------------------------
 
-func _spawn_vehicle(model_path: String, pos: Vector3, yaw: float, is_player_car: bool = false):
+func _setup_traffic_signals() -> void:
+	# 4 working signals at the two downtown cross-street intersections (x = -40 and x = +40)
+	# where the E-W avenue lanes (z = ±8.7) cross the N-S cross-street lanes (x = ∓43.2 / ∓36.8).
+	var defs := [
+		{"c": Vector2(-40.0, 10.5), "box": [-46.0, -34.0, 6.0, 15.0], "ma": Vector3(-47.2, 0.16, 16.4), "ax": "x", "mb": Vector3(-32.8, 0.18, 4.6), "bz": "z"},
+		{"c": Vector2(-40.0, -10.5), "box": [-46.0, -34.0, -15.0, -6.0], "ma": Vector3(-47.2, 0.18, -4.6), "ax": "x", "mb": Vector3(-32.8, 0.16, -16.4), "bz": "z"},
+		{"c": Vector2(40.0, 10.5), "box": [34.0, 46.0, 6.0, 15.0], "ma": Vector3(32.8, 0.16, 16.4), "ax": "x", "mb": Vector3(47.2, 0.18, 4.6), "bz": "z"},
+		{"c": Vector2(40.0, -10.5), "box": [34.0, 46.0, -15.0, -6.0], "ma": Vector3(32.8, 0.18, -4.6), "ax": "x", "mb": Vector3(47.2, 0.16, -16.4), "bz": "z"},
+	]
+	for d in defs:
+		var sig = TrafficLightScript.new()
+		add_child(sig)
+		var bx: Array = d["box"]
+		var masts := [
+			{"pos": d["ma"], "axis": String(d["ax"])},
+			{"pos": d["mb"], "axis": String(d["bz"])},
+		]
+		sig.setup(d["c"], float(bx[0]), float(bx[1]), float(bx[2]), float(bx[3]), masts)
+		traffic_signals.append(sig)
+
+
+func _setup_headlight_pool() -> void:
+	# shared pool of 8 SpotLight3D (4 cars × 2 beams, shadow off) — repositioned every 0.25 s to the
+	# player's vehicle + nearest 3 vehicles/traffic cars. No per-vehicle spotlight nodes exist.
+	for i in 8:
+		var sp := SpotLight3D.new()
+		sp.name = "HeadBeam_%d" % i
+		sp.light_color = Color(1.0, 0.94, 0.82)
+		sp.light_energy = 3.2
+		sp.spot_range = 30.0
+		sp.spot_angle = 32.0
+		sp.spot_angle_attenuation = 1.2
+		sp.spot_attenuation = 1.0
+		sp.shadow_enabled = false
+		sp.visible = false
+		add_child(sp)
+		headlight_pool.append(sp)
+
+
+func _spawn_vehicle(model_path: String, pos: Vector3, yaw: float, is_player_car: bool = false, opts: Dictionary = {}):
 	var v = VehicleScript.new()
 	v.is_player_car = is_player_car
 	v.position = pos
 	v.rotation.y = yaw
 	add_child(v)
-	v.setup(self, model_path)
+	v.setup(self, model_path, opts)
 	v.snap_to_ground()
+	if v.lightbar_red_mat != null:
+		v.lightbar_offset = fposmod(absf(v.global_position.x) * 0.173 + absf(v.global_position.z) * 0.117, 1.0)
+	if env_ctrl != null:
+		v.set_light_night(env_ctrl.night_factor)
 	vehicles.append(v)
 	return v
 
@@ -170,6 +273,25 @@ func _spawn_vehicles() -> void:
 	]
 	for i in parked.size():
 		_spawn_vehicle(MDL + SPORTS[i % SPORTS.size()], parked[i][0], parked[i][1], false)
+
+	# v0.4.0 — new CC0 tevy.dev vehicles parked around downtown curbs, park, beach and residential roads
+	# [catalog id, x, z, yaw]
+	var extra_parked := [
+		["sedan_silver", -70.0, 78.2, PI * 0.5], ["hatch_white", -20.0, 78.2, PI * 0.5],
+		["suv_black", 20.0, 78.2, PI * 0.5], ["taxi_yellow", 70.0, 78.2, PI * 0.5],
+		["van_delivery", -70.0, -78.2, -PI * 0.5], ["pickup", 70.0, -78.2, -PI * 0.5],
+		["sedan_navy", -92.0, 322.5, 0.0], ["suv_beige", -84.0, 322.5, 0.0],
+		["hatch_green", 110.0, 322.5, PI], ["muscle_burgundy", 118.5, 322.5, PI],
+		["sedan_white", 158.0, -244.5, PI * 0.5], ["hatch_green", 166.0, -244.5, PI * 0.5],
+		["hatch_white", -150.0, -305.0, PI * 0.5], ["sedan_white", -142.0, -305.0, PI * 0.5],
+		["suv_black", 130.0, -305.0, PI * 0.5],
+	]
+	for ep in extra_parked:
+		var e := catalog_entry(String(ep[0]))
+		if e.is_empty():
+			continue
+		_spawn_vehicle(MDL + String(e["model"]), Vector3(float(ep[1]), 0.4, float(ep[2])), float(ep[3]), false, {
+			"tint": e.get("tint", Color(0, 0, 0, 0)), "police": bool(e.get("police", false))})
 
 
 func _spawn_officers() -> void:
@@ -240,25 +362,39 @@ func _spawn_pedestrians() -> void:
 
 
 func _spawn_traffic() -> void:
-	# 4 core ambient traffic cars (avenue + cross street) and 3 v0.3 cars covering the expanded map:
-	# Coastal Blvd (east + west) and the Hello Ring south loop.
+	# v0.4.0: 18 ambient traffic cars across the city — 10 new CC0 tevy.dev models with realistic
+	# colours (sedan / hatchback / SUV / taxi / van / pickup / muscle / bus) + the core lanes,
+	# Coastal Blvd, Hello Ring loop, cross street +40 and the outer north-south boulevard.
+	# Indices 0..6 keep the original v0.3 lanes/limits so T22/T27 stay valid.
+	# [catalog id, axis, lane, dir, speed, start_t, limit_lo, limit_hi]
 	var defs := [
-		[SPORTS[0], "x", 8.7, 1.0, 9.5, 0.15],
-		[SPORTS[1], "x", -8.7, -1.0, 8.6, 0.62],
-		[SPORTS[2], "z", -43.2, 1.0, 8.0, 0.30],
-		[SPORTS[3], "z", -36.8, -1.0, 7.6, 0.75],
-		[SPORTS[4], "x", 303.4, 1.0, 11.5, 0.12, -410.0, 410.0],
-		[SPORTS[5], "x", 296.6, -1.0, 10.8, 0.58, -410.0, 410.0],
-		[SPORTS[0], "x", 173.6, 1.0, 9.2, 0.24, -181.0, 181.0],
+		["sedan_silver", "x", 8.7, 1.0, 9.5, 0.15, 0.0, 0.0],
+		["suv_black", "x", -8.7, -1.0, 8.6, 0.62, 0.0, 0.0],
+		["hatch_white", "z", -43.2, 1.0, 8.0, 0.30, 0.0, 0.0],
+		["taxi_yellow", "z", -36.8, -1.0, 7.6, 0.75, 0.0, 0.0],
+		["van_delivery", "x", 303.4, 1.0, 11.5, 0.12, -410.0, 410.0],
+		["sedan_navy", "x", 296.6, -1.0, 10.8, 0.58, -410.0, 410.0],
+		["hatch_green", "x", 173.6, 1.0, 9.2, 0.24, -181.0, 181.0],
+		["taxi_city", "z", -43.2, 1.0, 8.4, 0.72, 0.0, 0.0],
+		["muscle_burgundy", "x", 8.7, 1.0, 9.0, 0.70, 0.0, 0.0],
+		["sedan_white", "x", -8.7, -1.0, 8.2, 0.20, 0.0, 0.0],
+		["pickup", "z", -36.8, -1.0, 8.8, 0.15, 0.0, 0.0],
+		["suv_beige", "z", 36.8, 1.0, 8.6, 0.40, 0.0, 0.0],
+		["sedan_silver", "z", 43.2, -1.0, 8.0, 0.85, 0.0, 0.0],
+		["van_delivery", "x", 303.4, 1.0, 10.5, 0.62, -410.0, 410.0],
+		["hatch_white", "x", 296.6, -1.0, 11.0, 0.05, -410.0, 410.0],
+		["suv_black", "x", 173.6, 1.0, 9.8, 0.70, -181.0, 181.0],
+		["sedan_navy", "x", 166.4, -1.0, 9.0, 0.35, -181.0, 181.0],
+		["bus_city", "z", 296.8, 1.0, 10.0, 0.25, -296.0, 296.0],
 	]
 	for i in defs.size():
 		var d = defs[i]
+		var e := catalog_entry(String(d[0]))
+		if e.is_empty():
+			continue
 		var t = TrafficScript.new()
 		add_child(t)
-		if d.size() >= 8:
-			t.setup(self, MDL + d[0], d[1], d[2], d[3], d[4], d[5], i, d[6], d[7])
-		else:
-			t.setup(self, MDL + d[0], d[1], d[2], d[3], d[4], d[5], i)
+		t.setup(self, MDL + String(e["model"]), d[1], d[2], d[3], d[4], d[5], i, d[6], d[7], e.get("tint", Color(0, 0, 0, 0)))
 		traffic.append(t)
 
 
@@ -405,6 +541,10 @@ func on_helicopter_exploded(_h, _pos: Vector3) -> void:
 # ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	_sync_vehicle_lights()
+	_update_headlight_pool(delta)
+	if sound != null:
+		sound.update_from_game(self)
 	# Wanted heat decay
 	if wanted > 0:
 		heat -= delta
@@ -464,10 +604,206 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_time_changed(preset: String) -> void:
 	if hud != null:
 		hud.set_time(preset)
-	var night := preset == "night"
+	_last_night_level = -1.0   # force _sync_vehicle_lights() to push the new env_ctrl.night_factor
+	if sound != null and sound.muted:
+		pass
+
+
+func catalog_entry(cid: String) -> Dictionary:
+	for e in vehicle_catalog:
+		if String(e["id"]) == cid:
+			return e
+	return {}
+
+
+func clear_wanted() -> void:
+	wanted = 0
+	heat = 0.0
+	if hud != null:
+		hud.set_wanted(0)
+	for o in officers:
+		if is_instance_valid(o):
+			o.reset_to_home()
+
+
+func quick_travel(key: String) -> bool:
+	if player == null or player.dead or not QUICK_TRAVEL.has(key):
+		return false
+	var info: Dictionary = QUICK_TRAVEL[key]
+	var dest: Vector3 = info["pos"]
+	if key == "rooftop":
+		if world.roof_info.is_empty() or not world.roof_info.has("elevator_roof"):
+			return false
+		dest = (world.roof_info["elevator_roof"] as Vector3) + Vector3(0.0, 0.15, 0.0)
+	# safe dismount first: car exit / grounded helicopter exit / airborne helicopter is set back on its pad
+	if player.driving != null:
+		player._exit_vehicle()
+	if player.piloting != null:
+		var h = player.piloting
+		if h.is_on_ground() and h.state == 1:
+			player._exit_helicopter(h)
+		else:
+			player.piloting = null
+			h.reset_to_pad()
+			player.collision_layer = player.LAYER_PLAYER
+			player.collision_mask = player.LAYER_WORLD
+			player.rig.visible = true
+			player.velocity = Vector3.ZERO
+			player.in_vehicle_cooldown = 0.5
+			if player.cam != null:
+				player.cam.make_current()
+			on_player_exited_helicopter(h)
+	quick_travel_count += 1
+	last_travel_key = key
+	if hud != null:
+		hud.fade_teleport(func(): _apply_quick_travel(dest, float(info["yaw"]), String(info["name"])))
+	else:
+		_apply_quick_travel(dest, float(info["yaw"]), String(info["name"]))
+	return true
+
+
+func _apply_quick_travel(dest: Vector3, target_yaw: float, label: String) -> void:
+	if player == null:
+		return
+	player.global_position = dest
+	player.velocity = Vector3.ZERO
+	player.yaw = target_yaw
+	player.rotation.y = target_yaw
+	player.pitch = -0.18
+	if player.cam_pivot != null:
+		player.cam_pivot.global_position = player.global_position + Vector3(0.0, 1.55, 0.0)
+	if hud != null:
+		hud.show_toast(label, 1.5)
+
+
+func _summon_spot_clear(cand: Vector3, fwd: Vector3) -> bool:
+	if player == null:
+		return false
+	var space := get_world_3d().direct_space_state
+	var from := Vector3(cand.x, cand.y + 3.0, cand.z)
+	var to := Vector3(cand.x, cand.y - 3.0, cand.z)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return false
+	if (hit["normal"] as Vector3).y < 0.80:
+		return false
+	if absf(float(hit["position"].y) - player.global_position.y) > 2.5:
+		return false
+	# obstacle check ahead of the candidate spot
+	var o_from := cand + Vector3(0.0, 1.0, 0.0)
+	var o_to := o_from + fwd * 3.2
+	var q2 := PhysicsRayQueryParameters3D.create(o_from, o_to, 1)
+	if not space.intersect_ray(q2).is_empty():
+		return false
 	for v in vehicles:
 		if is_instance_valid(v):
-			v.set_night(night)
+			var dv: Vector3 = v.global_position - cand
+			if Vector2(dv.x, dv.z).length() < 3.7:
+				return false
+	for t in traffic:
+		if is_instance_valid(t):
+			var dt: Vector3 = t.global_position - cand
+			if Vector2(dt.x, dt.z).length() < 4.2:
+				return false
+	return true
+
+
+func _find_summon_spot() -> Dictionary:
+	if player == null:
+		return {}
+	var pyaw: float = player.yaw
+	var fwd := Vector3(-sin(pyaw), 0.0, -cos(pyaw))
+	var right := Vector3(cos(pyaw), 0.0, -sin(pyaw))
+	var origin: Vector3 = player.global_position
+	for d in [7.5, 12.0, 9.5, 5.5]:
+		for lat in [0.0, 3.4, -3.4, 6.8, -6.8]:
+			var cand: Vector3 = origin + fwd * float(d) + right * float(lat)
+			cand = Vector3(cand.x, origin.y, cand.z)
+			if _summon_spot_clear(cand, fwd):
+				return {"pos": cand + Vector3(0.0, 0.45, 0.0), "yaw": pyaw + PI}
+	var fb: Vector3 = origin + fwd * 7.5
+	return {"pos": Vector3(fb.x, origin.y + 0.5, fb.z), "yaw": pyaw + PI}
+
+
+func summon_vehicle(cid: String):
+	var e := catalog_entry(cid)
+	if e.is_empty() or player == null:
+		return null
+	var spot := _find_summon_spot()
+	if spot.is_empty():
+		return null
+	var v = _spawn_vehicle(MDL + String(e["model"]), spot["pos"], float(spot["yaw"]), false, {
+		"tint": e.get("tint", Color(0, 0, 0, 0)), "police": bool(e.get("police", false))})
+	summoned_vehicles.append(v)
+	while summoned_vehicles.size() > 3:
+		var old = summoned_vehicles.pop_front()
+		if is_instance_valid(old):
+			if player != null and player.driving == old:
+				player._exit_vehicle()
+			vehicles.erase(old)
+			old.queue_free()
+	summon_count += 1
+	return v
+
+
+func _sync_vehicle_lights() -> void:
+	var lvl: float = env_ctrl.night_factor if env_ctrl != null else 0.0
+	if absf(lvl - _last_night_level) < 0.004:
+		return
+	_last_night_level = lvl
+	for v in vehicles:
+		if is_instance_valid(v):
+			v.set_light_night(lvl)
+	for t in traffic:
+		if is_instance_valid(t):
+			t.set_light_night(lvl)
+
+
+func _update_headlight_pool(delta: float) -> void:
+	_light_pool_timer -= delta
+	if _light_pool_timer > 0.0:
+		return
+	_light_pool_timer = 0.25
+	var on: bool = env_ctrl != null and env_ctrl.night_factor > 0.18
+	if not on:
+		for sp in headlight_pool:
+			sp.visible = false
+		headlight_pool_active = 0
+		return
+	var focus: Vector3 = player.global_position if player != null else Vector3.ZERO
+	var chosen: Array = []
+	if player != null and player.driving != null and is_instance_valid(player.driving):
+		chosen.append(player.driving)
+	var cands: Array = []
+	for v in vehicles:
+		if not is_instance_valid(v) or (player != null and v == player.driving):
+			continue
+		cands.append([v, v.global_position.distance_to(focus)])
+	for t in traffic:
+		if is_instance_valid(t):
+			cands.append([t, t.global_position.distance_to(focus)])
+	cands.sort_custom(func(a, b): return float(a[1]) < float(b[1]))
+	for c in cands:
+		if chosen.size() >= 4:
+			break
+		if float(c[1]) < 95.0:
+			chosen.append(c[0])
+	var idx := 0
+	for car in chosen:
+		for side in [-1.0, 1.0]:
+			if idx >= headlight_pool.size() or idx >= 8:
+				break
+			var sp: SpotLight3D = headlight_pool[idx]
+			sp.global_transform = car.headlight_local_xform(side)
+			sp.light_energy = 3.2
+			sp.visible = true
+			idx += 1
+	for j in range(idx, headlight_pool.size()):
+		var sp2: SpotLight3D = headlight_pool[j]
+		sp2.visible = false
+		sp2.light_energy = 0.0
+	headlight_pool_active = idx
 
 
 func add_wanted(n: int) -> void:
@@ -497,7 +833,7 @@ func on_player_entered_vehicle(veh) -> void:
 	if hud != null:
 		hud.set_interact("하차 · E")
 		hud.set_enter_button_label("하차")
-		veh.set_night(env_ctrl.current == "night")
+		veh.set_light_night(env_ctrl.night_factor if env_ctrl != null else 0.0)
 
 
 func on_player_exited_vehicle(_veh) -> void:

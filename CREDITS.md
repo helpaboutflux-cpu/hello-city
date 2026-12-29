@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.2.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.4.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -38,6 +38,26 @@ theme of Hello City.
 | `trees/tevy_plane_tree.glb` | https://tevy.dev/models/plane-tree (LOD1, 20,272 tris, 22.4 m tall mature London plane street tree) |
 | `trees/tevy_plane_tree_lod2.glb` | https://tevy.dev/models/plane-tree (LOD2, 4,736 tris — secondary-street distance trees) |
 | `vehicles/helicopter_light.glb` | https://tevy.dev/models/light-helicopter (LOD1, 21,926 tris, 9.8 m long, 10.4 m three-blade main rotor + tail rotor; separate `main_rotor` / `tail_rotor` parts spun in game) |
+
+### tevy.dev — CC0 1.0 · v0.4.0 new vehicle fleet (https://tevy.dev/models)
+Downloaded as LOD2 GLBs (lowest-poly LOD, 3.2k–7.6k tris each) from `https://tevy.dev/models/<slug>/v1/lod2.glb`,
+normalized with gltf-transform (`copy` → `ktxdecompress` → `dequantize`) exactly like the v0.2 tevy assets.
+Colour variants are made in-engine by tinting each model's `paint` material (the GLB files are unchanged).
+
+| In-game file | Source slug | LOD2 size | Tris | In-game length |
+|---|---|---|---|---|
+| `vehicles/tevy_sedan.glb` | `family-sedan` (Family Sedan) | 122.7 KB | 5,632 | 4.9 m |
+| `vehicles/tevy_hatchback.glb` | `hatchback` (Five-Door Hatchback) | 77.4 KB | 4,086 | 4.1 m |
+| `vehicles/tevy_suv.glb` | `suv` (Mid-Size SUV) | 73.4 KB | 3,581 | 4.65 m |
+| `vehicles/tevy_taxi.glb` | `city-taxi` (City Taxi) | 113.5 KB | 4,215 | 4.7 m |
+| `vehicles/tevy_taxi_yellow.glb` | `yellow-taxi` (Yellow Taxi Cab) | 77.1 KB | 3,408 | 5.05 m |
+| `vehicles/tevy_van.glb` | `delivery-van` (High-Roof Delivery Van) | 66.9 KB | 3,253 | 5.95 m |
+| `vehicles/tevy_pickup.glb` | `pickup-truck` (Crew-Cab Pickup) | 110.6 KB | 3,903 | 5.3 m |
+| `vehicles/tevy_muscle.glb` | `muscle-car` (Muscle Car) | 116.1 KB | 4,939 | 4.9 m |
+| `vehicles/tevy_bus.glb` | `city-bus` (Low-Floor City Bus) | 95.6 KB | 4,036 | 12.4 m |
+| `vehicles/tevy_ambulance.glb` | `ambulance` (Ambulance) | 249.5 KB | 5,362 | 7.3 m |
+
+All ten models are CC0 1.0 (no attribution required; credited here for clarity).
 
 ### Grab3D — CC0 1.0 (https://grab3d.com/models/nature/)
 | In-game file | Source | Notes |
@@ -101,4 +121,10 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   plane-tree source carries a `_WIND` custom attribute and `COLOR_0` wind mask; the in-game shader
   is a lightweight height-based approximation that runs on the GPU (GL Compatibility friendly).
 - Mint GLBs are standard glTF 2.0 (2048px JPEG); they are resized to 1024px for the APK.
-- All audio in the game (none yet) — not applicable.
+- **v0.4.0 audio**: every sound is synthesized from scratch by `tools/gen_audio.py` (Python standard
+  library only: `wave`, `math`, `random`, `struct`) — `assets/audio/{footstep,gunshot,shutter,engine_loop,heli_loop,city_ambient,ui_tap}.wav`,
+  16-bit PCM mono, 274.7 KiB total. No third-party samples, no external audio licence obligations.
+- **v0.4.0 new vehicle GLBs**: tevy.dev LOD2 files decoded from `EXT_meshopt_compression` +
+  `KHR_texture_basisu`/`KHR_mesh_quantization` to plain glTF 2.0; the ambulance keeps its 3 small
+  embedded PNGs (~150 KB), the other nine carry only a normal-map PNG each. Total ~1.8 MB before
+  Godot import.

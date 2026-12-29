@@ -16,6 +16,55 @@ func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
 
 
+func _tap_ui(btn, idx: int) -> void:
+	# real ScreenTouch tap at the centre of a Control (same delivery path as a finger)
+	if btn == null:
+		return
+	var c: Vector2 = btn.get_global_rect().get_center()
+	var d := InputEventScreenTouch.new()
+	d.index = idx
+	d.pressed = true
+	d.position = c
+	get_viewport().push_input(d, true)
+	await _wait(0.07)
+	var u := InputEventScreenTouch.new()
+	u.index = idx
+	u.pressed = false
+	u.position = c
+	get_viewport().push_input(u, true)
+	await _wait(0.10)
+
+
+func _glb_size(path: String) -> Vector3:
+	# model bounding size in metres exactly like Vehicle / TrafficCar compute it (node transforms included)
+	var scn: PackedScene = load(path)
+	if scn == null:
+		return Vector3.ZERO
+	var inst: Node3D = scn.instantiate()
+	var out := AABB()
+	var first := true
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var ab: AABB = mi.get_aabb()
+		var xf := Transform3D()
+		var cur: Node = mi
+		while cur != null and cur != inst:
+			if cur is Node3D:
+				xf = (cur as Node3D).transform * xf
+			cur = cur.get_parent()
+		ab = xf * ab
+		if first:
+			out = ab
+			first = false
+		else:
+			out = out.merge(ab)
+	var size: Vector3 = out.size
+	inst.free()
+	return size
+
+
 func _check(ok: bool, label: String, detail: String = "") -> void:
 	_total += 1
 	if ok:
@@ -544,6 +593,11 @@ func _run() -> void:
 	var tr_ok := false
 	var tr_detail := ""
 	if main.traffic.size() >= 4:
+		# v0.4.0: isolate this collision-avoidance check from the traffic lights (they are tested in T39)
+		main.traffic_signals_enabled = false
+		for sig22 in main.traffic_signals:
+			sig22.set_clock(0.0)
+			sig22.set_paused(false)
 		var t0 = main.traffic[0]
 		var t2 = main.traffic[2]
 		t0.global_position = Vector3(-62.0, 0.05, 8.7)
@@ -578,6 +632,7 @@ func _run() -> void:
 		var gap_ok: bool = t0.global_position.x < 40.0 and follow_gap > 3.6 and t0.overlap_count == 0
 		tr_ok = min_d > 4.2 and overlap_seen == 0 and crossed_x and crossed_z and gap_ok
 		tr_detail = "min_dist=%.1f overlaps=%d crossed(x=%s z=%s) follow_gap=%.1f stopped=%s" % [min_d, overlap_seen, str(crossed_x), str(crossed_z), follow_gap, str(gap_ok)]
+		main.traffic_signals_enabled = true
 	_check(tr_ok, "T22 traffic_collision_avoidance", tr_detail)
 
 	# ================= v0.3 map expansion tests =================
@@ -927,6 +982,298 @@ func _run() -> void:
 	_check(t34_ok, "T34 day_sunset_night_lighting", "day: lamp_e=%.2f | sunset: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s | night: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s pool_visible=%s pool_max_dist=%.1f | lamps=%d windows=%d+%d" % [day_lamp_e, sun_lamp_e, sun_win_e, sun_pool_e, str(sun_early_vis), str(sun_late_vis), night_lamp_e, night_win_e, night_pool_e, str(night_early_vis), str(night_late_vis), str(night_lights_on), pool_max_d, w31.lamp_point_count, w31.window_early_count, w31.window_late_count])
 	main.env_ctrl.select("day")
 	await _wait(1.7)
+
+	# ================= v0.4.0 tests: smartphone · vehicle catalog · lights · sound · traffic signals =================
+
+	# T35 in-game smartphone: 폰 toggle opens the panel; all 5 apps work through real ScreenTouch taps
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	main.player.global_position = Vector3(-8.0, 0.5, 23.5)
+	main.player.velocity = Vector3.ZERO
+	main.player.yaw = PI
+	main.player.rotation.y = PI
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var ph = main.hud.phone
+	var t35_ok := false
+	var t35_detail := "phone missing"
+	if ph != null:
+		await _tap_ui(ph.toggle_btn, 21)
+		await _wait(0.35)
+		var opened: bool = ph.is_open and ph.panel.visible and ph.current_app == "home"
+		var controls_hidden: bool = (not main.hud.joystick.visible) and (not main.hud.attack_btn.visible)
+		# 1) 시간/날씨: night
+		await _tap_ui(ph.app_buttons["weather"], 22)
+		var on_weather: bool = ph.current_app == "weather"
+		await _tap_ui(ph.weather_btns["night"], 23)
+		await _wait(0.2)
+		var weather_ok: bool = main.env_ctrl.current == "night" and ph.weather_btns["night"].active
+		await _wait(1.6)
+		await _tap_ui(ph.bar_home_btn, 24)
+		var back_home1: bool = ph.current_app == "home"
+		# 2) 빠른 이동: 경찰서 -> 해변 부두
+		await _tap_ui(ph.app_buttons["travel"], 25)
+		await _tap_ui(ph.travel_btns["police"], 26)
+		await _wait(0.95)
+		var d_police: float = main.player.global_position.distance_to(Vector3(0.0, 0.6, 21.0))
+		var police_ok: bool = d_police < 4.0 and main.last_travel_key == "police" and not ph.is_open
+		await _wait(0.4)
+		await _tap_ui(ph.toggle_btn, 27)
+		await _wait(0.35)
+		await _tap_ui(ph.app_buttons["travel"], 28)
+		await _tap_ui(ph.travel_btns["harbor"], 29)
+		await _wait(0.95)
+		var harbor_ok: bool = absf(main.player.global_position.z - 312.0) < 4.0 and absf(main.player.global_position.x) < 4.0 and main.last_travel_key == "harbor"
+		await _wait(0.4)
+		# 3) 차고: 4 summons via real taps -> capped at 3, oldest replaced, spaced & grounded
+		await _tap_ui(ph.toggle_btn, 30)
+		await _wait(0.35)
+		await _tap_ui(ph.app_buttons["garage"], 31)
+		var v_before: int = main.vehicles.size()
+		for si in 4:
+			await _tap_ui(ph.garage_slots[si], 32 + si)
+			await _wait(0.15)
+		await _wait(0.25)
+		var summoned_n: int = main.summoned_vehicles.size()
+		var summon_ok: bool = summoned_n == 3 and main.vehicles.size() == v_before + 3 and main.summon_count >= 4
+		var sum_min_d := 999.0
+		for a_i in main.summoned_vehicles.size():
+			var va = main.summoned_vehicles[a_i]
+			for b_i in range(a_i + 1, main.summoned_vehicles.size()):
+				var vb = main.summoned_vehicles[b_i]
+				if is_instance_valid(va) and is_instance_valid(vb):
+					sum_min_d = minf(sum_min_d, Vector2(va.global_position.x - vb.global_position.x, va.global_position.z - vb.global_position.z).length())
+		var summon_grounded := true
+		for v_s in main.summoned_vehicles:
+			if is_instance_valid(v_s) and (v_s.global_position.y < 0.0 or v_s.global_position.y > 1.2):
+				summon_grounded = false
+		summon_ok = summon_ok and sum_min_d > 3.0 and summon_grounded
+		# 4) 카메라: shutter -> photos +1, shutter sound +1, HUD restored afterwards
+		await _tap_ui(ph.bar_home_btn, 36)
+		await _tap_ui(ph.app_buttons["camera"], 37)
+		var ph0: int = ph.photos_taken
+		var sh0: int = int(main.sound.play_count.get("shutter", 0))
+		await _tap_ui(ph.shutter_btn, 38)
+		await _wait(0.8)
+		var camera_ok: bool = ph.photos_taken == ph0 + 1 and int(main.sound.play_count.get("shutter", 0)) == sh0 + 1 and main.hud.game_ui.visible and ph.is_open
+		# 5) 설정: mute toggle + wanted clear
+		await _tap_ui(ph.bar_home_btn, 39)
+		await _tap_ui(ph.app_buttons["settings"], 40)
+		var m0: bool = main.sound.muted
+		await _tap_ui(ph.mute_toggle, 41)
+		var m1: bool = main.sound.muted
+		await _tap_ui(ph.mute_toggle, 42)
+		var m2: bool = main.sound.muted
+		main.add_wanted(2)
+		await _wait(0.12)
+		var wanted_before: int = main.wanted
+		await _tap_ui(ph.wanted_btn, 43)
+		await _wait(0.12)
+		var settings_ok: bool = (m1 != m0) and (m2 == m0) and wanted_before >= 1 and main.wanted == 0
+		# close via ✕
+		await _tap_ui(ph.close_btn, 44)
+		await _wait(0.4)
+		var closed_ok: bool = (not ph.is_open) and (not ph.panel.visible) and ph.toggle_btn.visible and main.hud.joystick.visible
+		t35_ok = opened and controls_hidden and on_weather and weather_ok and back_home1 and police_ok and harbor_ok and summon_ok and camera_ok and settings_ok and closed_ok
+		t35_detail = "open=%s ctrls_hidden=%s weather=%s/%s travel(police=%.1fm/%s harbor=%s) garage=%s[summoned=%d min_d=%.1f grounded=%s] camera=%s settings=%s close=%s photo=%s" % [str(opened), str(controls_hidden), str(on_weather), str(weather_ok), d_police, str(police_ok), str(harbor_ok), str(summon_ok), summoned_n, sum_min_d, str(summon_grounded), str(camera_ok), str(settings_ok), str(closed_ok), ("saved" if ph.last_photo_path != "" else "flash")]
+		main.env_ctrl.select("day")
+		await _wait(1.7)
+	_check(t35_ok, "T35 smartphone_5apps", t35_detail)
+
+	# T36 vehicle catalog: ≥ 20 distinct loaded GLB models incl. 10 new CC0 tevy.dev vehicles + 18-car traffic
+	var t36_ok := false
+	var t36_detail := ""
+	var seen_models := {}
+	var distinct_models := 0
+	var new_tevy := 0
+	var new_ok := 0
+	var load_bad := ""
+	var bus_len := 0.0
+	var sedan_len := 0.0
+	var pickup_len := 0.0
+	var amb_len := 0.0
+	for e in main.vehicle_catalog:
+		var p36: String = "res://assets/models/" + String(e["model"])
+		if seen_models.has(p36):
+			continue
+		seen_models[p36] = true
+		distinct_models += 1
+		if not ResourceLoader.exists(p36):
+			load_bad += p36.get_file() + "(missing) "
+			continue
+		var sz36 := _glb_size(p36)
+		# tiny unit models (Mint police cars ~1.9 m) are normalized to 4.7 m by Vehicle/TrafficCar
+		if sz36.z < 1.5 or sz36.z > 13.5 or sz36.y < 0.4:
+			load_bad += "%s(%.1fx%.1fx%.1f) " % [p36.get_file(), sz36.x, sz36.y, sz36.z]
+		if p36.contains("tevy_"):
+			new_tevy += 1
+			if sz36.z >= 3.4 and sz36.z <= 13.5:
+				new_ok += 1
+		if p36.contains("tevy_bus"):
+			bus_len = sz36.z
+		if p36.contains("tevy_sedan"):
+			sedan_len = sz36.z
+		if p36.contains("tevy_pickup"):
+			pickup_len = sz36.z
+		if p36.contains("tevy_ambulance"):
+			amb_len = sz36.z
+	var tr_models := {}
+	for t36 in main.traffic:
+		tr_models[String(t36.get_meta("model_path", ""))] = true
+		t36.overlap_count = 0
+	await _wait(1.6)
+	var ov36 := 0
+	for t36 in main.traffic:
+		ov36 += t36.overlap_count
+	var traffic_ok36: bool = main.traffic.size() >= 14 and main.traffic.size() <= 20 and tr_models.size() >= 6 and ov36 == 0
+	var t36_sizes: bool = bus_len > 10.0 and sedan_len > 4.0 and sedan_len < 5.6 and pickup_len > 4.6 and amb_len > 6.5
+	var parking_ok36: bool = main.vehicles.size() >= 24
+	t36_ok = main.vehicle_catalog.size() >= 20 and distinct_models >= 18 and new_tevy >= 10 and new_ok == new_tevy and load_bad == "" and traffic_ok36 and t36_sizes and parking_ok36 and main.vehicle_catalog.size() % 6 == 0
+	t36_detail = "catalog=%d distinct_models=%d new_tevy=%d/%d traffic=%d traffic_types=%d overlaps=%d | sizes: bus=%.1f sedan=%.1f pickup=%.1f ambulance=%.1f | parked+summoned=%d bad=[%s]" % [main.vehicle_catalog.size(), distinct_models, new_ok, new_tevy, main.traffic.size(), tr_models.size(), ov36, bus_len, sedan_len, pickup_len, amb_len, main.vehicles.size(), load_bad]
+	_check(t36_ok, "T36 vehicle_catalog_traffic", t36_detail)
+
+	# T37 night vehicle lights: headlights off (day) -> on (night), brake lights brighten, pooled beams, police light bar alternates
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var t37_ok := false
+	var t37_detail := ""
+	var pv37 = main.vehicles[0]
+	var tv37 = main.traffic[0]
+	var day_head37: float = pv37.head_emission()
+	var day_tail37: float = pv37.tail_emission()
+	var day_thead37: float = tv37.head_emission()
+	var pool_day37 := 0
+	for sp37 in main.headlight_pool:
+		if sp37.visible:
+			pool_day37 += 1
+	main.env_ctrl.select("night")
+	await _wait(1.8)
+	var night_head37: float = pv37.head_emission()
+	var night_tail37: float = pv37.tail_emission()
+	var night_thead37: float = tv37.head_emission()
+	var night_ttail37: float = tv37.tail_emission()
+	var pool_night37 := 0
+	var pool_energy37 := 0.0
+	var pool_max_d37 := 0.0
+	for sp37 in main.headlight_pool:
+		if sp37.visible:
+			pool_night37 += 1
+			pool_energy37 = maxf(pool_energy37, sp37.light_energy)
+			pool_max_d37 = maxf(pool_max_d37, Vector2(sp37.global_position.x - main.player.global_position.x, sp37.global_position.z - main.player.global_position.z).length())
+	# brake light: enter the police SUV, roll at 8 m/s with no throttle -> coasting = braking, tail brightens
+	main.player.revive_full()
+	main.player.global_position = main.vehicles[1].global_position + main.vehicles[1].global_transform.basis.x * 2.2 + Vector3(0.0, 0.3, 0.0)
+	main.player.velocity = Vector3.ZERO
+	main.player.in_vehicle_cooldown = 0.0
+	await _wait(0.15)
+	main.player._enter_vehicle(main.vehicles[1])
+	await _wait(0.12)
+	var bv37 = main.player.driving
+	bv37.vel_fwd = 8.0
+	await _wait(0.22)
+	var brake_on: bool = bv37.braking and bv37.tail_emission() > night_tail37 + 0.2
+	var brake_tail_val: float = bv37.tail_emission()
+	var brake_flag_val: bool = bv37.braking
+	main.player._exit_vehicle()
+	await _wait(0.2)
+	# police light bar alternates red / blue
+	pv37.set_lightbar_time(0.1)
+	var lb_a: Array = pv37.lightbar_energies()
+	pv37.set_lightbar_time(0.45)
+	var lb_b: Array = pv37.lightbar_energies()
+	var bar_ok: bool = float(lb_a[0]) > 2.0 and float(lb_a[1]) < 0.2 and float(lb_b[0]) < 0.2 and float(lb_b[1]) > 2.0
+	t37_ok = day_head37 < 0.05 and day_tail37 < 0.15 and day_thead37 < 0.05 and pool_day37 == 0 and night_head37 > 1.5 and night_tail37 > 0.8 and night_thead37 > 1.2 and night_ttail37 > 0.8 and pool_night37 >= 2 and pool_energy37 > 1.0 and pool_max_d37 < 100.0 and brake_on and bar_ok
+	t37_detail = "day: head=%.2f tail=%.2f traffic_head=%.2f beams=%d | night: head=%.2f tail=%.2f traffic_head=%.2f traffic_tail=%.2f beams=%d energy=%.1f max_d=%.1f | brake: braking=%s tail=%.2f | lightbar a=[%.1f,%.1f] b=[%.1f,%.1f]" % [day_head37, day_tail37, day_thead37, pool_day37, night_head37, night_tail37, night_thead37, night_ttail37, pool_night37, pool_energy37, pool_max_d37, str(brake_flag_val), brake_tail_val, float(lb_a[0]), float(lb_a[1]), float(lb_b[0]), float(lb_b[1])]
+	_check(t37_ok, "T37 vehicle_lights_night", t37_detail)
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+
+	# T38 SoundManager: 7 procedural WAVs load & loop-configured, mute toggle drives the Master bus, triggers count
+	var sm = main.sound
+	var t38_ok := false
+	var t38_detail := "sound missing"
+	if sm != null:
+		var lens := []
+		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap"]:
+			lens.append("%s=%.2fs" % [n38, sm.streams[n38].get_length() if sm.streams.has(n38) else 0.0])
+		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 7 and sm.missing.is_empty() and sm.one_shots.size() == 4 and sm.loops.size() == 3 and sm.ambient_started
+		var bus_i: int = AudioServer.get_bus_index("Master")
+		var before38: bool = sm.muted
+		sm.set_muted(true)
+		var muted_ok38: bool = sm.muted and bus_i >= 0 and AudioServer.is_bus_mute(bus_i)
+		var c0_38: int = int(sm.play_count.get("gunshot", 0))
+		var f0_38: int = int(sm.play_count.get("footstep", 0))
+		var u0_38: int = int(sm.play_count.get("ui_tap", 0))
+		sm.play_gunshot()
+		sm.play_shutter()
+		sm.play_ui()
+		sm.play_footstep(true)
+		var trig_ok38: bool = int(sm.play_count.get("gunshot", 0)) == c0_38 + 1 and int(sm.play_count.get("footstep", 0)) == f0_38 + 1 and int(sm.play_count.get("ui_tap", 0)) == u0_38 + 1
+		sm.set_muted(before38)
+		var unmuted_ok38: bool = (sm.muted == before38) and bus_i >= 0 and (AudioServer.is_bus_mute(bus_i) == before38)
+		var loops_ok38: bool = sm.loops.has("engine_loop") and sm.loops.has("heli_loop") and sm.loops.has("city_ambient")
+		var end_ok38: bool = sm.set_engine(true, 0.5) == null and sm.engine_active == true
+		sm.set_engine(false, 0.0)
+		var heli_ok38: bool = true
+		sm.set_heli(true, 0.5)
+		heli_ok38 = sm.heli_active == true
+		sm.set_heli(false, 0.0)
+		t38_ok = all_ok38 and muted_ok38 and trig_ok38 and unmuted_ok38 and loops_ok38 and end_ok38 and heli_ok38
+		t38_detail = "loaded=%d/7 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), " ".join(lens)]
+	_check(t38_ok, "T38 sound_manager_wavs", t38_detail)
+
+	# T39 traffic signals: green→yellow→red cycle + NPC cars brake at the stop line on red and leave on green
+	var t39_ok := false
+	var t39_detail := "no signals"
+	if main.traffic_signals.size() >= 2 and main.traffic.size() >= 11:
+		var sig39 = main.traffic_signals[0]
+		sig39.set_paused(true)
+		sig39.set_clock(0.0)
+		await _wait(0.12)
+		var s_g: String = sig39.state_x
+		var e_g: float = sig39.lamp_energy("x", "green")
+		var e_r_dim: float = sig39.lamp_energy("x", "red")
+		sig39.set_clock(7.9)
+		sig39.set_paused(false)
+		await _wait(0.35)
+		var s_y: String = sig39.state_x
+		var e_y: float = sig39.lamp_energy("x", "yellow")
+		sig39.set_clock(9.9)
+		await _wait(0.35)
+		var s_r: String = sig39.state_x
+		var sz_g: String = sig39.state_z
+		var e_r: float = sig39.lamp_energy("x", "red")
+		# hold E-W red: traffic car 0 brakes to the stop line; car 8 follows and keeps a gap (no overlap)
+		var tc0 = main.traffic[0]
+		var tc8 = main.traffic[8]
+		sig39.set_clock(10.5)
+		sig39.set_paused(true)
+		tc0.global_position = Vector3(-62.0, 0.05, 8.7)
+		tc0.cur_speed = tc0.speed
+		tc0.overlap_count = 0
+		tc8.global_position = Vector3(-72.0, 0.05, 8.7)
+		tc8.cur_speed = tc8.speed
+		tc8.overlap_count = 0
+		await _wait(3.8)
+		var stop_x: float = tc0.global_position.x
+		var front_gap: float = (-46.9) - (stop_x + tc0.length * 0.5)
+		var stop_speed: float = tc0.cur_speed
+		var brake_tail39: float = tc0.tail_emission()
+		var behind_d: float = tc0.global_position.x - tc8.global_position.x
+		var ov39: int = tc0.overlap_count + tc8.overlap_count
+		var stopped_ok: bool = stop_x < -46.0 and stop_speed < 0.12 and front_gap > 0.5 and front_gap < 2.9 and brake_tail39 >= 1.9 and behind_d > 4.5 and ov39 == 0
+		sig39.set_clock(0.0)
+		sig39.set_paused(false)
+		await _wait(1.8)
+		var go_x: float = tc0.global_position.x
+		var go_speed: float = tc0.cur_speed
+		var go_ok: bool = go_x > stop_x + 2.0 and (go_x + tc0.length * 0.5) > -46.9 and go_speed > 2.0
+		var cycle_ok: bool = s_g == "green" and s_y == "yellow" and s_r == "red" and sz_g == "green" and e_g > 2.0 and e_y > 2.0 and e_r > 2.0 and e_r_dim < 0.2
+		t39_ok = cycle_ok and stopped_ok and go_ok
+		t39_detail = "signals=%d state x:%s→%s→%s (z=%s) lamps g=%.1f y=%.1f r=%.1f dim=%.2f | red: x=%.1f speed=%.1f front_gap=%.1f brake_tail=%.1f behind_gap=%.1f overlaps=%d | green: x=%.1f speed=%.1f" % [main.traffic_signals.size(), s_g, s_y, s_r, sz_g, e_g, e_y, e_r, e_r_dim, stop_x, stop_speed, front_gap, brake_tail39, behind_d, ov39, go_x, go_speed]
+	_check(t39_ok, "T39 traffic_signals_stop_go", t39_detail)
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0

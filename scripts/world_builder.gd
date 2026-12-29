@@ -1430,9 +1430,10 @@ func _build_street_furniture() -> void:
 	# v0.3.1: night point lights are now a repositionable 12-light pool built in _build_night_lighting()
 	# (previous build had 6 static OmniLights under avenue lamps only).
 
-	# Traffic lights at avenue intersections
+	# Decorative traffic lights at the outer avenue intersections (the downtown cross streets
+	# x = ±40 now carry real working signals built by main._setup_traffic_signals()).
 	var tl_path := MDL + "props/traffic_light.glb"
-	for xc in CROSS_XS:
+	for xc in [-100.0, 100.0]:
 		_place_model(tl_path, xc + 7.4, -17.2, 180.0, 4.2, {"parent": furniture_root, "footprint": false})
 		_place_model(tl_path, xc - 7.4, 17.2, 0.0, 4.2, {"parent": furniture_root, "footprint": false})
 

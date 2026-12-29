@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://b76xeb6us6sls"
+path="res://.godot/imported/tevy_hatchback_tire_normal.png-404c5e9316165e0aa3974f17155a37ba.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "8f1173693c2fd97fedece1e6003b111e"
+}
+
+[deps]
+
+source_file="res://assets/models/vehicles/tevy_hatchback_tire_normal.png"
+dest_files=["res://.godot/imported/tevy_hatchback_tire_normal.png-404c5e9316165e0aa3974f17155a37ba.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

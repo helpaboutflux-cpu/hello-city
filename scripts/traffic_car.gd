@@ -24,8 +24,17 @@ var width: float = 2.2
 var height: float = 1.2
 var overlap_count: int = 0
 
+# v0.4.0: night head/tail lens emission + brake-light brightening (headlight beam pool lives in main)
+var head_mat: StandardMaterial3D
+var tail_mat: StandardMaterial3D
+var night_level: float = 0.0
+var braking: bool = false
+const HEAD_BASE_ENERGY := 2.2
+const TAIL_BASE_ENERGY := 1.25
+const BRAKE_TAIL_ENERGY := 2.0
 
-func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: float, p_speed: float, start_t: float = 0.0, p_index: int = 0, p_limit_lo: float = 0.0, p_limit_hi: float = 0.0) -> void:
+
+func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: float, p_speed: float, start_t: float = 0.0, p_index: int = 0, p_limit_lo: float = 0.0, p_limit_hi: float = 0.0, p_tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	main = main_node
 	car_index = p_index
 	axis = p_axis
@@ -39,13 +48,16 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		return
 	var inst: Node3D = scn.instantiate()
 	var ab := _model_aabb(inst)
+	# Normalize only tiny/huge unit models to 4.6 m; metric tevy.dev models keep their real size
+	# (sedan 4.9 m, van 5.9 m, ambulance 7.3 m, bus 12.4 m).
 	var s: float = 1.0
-	if ab.size.z > 1.0 and (ab.size.z < 3.2 or ab.size.z > 5.4):
+	if ab.size.z < 3.0 or ab.size.z > 16.0:
 		s = 4.6 / ab.size.z
 	inst.scale = Vector3(s, s, s)
 	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s, -ab.get_center().z * s)
-	CarMaterials.apply(inst)
+	CarMaterials.apply(inst, p_tint)
 	add_child(inst)
+	set_meta("model_path", model_path)
 	length = ab.size.z * s
 	width = ab.size.x * s
 	height = ab.size.y * s
@@ -55,17 +67,17 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		if spin_names.has(String(n.name).to_lower()):
 			wheels.append({"node": n, "base": (n as Node3D).quaternion})
 
-	# head / tail lamp glows
-	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color(1.0, 0.95, 0.82)
+	# head / tail lamp glows — day off, sunset/night on (main pushes night_factor every frame)
+	head_mat = StandardMaterial3D.new()
+	head_mat.albedo_color = Color(0.80, 0.78, 0.70)
 	head_mat.emission_enabled = true
 	head_mat.emission = Color(1.0, 0.92, 0.75)
-	head_mat.emission_energy_multiplier = 2.0
-	var tail_mat := StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(0.8, 0.08, 0.06)
+	head_mat.emission_energy_multiplier = 0.0
+	tail_mat = StandardMaterial3D.new()
+	tail_mat.albedo_color = Color(0.32, 0.05, 0.04)
 	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(0.9, 0.08, 0.05)
-	tail_mat.emission_energy_multiplier = 1.6
+	tail_mat.emission = Color(0.95, 0.08, 0.05)
+	tail_mat.emission_energy_multiplier = 0.06
 	for sx in [-1.0, 1.0]:
 		var hl := MeshInstance3D.new()
 		var hb := BoxMesh.new()
@@ -73,6 +85,7 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		hl.mesh = hb
 		hl.material_override = head_mat
 		hl.position = Vector3(sx * width * 0.3, height * 0.42, length * 0.5 + 0.005)
+		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(hl)
 		var tl := MeshInstance3D.new()
 		var tb := BoxMesh.new()
@@ -80,6 +93,7 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		tl.mesh = tb
 		tl.material_override = tail_mat
 		tl.position = Vector3(sx * width * 0.3, height * 0.5, -length * 0.5 - 0.005)
+		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(tl)
 
 	# orientation: model forward is +Z
@@ -111,6 +125,39 @@ func _right() -> Vector3:
 	return global_transform.basis.x.normalized()
 
 
+func set_light_night(level: float) -> void:
+	level = clampf(level, 0.0, 1.0)
+	if absf(level - night_level) < 0.001:
+		return
+	night_level = level
+	_update_lamp_emission()
+
+
+func _update_lamp_emission() -> void:
+	if head_mat == null or tail_mat == null:
+		return
+	var on: float = clampf((night_level - 0.08) / 0.92, 0.0, 1.0)
+	head_mat.emission_energy_multiplier = HEAD_BASE_ENERGY * on
+	var te: float = 0.06 + TAIL_BASE_ENERGY * on
+	if braking:
+		te = maxf(te, BRAKE_TAIL_ENERGY)
+	tail_mat.emission_energy_multiplier = te
+
+
+func head_emission() -> float:
+	return head_mat.emission_energy_multiplier if head_mat != null else 0.0
+
+
+func tail_emission() -> float:
+	return tail_mat.emission_energy_multiplier if tail_mat != null else 0.0
+
+
+func headlight_local_xform(side: float) -> Transform3D:
+	var local := Transform3D(Basis(Vector3.UP, PI), Vector3(side * width * 0.3, height * 0.5, length * 0.5 - 0.1))
+	var tilt := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Vector3.ZERO)
+	return global_transform * local * tilt
+
+
 func _obstacle_target(pos: Vector3, fwd: Vector3, right: Vector3, other_pos: Vector3, other_half_fwd: float, other_half_side: float, gap: float = 2.6) -> float:
 	var d: Vector3 = other_pos - pos
 	d.y = 0.0
@@ -134,6 +181,25 @@ func _physics_process(delta: float) -> void:
 	var right := _right()
 	var target: float = speed
 
+	# --- 0) traffic signals: brake smoothly at the stop line on red (and on late yellow) ---
+	if main.traffic_signals_enabled and main.traffic_signals != null:
+		for sig in main.traffic_signals:
+			if not is_instance_valid(sig):
+				continue
+			var sig_state: String = sig.state_for_axis(axis)
+			if sig_state == "green":
+				continue
+			var sd: float = sig.stop_distance(axis, lane, direction, pos, length)
+			if sd <= 0.0 or sd > 18.0:
+				continue
+			if sig_state == "yellow" and sd > 5.0:
+				continue
+			var sig_target: float = 0.0
+			if sd > 2.2:
+				sig_target = clampf((sd - 1.5) / 9.0, 0.0, 1.0) * speed
+			target = minf(target, sig_target)
+			break
+
 	# --- 1) brake / keep spacing behind traffic cars ahead ---
 	for other in main.traffic:
 		if other == self or not is_instance_valid(other):
@@ -155,7 +221,7 @@ func _physics_process(delta: float) -> void:
 				if cross_dist > 0.0 and cross_dist < 9.0 and other_to_cross > -2.5 and other_to_cross < 16.0:
 					target = minf(target, 0.0)
 			continue
-		var t: float = _obstacle_target(pos, fwd, right, other.global_position, 2.4, 1.35, 2.4)
+		var t: float = _obstacle_target(pos, fwd, right, other.global_position, maxf(2.4, other.length * 0.5), maxf(1.35, other.width * 0.5), 2.4)
 		if t >= 0.0:
 			target = minf(target, t)
 
@@ -163,7 +229,7 @@ func _physics_process(delta: float) -> void:
 	for v in main.vehicles:
 		if not is_instance_valid(v):
 			continue
-		var t2: float = _obstacle_target(pos, fwd, right, v.global_position, 2.5, 1.5, 2.2)
+		var t2: float = _obstacle_target(pos, fwd, right, v.global_position, maxf(2.5, v.length * 0.5), maxf(1.5, v.width * 0.5), 2.2)
 		if t2 >= 0.0:
 			target = minf(target, t2)
 	if main.player != null and not main.player.dead and main.player.piloting == null:
@@ -174,6 +240,11 @@ func _physics_process(delta: float) -> void:
 	# --- smooth speed + move ---
 	var accel: float = 11.0 if target < cur_speed else 5.5
 	cur_speed = move_toward(cur_speed, target, accel * delta)
+	# brake lights: brighter when slowing / stopped (signal, traffic queue, obstacle)
+	var brake_now: bool = cur_speed < speed * 0.82
+	if brake_now != braking:
+		braking = brake_now
+		_update_lamp_emission()
 	var new_pos := pos + fwd * cur_speed * delta
 
 	# wrap at city edge (only when the opposite end is clear)
@@ -206,11 +277,13 @@ func _physics_process(delta: float) -> void:
 		d.y = 0.0
 		var df: float = d.dot(fwd)
 		var dr: float = absf(d.dot(right))
-		if absf(df) < 4.55 and dr < 2.15:
+		var min_df: float = length * 0.5 + other.length * 0.5 - 0.05
+		var min_dr: float = width * 0.5 + other.width * 0.5 - 0.05
+		if absf(df) < min_df and dr < min_dr:
 			overlap_count += 1
 			cur_speed = 0.0
 			if df >= 0.0:
-				var push: float = 4.6 - absf(df)
+				var push: float = min_df - absf(df)
 				sep_pos -= fwd * minf(push, 0.55)
 			else:
 				# something is behind us — stop, let the follower back off
@@ -222,10 +295,12 @@ func _physics_process(delta: float) -> void:
 		d2.y = 0.0
 		var df2: float = d2.dot(fwd)
 		var dr2: float = absf(d2.dot(right))
-		if absf(df2) < 4.9 and dr2 < 2.3:
+		var v_df: float = length * 0.5 + v.length * 0.5 + 0.1
+		var v_dr: float = width * 0.5 + v.width * 0.5 + 0.1
+		if absf(df2) < v_df and dr2 < v_dr:
 			cur_speed = 0.0
 			if df2 >= 0.0:
-				sep_pos -= fwd * minf(4.95 - absf(df2), 0.55)
+				sep_pos -= fwd * minf(v_df - absf(df2), 0.55)
 	global_position = sep_pos
 
 	wheel_spin += (cur_speed / 0.34) * delta

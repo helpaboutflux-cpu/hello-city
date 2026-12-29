@@ -24,6 +24,25 @@ var steers: Array = []
 var spots: Array = []
 var model_root: Node3D
 
+# v0.4.0 lighting: lens emission follows day 0 -> sunset/night on, tail brightens when braking,
+# police light bars alternate red/blue. Headlight SpotLight3D beams live in main's shared 8-light pool.
+var model_path: String = ""
+var head_mat: StandardMaterial3D
+var tail_mat: StandardMaterial3D
+var head_lenses: Array = []
+var tail_lenses: Array = []
+var night_level: float = 0.0
+var braking: bool = false
+var is_police: bool = false
+var lightbar_red_mat: StandardMaterial3D
+var lightbar_blue_mat: StandardMaterial3D
+var lightbar_offset: float = 0.0
+var _lightbar_t: float = 0.0
+const HEAD_BASE_ENERGY := 2.6
+const TAIL_BASE_ENERGY := 1.3
+const BRAKE_TAIL_ENERGY := 2.1
+const LIGHTBAR_PERIOD := 0.7
+
 const MAX_SPEED := 27.0
 const MAX_REV := 8.5
 const ACCEL := 12.0
@@ -31,29 +50,33 @@ const BRAKE := 26.0
 const WHEELBASE := 2.7
 
 
-func setup(main_node, model_path: String) -> void:
+func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 	main = main_node
-	var scn: PackedScene = load(model_path)
+	model_path = model_path_in
+	var tint: Color = opts.get("tint", Color(0.0, 0.0, 0.0, 0.0))
+	is_police = bool(opts.get("police", false)) or model_path_in.to_lower().contains("police")
+	var scn: PackedScene = load(model_path_in)
 	if scn == null:
-		push_error("Vehicle: missing " + model_path)
+		push_error("Vehicle: missing " + model_path_in)
 		return
 	var inst: Node3D = scn.instantiate()
 	var ab := _model_aabb(inst)
 	if ab.size.y < 0.0001:
 		ab = AABB(ab.position, Vector3(2.0, 1.5, 4.5))
-	# Mint cars come in a tiny unit (~1.9 units long) — normalize length along Z to 4.7 m.
+	# Tiny unit models (Mint ~1.9 units long) get normalized to 4.7 m. Metric tevy.dev models
+	# (sedan 4.9 m … city bus 12.4 m) keep their real-world size so the city has genuine variety.
 	var s: float = 1.0
-	if ab.size.z < 3.0 or ab.size.z > 5.6:
+	if ab.size.z < 3.0 or ab.size.z > 16.0:
 		s = 4.7 / ab.size.z
 	if s != 1.0:
 		inst.scale = Vector3(s, s, s)
 	# Tire-contact lift: keeps the lowest tire rim cleanly ON TOP of the pavement (no clipping);
 	# the Mint Police SUV sits noticeably low so it gets a slightly larger bump.
 	var contact_lift := 0.02
-	if model_path.contains("police_suv"):
+	if model_path_in.contains("police_suv"):
 		contact_lift = 0.05
 	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s + contact_lift, -ab.get_center().z * s)
-	CarMaterials.apply(inst)
+	CarMaterials.apply(inst, tint)
 	model_root = Node3D.new()
 	model_root.name = "Model"
 	add_child(model_root)
@@ -71,17 +94,17 @@ func setup(main_node, model_path: String) -> void:
 		elif nm.begins_with("steer_"):
 			steers.append({"node": n, "base": (n as Node3D).quaternion})
 
-	# Emissive head / tail lamps
-	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color(1.0, 0.95, 0.82)
+	# Emissive head / tail lenses — day: off (0), sunset/night: on (main pushes night_factor each frame)
+	head_mat = StandardMaterial3D.new()
+	head_mat.albedo_color = Color(0.82, 0.80, 0.72)
 	head_mat.emission_enabled = true
 	head_mat.emission = Color(1.0, 0.92, 0.75)
-	head_mat.emission_energy_multiplier = 2.4
-	var tail_mat := StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(0.8, 0.08, 0.06)
+	head_mat.emission_energy_multiplier = 0.0
+	tail_mat = StandardMaterial3D.new()
+	tail_mat.albedo_color = Color(0.34, 0.05, 0.04)
 	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(0.9, 0.08, 0.05)
-	tail_mat.emission_energy_multiplier = 1.6
+	tail_mat.emission = Color(0.95, 0.08, 0.05)
+	tail_mat.emission_energy_multiplier = 0.06
 	for sx in [-1.0, 1.0]:
 		var hl := MeshInstance3D.new()
 		var hb := BoxMesh.new()
@@ -89,31 +112,102 @@ func setup(main_node, model_path: String) -> void:
 		hl.mesh = hb
 		hl.material_override = head_mat
 		hl.position = Vector3(sx * width * 0.3, height * 0.42, length * 0.5 + 0.005)
+		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		model_root.add_child(hl)
+		head_lenses.append(hl)
 		var tl := MeshInstance3D.new()
 		var tb := BoxMesh.new()
 		tb.size = Vector3(width * 0.2, height * 0.08, 0.04)
 		tl.mesh = tb
 		tl.material_override = tail_mat
 		tl.position = Vector3(sx * width * 0.3, height * 0.5, -length * 0.5 - 0.005)
+		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		model_root.add_child(tl)
+		tail_lenses.append(tl)
 
-	if is_player_car:
-		for sx in [-1.0, 1.0]:
-			var sp := SpotLight3D.new()
-			sp.light_color = Color(1.0, 0.94, 0.82)
-			sp.light_energy = 3.4
-			sp.spot_range = 30.0
-			sp.spot_angle = 34.0
-			sp.spot_angle_attenuation = 1.2
-			sp.shadow_enabled = false
-			sp.position = Vector3(sx * width * 0.3, height * 0.5, length * 0.5 - 0.1)
-			sp.rotation_degrees = Vector3(-6.0, 180.0, 0.0)
-			sp.visible = false
-			model_root.add_child(sp)
-			spots.append(sp)
+	# Police light bar (alternating red / blue emissive bars on the roof)
+	if is_police:
+		_build_lightbar()
 
-	set_meta("model_path", model_path)
+	set_meta("model_path", model_path_in)
+
+
+func _build_lightbar() -> void:
+	lightbar_red_mat = StandardMaterial3D.new()
+	lightbar_red_mat.albedo_color = Color(0.50, 0.05, 0.05)
+	lightbar_red_mat.emission_enabled = true
+	lightbar_red_mat.emission = Color(1.0, 0.10, 0.08)
+	lightbar_red_mat.emission_energy_multiplier = 0.08
+	lightbar_blue_mat = StandardMaterial3D.new()
+	lightbar_blue_mat.albedo_color = Color(0.05, 0.10, 0.48)
+	lightbar_blue_mat.emission_enabled = true
+	lightbar_blue_mat.emission = Color(0.12, 0.32, 1.0)
+	lightbar_blue_mat.emission_energy_multiplier = 0.08
+	var bar_y: float = maxf(height * 0.98, height - 0.05) + 0.055
+	for sx in [-1.0, 1.0]:
+		var bar := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(width * 0.20, 0.075, 0.26)
+		bar.mesh = bb
+		bar.material_override = lightbar_red_mat if sx < 0.0 else lightbar_blue_mat
+		bar.position = Vector3(sx * width * 0.17, bar_y, -0.15)
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model_root.add_child(bar)
+	_apply_lightbar_raw(0.0)
+
+
+func _process(delta: float) -> void:
+	if lightbar_red_mat == null:
+		return
+	_lightbar_t += delta
+	_apply_lightbar_raw(_lightbar_t / LIGHTBAR_PERIOD + lightbar_offset)
+
+
+func _apply_lightbar_raw(phase01: float) -> void:
+	if lightbar_red_mat == null or lightbar_blue_mat == null:
+		return
+	var red_on: bool = fposmod(phase01, 1.0) < 0.5
+	lightbar_red_mat.emission_energy_multiplier = 3.2 if red_on else 0.08
+	lightbar_blue_mat.emission_energy_multiplier = 0.08 if red_on else 3.2
+
+
+func set_lightbar_time(t: float) -> void:
+	# deterministic phase for self-test: t in seconds, phase = t / LIGHTBAR_PERIOD
+	_lightbar_t = t
+	_apply_lightbar_raw(t / LIGHTBAR_PERIOD)
+
+
+func lightbar_energies() -> Array:
+	if lightbar_red_mat == null or lightbar_blue_mat == null:
+		return [0.0, 0.0]
+	return [lightbar_red_mat.emission_energy_multiplier, lightbar_blue_mat.emission_energy_multiplier]
+
+
+func head_emission() -> float:
+	return head_mat.emission_energy_multiplier if head_mat != null else 0.0
+
+
+func tail_emission() -> float:
+	return tail_mat.emission_energy_multiplier if tail_mat != null else 0.0
+
+
+func set_light_night(level: float) -> void:
+	level = clampf(level, 0.0, 1.0)
+	if absf(level - night_level) < 0.001:
+		return
+	night_level = level
+	_update_lamp_emission()
+
+
+func _update_lamp_emission() -> void:
+	if head_mat == null or tail_mat == null:
+		return
+	var on: float = clampf((night_level - 0.08) / 0.92, 0.0, 1.0)
+	head_mat.emission_energy_multiplier = HEAD_BASE_ENERGY * on
+	var te: float = 0.06 + TAIL_BASE_ENERGY * on
+	if braking:
+		te = maxf(te, BRAKE_TAIL_ENERGY)
+	tail_mat.emission_energy_multiplier = te
 
 
 func _model_aabb(inst: Node3D) -> AABB:
@@ -140,9 +234,18 @@ func _model_aabb(inst: Node3D) -> AABB:
 
 
 func set_night(on: bool) -> void:
-	for sp in spots:
-		if is_instance_valid(sp):
-			sp.visible = on
+	set_light_night(1.0 if on else 0.0)
+
+
+func headlight_local_xform(side: float) -> Transform3D:
+	# world-space transform for a pooled SpotLight3D placed at this car's headlamp (side = -1 / +1)
+	var local := Transform3D(Basis(Vector3.UP, PI), Vector3(side * width * 0.3, height * 0.5, length * 0.5 - 0.1))
+	var tilt := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Vector3.ZERO)
+	return global_transform * local * tilt
+
+
+func headlights_on() -> bool:
+	return night_level > 0.25 or braking
 
 
 func snap_to_ground() -> void:
@@ -179,6 +282,9 @@ func speed_kmh() -> float:
 func _physics_process(delta: float) -> void:
 	if driver == null or driver.dead:
 		vel_fwd = move_toward(vel_fwd, 0.0, 4.0 * delta)
+		if braking:
+			braking = false
+			_update_lamp_emission()
 		return
 	var inp: Dictionary = driver.get_vehicle_input()
 	var throttle := float(inp.get("throttle", 0.0))
@@ -201,6 +307,12 @@ func _physics_process(delta: float) -> void:
 		vel_fwd = move_toward(vel_fwd, 0.0, (2.8 + absf(vel_fwd) * 0.28) * delta)
 	if handbrake:
 		vel_fwd = move_toward(vel_fwd, 0.0, 16.0 * delta)
+
+	# brake lights: on while braking, reversing against forward motion, coasting down or stopped
+	var brake_now: bool = handbrake or throttle < -0.05 or (vel_fwd > 0.5 and throttle < 0.05) or absf(vel_fwd) <= 0.6
+	if brake_now != braking:
+		braking = brake_now
+		_update_lamp_emission()
 
 	var fwd3: Vector3 = global_transform.basis.z.normalized()
 	# gravity along slope (only when moving on an incline)

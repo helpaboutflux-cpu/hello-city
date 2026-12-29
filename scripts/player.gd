@@ -31,6 +31,7 @@ var fire_cd: float = 0.0
 var fire_aim_t: float = 0.0
 var look_timer: float = 0.0
 var shots_fired: int = 0
+var _step_t: float = 0.0
 var hits_landed: int = 0
 var spawn_pos: Vector3 = Vector3(-8.0, 0.4, 23.5)
 var spawn_yaw: float = PI
@@ -388,6 +389,17 @@ func _physics_process(delta: float) -> void:
 		hs = 0.0
 	rig.update_locomotion(hs, sprinting and hs > 5.0)
 
+	# --- v0.4.0 footstep sound (walk / run cadence) ---
+	if hs > 0.6 and is_on_floor():
+		_step_t -= delta
+		if _step_t <= 0.0:
+			var running: bool = sprinting and hs > 5.0
+			_step_t = 0.30 if running else 0.46
+			if main != null and main.sound != null:
+				main.sound.play_footstep(running)
+	else:
+		_step_t = 0.0
+
 	# --- Fire ---
 	var want_fire: bool = Input.is_action_pressed("fire") or (hud != null and bool(hud.btn_fire))
 	# v0.3.1 unified touch attack button: queued single shot (tap, or release after aiming)
@@ -462,6 +474,8 @@ func _fire() -> void:
 	fire_cd = 0.17
 	fire_aim_t = 0.55
 	shots_fired += 1
+	if main != null and main.sound != null:
+		main.sound.play_gunshot()
 	rig.fire()
 	var dir: Vector3
 	if aiming:
@@ -490,6 +504,7 @@ func _fire() -> void:
 
 func _enter_vehicle(veh) -> void:
 	driving = veh
+	_step_t = 0.0
 	veh.set_driver(self)
 	rig.visible = false
 	rig.aim_target = false
