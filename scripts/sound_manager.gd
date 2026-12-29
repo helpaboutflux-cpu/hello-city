@@ -11,6 +11,7 @@ const LOOP_TRACKS := ["engine_loop", "heli_loop", "city_ambient", "siren"]
 const ONE_SHOT_TRACKS := ["footstep", "gunshot", "shutter", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]
 
 var muted: bool = false
+var master_volume: float = 1.0      # v1.0.0 — settings panel master volume (0.0 .. 1.0)
 var streams: Dictionary = {}        # name -> AudioStream
 var missing: Array = []
 var loaded_count: int = 0
@@ -85,6 +86,17 @@ func _apply_mute() -> void:
 func set_muted(m: bool) -> void:
 	muted = m
 	_apply_mute()
+
+
+func set_master_volume(v: float) -> void:
+	# v1.0.0 settings panel — 0..1 master volume mapped to the Master bus in dB
+	master_volume = clampf(v, 0.0, 1.0)
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		if master_volume <= 0.001:
+			AudioServer.set_bus_volume_db(bus, -80.0)
+		else:
+			AudioServer.set_bus_volume_db(bus, linear_to_db(master_volume))
 
 
 func toggle_muted() -> bool:

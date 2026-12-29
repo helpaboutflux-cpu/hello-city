@@ -58,6 +58,7 @@ var _was_airborne: bool = false
 var _prev_vy: float = 0.0
 var _land_count: int = 0
 var indoor: bool = false          # v0.8.0 — shorter third-person camera arm inside interiors
+var look_sensitivity: float = 1.0  # v1.0.0 — camera sensitivity multiplier set from the settings panel (0.4x .. 2.0x)
 var wind_streaks: CPUParticles3D
 var landing_dust: CPUParticles3D
 
@@ -205,11 +206,16 @@ func _make_dust_puff() -> CPUParticles3D:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_add_look((event as InputEventMouseMotion).relative * 0.0024)
+		_add_look((event as InputEventMouseMotion).relative * 0.0024 * look_sensitivity)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			mouse_aim = mb.pressed
+
+
+func set_look_sensitivity(v: float) -> void:
+	# v1.0.0 settings panel: camera look/touch-look sensitivity multiplier
+	look_sensitivity = clampf(v, 0.2, 3.0)
 
 
 func _add_look(d: Vector2) -> void:
@@ -229,7 +235,7 @@ func _process(delta: float) -> void:
 		var ld: Vector2 = main.hud.look_delta
 		if ld != Vector2.ZERO:
 			main.hud.look_delta = Vector2.ZERO
-			_add_look(ld * 0.0052)
+			_add_look(ld * 0.0052 * look_sensitivity)
 	look_timer = maxf(0.0, look_timer - delta)
 	if driving != null:
 		var target_pos: Vector3 = driving.global_position + Vector3(0.0, 2.4, 0.0)
@@ -772,6 +778,10 @@ func get_vehicle_input() -> Dictionary:
 	if main != null and main.hud != null:
 		throttle += main.hud.move_vec.y
 		steer_in += -main.hud.move_vec.x
+		# v1.0.0 touch driving: steering wheel (-1 LEFT .. +1 RIGHT -> steer +1 LEFT) + gas/brake pedals
+		if main.hud.drive_mode:
+			throttle += main.hud.drive_throttle
+			steer_in += -main.hud.drive_steer
 		if main.hud.consume_handbrake():
 			handbrake = true
 	if Input.is_action_pressed("jump"):

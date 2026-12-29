@@ -1,4 +1,4 @@
-# Hello City — v0.9.0
+# Hello City — v1.0.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,45 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.9.0` → `HelloCity-v0.9.0.apk` (versionCode 10)
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v1.0.0` → `HelloCity-v1.0.0.apk` (versionCode 11)
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.9.0 — Forward Mobile (Vulkan) · 골든아워 조명 · 클리어코트·반사 프로브 · 수배 별 단계별 경찰 추격전
+## What's new in v1.0.0 — 아이콘 기반 모던 HUD · 운전 핸들/페달 · 설정 화면 · 스마트폰 UI 대개편
+
+> User request: **"인터페이스를 다듬자 버튼보다는 아이콘으로 운전할땐 조이스틱이 아니라 핸들, 오른쪽에 가속과 후진페달, 설정, 폰 화면 등"**
+> v0.9.0의 그래픽·기능(Forward Mobile/Vulkan, 골든아워 조명, 클리어코트, ReflectionProbe 3개, 실내 5곳, 시민 51명, SAT OBB 충돌/전복/폭발, ★1~5 경찰 추격전+헬기)은 **그대로 보존**했습니다.
+
+### 1) 고해상도 PNG 아이콘 29종 (`tools/make_ui_icons.py` → `assets/icons/ui_*.png`)
+- Pillow로 1024 px 슈퍼샘플링 후 256×256 RGBA(LANCZOS)로 내려 쓴 **흰색 알파 아이콘 29종**, 전부 밉맵 가져오기(`mipmaps/generate=true`) — 이모지 0건.
+- 도보 `jump · sprint · crosshair · enter_door · car_enter` / 운전 `steering_wheel · pedal_gas · pedal_brake · car_exit · horn · headlight` / 공통 `sun · sunset · moon · settings · phone · pause · sound_on · sound_off · close · back · home · joystick` / 스마트폰 앱 `app_time · app_map · app_garage · app_camera · app_shield · app_settings`.
+
+### 2) 운전 모드 HUD 자동 전환 (`scripts/hud.gd`, `touch_steering_wheel.gd`, `touch_pedal.gd`, `speedometer.gd`)
+- 차량에 탑승(`player.driving != null`)하면 도보용 조이스틱·점프·달리기·공격·탑승 버튼을 자동으로 숨기고 전용 운전 컨트롤을 표시합니다(헬기 비행 모드는 기존 조이스틱 + 상승/하강/엔진고장 버튼 그대로 호환).
+- **왼쪽 하단 — 회전 스티어링 휠(248 px)**: `_input()`에서 멀티터치 `InputEventScreenTouch`/`ScreenDrag` 직접 수신. 좌우 드래그로 `steer_value` −1.0(좌)…+1.0(우), 휠 시각은 **±120°**까지 부드럽게 회전하며 손을 떼면 스프링 감쇠로 0° 복귀. 조향 부호는 기존 `vehicle.gd`(+steer = 좌회전)와 일치.
+- **오른쪽 하단 — 가속·브레이크/후진 페달**: 세로로 긴 **가속 페달(94×228)**, 그 왼쪽의 넓은 **브레이크/후진 페달(106×152)**. 누르면 안쪽으로 들어가며 강조색으로 물드는 촉감 피드백 + 페달별 독립 손가락 인덱스로 핸들과 동시 조작(멀티터치) 지원. **하차 아이콘 버튼**(72 px)은 가속 페달 위, **경적 아이콘 버튼**(64 px)은 브레이크 페달 위에 겹침 없이 배치.
+- **하단 중앙 속도계(240×144)**: 반원 아크 게이지 + 디지털 `km/h` + 기어 칩(`P`/`D`/`R`). 휠(끝 x=268)·페달(시작 x=1048)과 겹치지 않는 중앙 빈 공간에 위치.
+
+### 3) 도보 HUD 아이콘화 (`scripts/touch_button.gd`, `scripts/hud.gd`)
+- 텍스트 알약 버튼을 PNG 아이콘 원형 버튼으로 교체: 공격/조준=`crosshair`(짧게 탭=즉시 발사, 0.22초 이상 누름=조준 후 떼면 발사 동작 **100% 보존**), 점프=`jump`, 달리기=`sprint`(토글 강조), 상황 버튼=`car_enter`/`car_exit`/`enter_door` + 2~4자 캡션(탑승·하차·들어가기·옥상·1층·복구).
+- 상단 우측: **날씨 아이콘 3개(낮/노을/밤)** · **설정(톱니)** · **스마트폰** · **일시정지** 아이콘 버튼. 미니맵(y 72~260)과 겹치지 않게 y 14~58 한 줄에 배치하고, 기존 다크 글래스 알약 스타일(`StyleBoxFlat` 어두운 배경 + 흰 아이콘)을 유지.
+
+### 4) 설정 화면 (`scripts/settings_ui.gd`, 신규)
+- 상단 톱니 아이콘 또는 스마트폰 설정 앱에서 부드럽게 열리는 **모던 다크 글래스 패널**(620×612, 페이드+스케일 트윈, 뒤 배경 딤). 열려 있는 동안 월드 일시정지(셀프테스트 제외).
+- **운전 조작 방식**: `핸들 + 페달`(기본) ↔ `조이스틱` 즉시 전환(운전 중에도 바로 적용 — 조이스틱 방식에서는 왼쪽 조이스틱 + 오른쪽 페달).
+- **사운드**: ON/OFF 아이콘 토글(`sound_on`/`sound_off`) + **마스터 음량 슬라이더**(`sound_manager.set_master_volume`, Master 버스 dB).
+- **시간대**: 낮/노을/밤 아이콘 버튼 · **카메라 감도** 슬라이더(0.4×~2.0×, `player.look_sensitivity`가 터치 시점 드래그·마우스 시점에 반영) · **수배 해제** 실드 버튼 · **버전 표시** `Hello City v1.0.0 · Tomorrow Games · Vulkan` · **계속하기**/닫기(X).
+- 모든 버튼은 `PhoneButton`(raw `InputEventScreenTouch`), 슬라이더는 `touch_slider.gd`(raw 터치 드래그)라 실기기에서 에뮬레이션 마우스 없이 동작.
+
+### 5) 인게임 스마트폰 대개편 (`scripts/phone_ui.gd`, `phone_button.gd`, `phone_status_draw.gd`)
+- **다크 베젤 + 둥근 모서리(반경 50/41) + 다이나믹 아일랜드 노치 + 상태바**(게임 시각, 신호 바 4칸, 배터리 아이콘·잔량) + 하단 홈 인디케이터 바.
+- **홈 화면 3×2 PNG 앱 아이콘 그리드**(6앱): 날씨(시간/날씨) · 이동(빠른 이동 10곳) · 차고(차량 소환) · 카메라 · 수배(원탭 수배 해제, 신규) · 설정. 내부 페이지도 다크 카드/아이콘 칩으로 정리.
+- 스마트폰 `설정` 앱의 **게임 설정 열기** → 폰을 닫고 HUD 설정 패널로 연결. 기존 5개 앱 ID/버튼 이름은 그대로 유지해 T35가 계속 검증합니다.
+
+### Self-test (v1.0.0)
+- Headless: **80 checks** T1–T80 — 신규 **T76** 아이콘 29종 PNG 로드·256px·투명 배경·밉맵·UI 슬롯 사용·이모지 0건, **T77** 탑승 시 도보 UI 숨김 → 스티어링 휠·페달·하차·경적·속도계 표시/비겹침/복귀/헬기 호환, **T78** 멀티터치(휠 좌 드래그 + 가속 페달 동시) → 실제 차량 가속·좌회전·휠 ±120° 클램프·손 뗌 센터 복귀·브레이크 감속→후진(기어 R), **T79** 설정 열기/닫기·핸들↔조이스틱(운전 중 전환)·사운드/음량(0.35 → −9.1 dB)·감도(1.60×, 시점 Δyaw −0.416 rad)·시간대·수배 해제, **T80** 스마트폰 노치/상태바/6앱 그리드/앱 전환/수배 해제/설정 연결/닫기. 기존 T1–T75 전부 유지.
+- **Not measurable headless**: Galaxy S26 실기기 터치 감각(핸들 회전·페달 눌림 촉감), 핸들/페달/속도계의 실제 화면 크기·여백, 폰 베젤·노치 시인성, 실기기 60fps는 실기기 확인이 필요합니다.
+
+## What was new in v0.9.0 — Forward Mobile (Vulkan) · 골든아워 조명 · 클리어코트·반사 프로브 · 수배 별 단계별 경찰 추격전
 
 > User request: **"🚨 Hello City v0.9.0 Vulkan·골든아워·경찰추격전"** — ① `Godot Mobile (Vulkan)` 렌더러 시험 전환 ② 골든아워 조명(레퍼런스 6071)·차체 클리어코트 광택·`ReflectionProbe`·차분한 원거리 공기감 ③ *"수배가 되면 경찰차나 경찰이나 막 엄청많이 따라와될거같아"* — 수배 ★1–2 / ★3–4 / ★5 단계별 대규모 경찰 추격전.
 

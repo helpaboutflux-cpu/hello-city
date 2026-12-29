@@ -3,24 +3,27 @@ extends Control
 # v0.3.1 real-device fixes:
 #  - handles raw InputEventScreenTouch in _input() (hit-test = get_global_rect().has_point(),
 #    tracks one finger index, marks the event handled so it never reaches the camera look-drag).
-#    On Android the Control GUI pass / emulated mouse can drop real finger presses, so the old
-#    _gui_input path could miss button touches (발사·조준·점프·탑승·달리기·헬기 상승/하강/엔진고장).
 #  - emulated mouse events generated from touch are ignored here (never double-fire)
 #  - desktop real mouse (device 0) still works for editor testing
-#  - resets its pressed state on focus loss / app pause / visibility change so a dropped
-#    finger index can never leave the button stuck white.
+#  - resets its pressed state on focus loss / app pause / visibility change
+# v1.0.0 icon buttons: `icon_tex` (assets/icons/ui_*.png) drawn centred instead of the text label;
+#    optional `caption` (2-4 chars) drawn small under the icon for contextual buttons (탑승/하차).
+#    `label` stays the logical name (T33 checks 발사/조준 on the unified attack/aim button).
 
 signal down_changed(is_down: bool)
 signal tapped()
 signal released_hold(held_secs: float)   # natural finger/mouse release of a hold button (not a reset)
 
 var label: String = ""
+var caption: String = ""
+var icon_tex: Texture2D = null
+var icon_scale: float = 0.50
 var hold: bool = true
 var is_down: bool = false
 var active_state: bool = false
 var font: Font
-var accent: Color = Color(1, 1, 1, 0.85)
-var fill: Color = Color(0.06, 0.09, 0.15, 0.52)
+var accent: Color = Color(1.0, 0.80, 0.45, 0.95)
+var fill: Color = Color(0.04, 0.07, 0.13, 0.56)
 var _touch_id: int = -1
 var _mouse_down: bool = false
 var _last_tap_ms: int = -1000
@@ -111,9 +114,24 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := minf(size.x, size.y) * 0.5 - 2.0
 	var on := is_down or active_state
-	draw_circle(c, r, Color(1.0, 1.0, 1.0, 0.92) if on else fill)
-	draw_arc(c, r - 1.5, 0.0, TAU, 40, Color(0.06, 0.09, 0.15, 0.6) if on else accent, 2.0, true)
-	if font != null and label != "":
+	# glass body
+	draw_circle(c, r, Color(0.05, 0.08, 0.14, 0.60))
+	if on:
+		draw_circle(c, r, Color(1.0, 1.0, 1.0, 0.92) if is_down else Color(accent.r, accent.g, accent.b, 0.95))
+	# rim
+	draw_arc(c, r - 1.5, 0.0, TAU, 48, accent if (on or active_state) else Color(1, 1, 1, 0.30), 2.4 if on else 1.8, true)
+	# inner soft ring
+	draw_arc(c, r - 7.0, 0.0, TAU, 48, Color(1, 1, 1, 0.10 if not on else 0.25), 1.4, true)
+	var ink: Color = Color(0.06, 0.09, 0.15, 0.96) if is_down else Color(1, 1, 1, 0.97)
+	if icon_tex != null:
+		var px: float = minf(size.x, size.y) * icon_scale
+		var y_off: float = -5.0 if caption != "" else 0.0
+		draw_texture_rect(icon_tex, Rect2(c.x - px * 0.5, c.y - px * 0.5 + y_off, px, px), false, ink)
+		if caption != "" and font != null:
+			var cfs: int = int(clampf(r * 0.20, 11.0, 16.0))
+			var cs: Vector2 = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_CENTER, -1, cfs)
+			draw_string(font, Vector2(c.x - cs.x * 0.5, c.y + r * 0.78), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, ink)
+	elif font != null and label != "":
 		var fs := int(clampf(r * 0.42, 12.0, 24.0))
 		var ts := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-		draw_string(font, c + Vector2(-ts.x * 0.5, fs * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.06, 0.09, 0.15) if on else Color(1.0, 1.0, 1.0, 0.95))
+		draw_string(font, c + Vector2(-ts.x * 0.5, fs * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)

@@ -1,23 +1,44 @@
 extends CanvasLayer
-# Clean minimal HUD: title chip, wanted pips, health bar, time-of-day toggle (낮/노을/밤),
-# speedometer, contextual prompt, touch controls (joystick + action buttons), pause overlay.
-# v0.3.1: _process() copies joystick.value into move_vec (the vector Player / Vehicle / Helicopter
-#         read) — it was never assigned before, so every touch-control character stood still.
-# v0.4.0: in-game smartphone (phone_ui.gd) with 폰 toggle button, pause-overlay mute switch,
-#         touch-control hiding while the phone is open and UI tap sounds.
+# Clean minimal HUD — v1.0.0 icon-based modern HUD.
+#  · top-left: HELLO CITY title chip, wanted pips, health bar
+#  · top-right: 3 weather icons (낮/노을/밤) · settings gear · phone icon · pause icon (all PNG icons)
+#  · on foot  : left joystick + right icon buttons (crosshair attack/aim, jump, sprint, contextual
+#               car_enter / enter_door / car_exit button) — unified attack/aim state machine kept.
+#  · driving  : automatically swaps the on-foot controls for the driving set:
+#                 left  = rotatable steering wheel (touch_steering_wheel.gd, ±120°, steer -1..+1)
+#                 right = tall gas pedal + wide brake/reverse pedal (touch_pedal.gd)
+#                         + car_exit icon button + horn icon button
+#                 centre bottom = semicircular speedometer + km/h + gear P/D/R (speedometer.gd)
+#               (settings can switch the scheme to 조이스틱 — joystick + pedals — at any time)
+#  · settings : modern dark-glass settings panel (settings_ui.gd)
+#  · phone    : in-game smartphone (phone_ui.gd) with PNG app icons, status bar and notch
 
 const TouchButton := preload("res://scripts/touch_button.gd")
 const TouchJoystick := preload("res://scripts/touch_joystick.gd")
+const TouchSteeringWheel := preload("res://scripts/touch_steering_wheel.gd")
+const TouchPedal := preload("res://scripts/touch_pedal.gd")
+const SpeedometerScript := preload("res://scripts/speedometer.gd")
 const MinimapScript := preload("res://scripts/minimap.gd")
 const BigMapScript := preload("res://scripts/big_map.gd")
 const CrosshairScript := preload("res://scripts/crosshair.gd")
 const PhoneUIScript := preload("res://scripts/phone_ui.gd")
+const SettingsUIScript := preload("res://scripts/settings_ui.gd")
 const SpeedLinesScript := preload("res://scripts/speed_lines.gd")
+
+const ICON_DIR := "res://assets/icons/"
+const ICON_NAMES := [
+	"ui_jump", "ui_sprint", "ui_crosshair", "ui_enter_door", "ui_car_enter",
+	"ui_steering_wheel", "ui_pedal_gas", "ui_pedal_brake", "ui_car_exit", "ui_horn", "ui_headlight",
+	"ui_sun", "ui_sunset", "ui_moon", "ui_settings", "ui_phone", "ui_pause",
+	"ui_sound_on", "ui_sound_off", "ui_close", "ui_back", "ui_home", "ui_joystick",
+	"ui_app_time", "ui_app_map", "ui_app_garage", "ui_app_camera", "ui_app_shield", "ui_app_settings",
+]
 const ACCENT := Color(1.0, 0.80, 0.45)
 
 var main
 var touch_mode := false
 var is_paused := false
+var settings_open := false
 
 # Input state read by Player / Vehicle
 var move_vec: Vector2 = Vector2.ZERO
@@ -29,6 +50,13 @@ var _jump_q: bool = false
 var _interact_q: bool = false
 var _handbrake_q: bool = false
 
+# v1.0.0 driving controls state
+var drive_mode: bool = false          # true while seated in a vehicle (not helicopter)
+var drive_scheme: String = "wheel"    # "wheel" (핸들 + 페달, default) | "joystick" (조이스틱 + 페달)
+var drive_steer: float = 0.0          # steering wheel output: -1.0 LEFT .. +1.0 RIGHT
+var drive_throttle: float = 0.0       # pedals: +1 gas .. -1 brake/reverse
+var horn_count: int = 0
+
 # v0.3.1 unified attack/aim button state machine
 const ATTACK_AIM_HOLD_SEC := 0.22
 var _fire_q: bool = false
@@ -38,6 +66,7 @@ var _attack_aiming: bool = false
 
 var f_bold: Font
 var f_med: Font
+var ui_icons: Dictionary = {}
 
 var root: Control
 var game_ui: Control
@@ -46,6 +75,15 @@ var attack_btn
 var jump_btn
 var enter_btn
 var sprint_btn
+var steering_wheel
+var gas_pedal
+var brake_pedal
+var exit_btn
+var horn_btn
+var speedometer
+var settings_ui
+var settings_btn
+var pause_btn
 var wanted_label: Label
 var pips: Array = []
 var health_bar: ProgressBar
@@ -81,6 +119,22 @@ var _look_touch_id: int = -1
 var _dmg_tween: Tween
 
 
+func _icon(name: String) -> Texture2D:
+	if ui_icons.has(name):
+		return ui_icons[name]
+	var p := ICON_DIR + name + ".png"
+	if ResourceLoader.exists(p):
+		var t: Texture2D = load(p)
+		ui_icons[name] = t
+		return t
+	return null
+
+
+func _load_icons() -> void:
+	for n in ICON_NAMES:
+		_icon(String(n))
+
+
 func setup(main_node) -> void:
 	main = main_node
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -88,6 +142,7 @@ func setup(main_node) -> void:
 	f_bold = load("res://assets/fonts/Pretendard-Bold.otf")
 	f_med = load("res://assets/fonts/Pretendard-Medium.otf")
 	touch_mode = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--touch-ui")
+	_load_icons()
 
 	root = Control.new()
 	root.name = "Root"
@@ -106,6 +161,7 @@ func setup(main_node) -> void:
 	_build_center_bottom()
 	_build_minimap()
 	_build_touch_controls()
+	_build_drive_controls()
 	_build_overlays()
 	phone = PhoneUIScript.new()
 	phone.name = "PhoneUI"
@@ -120,11 +176,16 @@ func setup(main_node) -> void:
 	crosshair.name = "Crosshair"
 	game_ui.add_child(crosshair)
 	crosshair.size = game_ui.size
-	# v0.7.0 — radial speed lines at the screen edges while driving fast (added before crosshair in z-order? on top)
+	# v0.7.0 — radial speed lines at the screen edges while driving fast (on top)
 	speed_lines = SpeedLinesScript.new()
 	speed_lines.name = "SpeedLines"
 	game_ui.add_child(speed_lines)
 	speed_lines.size = game_ui.size
+	# v1.0.0 — dark-glass settings panel (topmost)
+	settings_ui = SettingsUIScript.new()
+	settings_ui.name = "SettingsUI"
+	game_ui.add_child(settings_ui)
+	settings_ui.setup(self, main)
 
 
 func _process(delta: float) -> void:
@@ -138,12 +199,58 @@ func _process(delta: float) -> void:
 				attack_btn.active_state = true
 				attack_btn.label = "조준"
 				attack_btn.queue_redraw()
-	# v0.3.1: the missing link — publish the virtual joystick to Player / Vehicle / Helicopter.
-	# (HUD runs with PROCESS_MODE_ALWAYS, so gate on the pause state explicitly.)
-	if joystick != null and joystick.visible and not is_paused and not get_tree().paused:
+	# v1.0.0 auto drive-mode: seated in a car -> hide on-foot controls, show steering wheel + pedals + speedo
+	var driving_now: bool = false
+	if main != null and main.player != null:
+		driving_now = main.player.driving != null and not flight_mode
+	if driving_now != drive_mode:
+		drive_mode = driving_now
+		if steering_wheel != null:
+			steering_wheel.reset_state()
+		if gas_pedal != null:
+			gas_pedal.reset_state()
+		if brake_pedal != null:
+			brake_pedal.reset_state()
+		if exit_btn != null:
+			exit_btn.reset_state()
+		if horn_btn != null:
+			horn_btn.reset_state()
+		if joystick != null:
+			joystick.reset_state()
+		_apply_touch_controls_visibility()
+		_apply_crosshair_visibility()
+	var can_input: bool = not is_paused and not get_tree().paused and not phone_open and not map_open and not settings_open
+	# steering wheel output (-1 left .. +1 right)
+	if steering_wheel != null and steering_wheel.visible and can_input:
+		drive_steer = steering_wheel.steer_value
+	else:
+		drive_steer = 0.0
+	# pedal output (+1 gas .. -1 brake / reverse)
+	var th := 0.0
+	if gas_pedal != null and gas_pedal.visible and gas_pedal.is_down and can_input:
+		th += 1.0
+	if brake_pedal != null and brake_pedal.visible and brake_pedal.is_down and can_input:
+		th -= 1.0
+	drive_throttle = clampf(th, -1.0, 1.0)
+	# v0.3.1: publish the virtual joystick to Player / Vehicle / Helicopter (on foot & joystick scheme).
+	if joystick != null and joystick.visible and not is_paused and not get_tree().paused and not phone_open and not map_open and not settings_open:
 		move_vec = joystick.value
 	else:
 		move_vec = Vector2.ZERO
+	# speedometer (bottom-centre while driving)
+	if speedometer != null:
+		if drive_mode and main != null and main.player != null and main.player.driving != null and not phone_open and not map_open and not settings_open and not is_paused:
+			var veh = main.player.driving
+			var kmh: float = veh.speed_kmh()
+			var vf: float = 0.0
+			if veh.get("vel_fwd") != null:
+				vf = float(veh.get("vel_fwd"))
+			var gear: String = "P"
+			if vf < -0.25 or (absf(vf) <= 0.25 and drive_throttle < -0.05):
+				gear = "R"
+			elif absf(vf) > 0.25 or drive_throttle > 0.05 or absf(move_vec.y) > 0.12:
+				gear = "D"
+			speedometer.set_values(kmh, gear)
 	_apply_crosshair_visibility()
 
 
@@ -212,7 +319,6 @@ func _mk_label(text: String, size: int, color: Color, font: Font, bold: bool = f
 
 
 func _build_top_left() -> void:
-	# subtle translucent dark backdrop panel so the white title never washes out on bright sky
 	var panel := PanelContainer.new()
 	panel.name = "TopLeftPanel"
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -279,9 +385,7 @@ func _build_top_left() -> void:
 
 
 func _style_button(b: Button, active: bool, font_size: int = 17) -> void:
-	# v0.7.0 (real-device 6058): every time / pause button now sits on a translucent DARK pill (the old white
-	# active pill vanished against the bright sky and left the "낮" label unreadable). Active = emerald-dark
-	# pill with a bright accent ring; inactive = navy glass pill. White text on both.
+	# every pause button sits on a translucent DARK pill (active = emerald-dark pill + bright ring)
 	var sb := StyleBoxFlat.new()
 	if active:
 		sb.bg_color = Color(0.07, 0.30, 0.24, 0.92)
@@ -308,45 +412,72 @@ func _style_button(b: Button, active: bool, font_size: int = 17) -> void:
 	b.add_theme_color_override("font_focus_color", col)
 
 
+func _style_icon_button(b: Button, active: bool) -> void:
+	# v1.0.0 icon button on a translucent DARK glass pill (same dark-pill contract as v0.7.0, verified T63)
+	var sb := StyleBoxFlat.new()
+	if active:
+		sb.bg_color = Color(0.07, 0.30, 0.24, 0.92)
+		sb.border_color = Color(0.55, 0.92, 0.74, 0.95)
+	else:
+		sb.bg_color = Color(0.04, 0.07, 0.13, 0.74)
+		sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+	b.add_theme_stylebox_override("focus", sb)
+	b.add_theme_font_override("font", f_med)
+	b.add_theme_font_size_override("font_size", 14)
+	var col := Color(1.0, 1.0, 1.0, 0.98)
+	b.add_theme_color_override("font_color", col)
+	b.add_theme_color_override("font_hover_color", col)
+	b.add_theme_color_override("font_pressed_color", col)
+	b.add_theme_color_override("font_focus_color", col)
+	var icol := Color(1.0, 1.0, 1.0, 0.96)
+	b.add_theme_color_override("icon_normal_color", icol)
+	b.add_theme_color_override("icon_hover_color", icol)
+	b.add_theme_color_override("icon_pressed_color", icol)
+	b.add_theme_color_override("icon_focus_color", icol)
+
+
+func _mk_top_icon_button(node_name: String, icon_name: String, off_r: float, off_w: float, top: float, h: float) -> Button:
+	var b := Button.new()
+	b.name = node_name
+	b.text = ""
+	b.icon = _icon(icon_name)
+	b.expand_icon = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	b.offset_left = off_r
+	b.offset_right = off_r + off_w
+	b.offset_top = top
+	b.offset_bottom = top + h
+	game_ui.add_child(b)
+	_style_icon_button(b, false)
+	return b
+
+
 func _build_top_right() -> void:
-	var tbox := HBoxContainer.new()
-	tbox.name = "TimeToggle"
-	tbox.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tbox.offset_left = -322.0
-	tbox.offset_top = 18.0
-	tbox.offset_right = -86.0
-	tbox.offset_bottom = 62.0
-	tbox.alignment = BoxContainer.ALIGNMENT_END
-	tbox.add_theme_constant_override("separation", 6)
-	game_ui.add_child(tbox)
-	var items := [["day", "낮"], ["sunset", "노을"], ["night", "밤"]]
-	for it in items:
-		var b := Button.new()
-		b.text = it[1]
-		b.custom_minimum_size = Vector2(64, 40)
-		b.focus_mode = Control.FOCUS_NONE
-		b.pressed.connect(_on_time_pressed.bind(it[0]))
-		tbox.add_child(b)
-		time_btns[it[0]] = b
-	var pbtn := Button.new()
-	pbtn.name = "PauseButton"
-	pbtn.text = "II"
-	pbtn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	pbtn.offset_left = -74.0
-	pbtn.offset_top = 18.0
-	pbtn.offset_right = -24.0
-	pbtn.offset_bottom = 62.0
-	pbtn.focus_mode = Control.FOCUS_NONE
-	pbtn.pressed.connect(toggle_pause)
-	game_ui.add_child(pbtn)
-	_style_button(pbtn, false, 16)
+	# top-right icon row (top 14..58, right margin 18): 3 weather icons · 설정 · (폰: phone_ui) · 일시정지
+	var items := [["day", "ui_sun"], ["sunset", "ui_sunset"], ["night", "ui_moon"]]
+	for i in items.size():
+		var id: String = String(items[i][0])
+		var b := _mk_top_icon_button("Time_" + id, String(items[i][1]), -316.0 + float(i) * 46.0, 44.0, 14.0, 44.0)
+		b.pressed.connect(_on_time_pressed.bind(id))
+		time_btns[id] = b
+	settings_btn = _mk_top_icon_button("SettingsButton", "ui_settings", -162.0, 44.0, 14.0, 44.0)
+	settings_btn.pressed.connect(open_settings)
+	pause_btn = _mk_top_icon_button("PauseButton", "ui_pause", -62.0, 44.0, 14.0, 44.0)
+	pause_btn.pressed.connect(toggle_pause)
 	set_time("day")
 
 
 func _build_center_bottom() -> void:
-	# v0.5.0 layout fix (real-device screenshots): the speed readout and the interact prompt are now two
-	# separate, opaque dark pill chips with a 14 px gap — world tail-lights can no longer bleed through
-	# the digits and the "하차 · E" prompt no longer crowds "23 km/h". The speed chip hides when on foot.
 	speed_label = _mk_label("", 26, Color(1, 1, 1, 0.97), f_bold, true)
 	speed_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	speed_label.offset_left = -92.0
@@ -373,8 +504,8 @@ func _build_center_bottom() -> void:
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	prompt_label.offset_left = -150.0
 	prompt_label.offset_right = 150.0
-	prompt_label.offset_top = -148.0
-	prompt_label.offset_bottom = -106.0
+	prompt_label.offset_top = -206.0
+	prompt_label.offset_bottom = -164.0
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	prompt_label.visible = false
@@ -457,21 +588,21 @@ func _build_touch_controls() -> void:
 	joystick.offset_bottom = -22.0
 	game_ui.add_child(joystick)
 
-	# v0.3.1: one unified 공격/조준 button replaces the old separate 조준 + 발사 buttons.
+	# v0.3.1/v1.0.0 unified 공격/조준 button (icon: crosshair)
 	#  - short tap (< 0.22 s)   -> immediate single shot
-	#  - hold >= 0.22 s         -> aim while held (white highlight + label "조준", arm raised)
+	#  - hold >= 0.22 s         -> aim while held (accent highlight, label "조준")
 	#  - release after long hold -> single shot, aim ends
-	attack_btn = _mk_touch_button("발사", true, -196.0, -196.0, 148.0)
+	attack_btn = _mk_touch_button("발사", true, -196.0, -196.0, 148.0, "ui_crosshair", "", 0.46)
 	attack_btn.down_changed.connect(_on_attack_down_changed)
 	attack_btn.released_hold.connect(_on_attack_released)
-	jump_btn = _mk_touch_button("점프", false, -174.0, -316.0, 104.0)
+	jump_btn = _mk_touch_button("점프", false, -174.0, -316.0, 104.0, "ui_jump")
 	jump_btn.tapped.connect(func(): _jump_q = true)
-	enter_btn = _mk_touch_button("탑승", false, -292.0, -316.0, 104.0)
+	enter_btn = _mk_touch_button("탑승", false, -292.0, -316.0, 104.0, "ui_car_enter", "탑승")
 	enter_btn.tapped.connect(func(): _interact_q = true)
-	sprint_btn = _mk_touch_button("달리기", false, -314.0, -172.0, 100.0)
+	sprint_btn = _mk_touch_button("달리기", false, -314.0, -172.0, 100.0, "ui_sprint")
 	sprint_btn.tapped.connect(_on_sprint_tapped)
 
-	# Flight-only buttons (shown while piloting the helicopter)
+	# Flight-only buttons (shown while piloting the helicopter) — text labels kept as before
 	heli_up_btn = _mk_touch_button("상승", true, -196.0, -196.0, 148.0)
 	heli_up_btn.down_changed.connect(func(d): btn_heli_up = d)
 	heli_down_btn = _mk_touch_button("하강", true, -344.0, -186.0, 116.0)
@@ -479,6 +610,89 @@ func _build_touch_controls() -> void:
 	heli_fail_btn = _mk_touch_button("엔진고장", false, -174.0, -316.0, 104.0)
 	heli_fail_btn.tapped.connect(func(): _heli_fail_q = true)
 	_set_flight_buttons_visible(false)
+
+
+func _build_drive_controls() -> void:
+	if not touch_mode:
+		return
+	# left-bottom: rotatable steering wheel (248 x 248)
+	steering_wheel = TouchSteeringWheel.new()
+	steering_wheel.name = "SteeringWheel"
+	steering_wheel.icon_tex = _icon("ui_steering_wheel")
+	steering_wheel.font = f_med
+	steering_wheel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	steering_wheel.offset_left = 20.0
+	steering_wheel.offset_top = -268.0
+	steering_wheel.offset_right = 268.0
+	steering_wheel.offset_bottom = -20.0
+	game_ui.add_child(steering_wheel)
+
+	# right-bottom: tall gas pedal (94 x 210) + wide brake/reverse pedal (106 x 152) to its left
+	brake_pedal = TouchPedal.new()
+	brake_pedal.name = "BrakePedal"
+	brake_pedal.kind = "brake"
+	brake_pedal.caption = "브레이크"
+	brake_pedal.accent = Color(0.94, 0.42, 0.36)
+	brake_pedal.icon_tex = _icon("ui_pedal_brake")
+	brake_pedal.font = f_med
+	brake_pedal.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	brake_pedal.offset_left = -232.0
+	brake_pedal.offset_right = -126.0
+	brake_pedal.offset_top = -172.0
+	brake_pedal.offset_bottom = -20.0
+	game_ui.add_child(brake_pedal)
+
+	gas_pedal = TouchPedal.new()
+	gas_pedal.name = "GasPedal"
+	gas_pedal.kind = "gas"
+	gas_pedal.caption = "가속"
+	gas_pedal.accent = Color(0.36, 0.84, 0.60)
+	gas_pedal.icon_tex = _icon("ui_pedal_gas")
+	gas_pedal.font = f_med
+	gas_pedal.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	gas_pedal.offset_left = -118.0
+	gas_pedal.offset_right = -24.0
+	gas_pedal.offset_top = -248.0
+	gas_pedal.offset_bottom = -20.0
+	game_ui.add_child(gas_pedal)
+
+	# exit car icon button (above the gas pedal, no overlap) — 72 x 72
+	exit_btn = _mk_touch_button("하차", false, -96.0, -336.0, 72.0, "ui_car_exit", "하차")
+	exit_btn.name = "CarExitButton"
+	exit_btn.tapped.connect(func(): _interact_q = true)
+
+	# horn icon button (above the brake pedal) — 64 x 64
+	horn_btn = _mk_touch_button("경적", false, -194.0, -270.0, 64.0, "ui_horn")
+	horn_btn.name = "HornButton"
+	horn_btn.tapped.connect(_on_horn_tapped)
+
+	# centre-bottom speedometer (240 x 144) — clear gap between the wheel (ends x=268) and pedals (start x=1280-130=1150)
+	speedometer = SpeedometerScript.new()
+	speedometer.name = "Speedometer"
+	speedometer.font_bold = f_bold
+	speedometer.font_med = f_med
+	speedometer.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	speedometer.offset_left = -120.0
+	speedometer.offset_right = 120.0
+	speedometer.offset_top = -158.0
+	speedometer.offset_bottom = -14.0
+	game_ui.add_child(speedometer)
+	_apply_drive_controls_visibility(false)
+
+
+func _apply_drive_controls_visibility(show_drive: bool) -> void:
+	if steering_wheel != null:
+		steering_wheel.visible = show_drive and drive_scheme == "wheel"
+	if gas_pedal != null:
+		gas_pedal.visible = show_drive
+	if brake_pedal != null:
+		brake_pedal.visible = show_drive
+	if exit_btn != null:
+		exit_btn.visible = show_drive
+	if horn_btn != null:
+		horn_btn.visible = show_drive
+	if speedometer != null:
+		speedometer.visible = show_drive
 
 
 func _set_flight_buttons_visible(on: bool) -> void:
@@ -495,27 +709,82 @@ func _set_flight_buttons_visible(on: bool) -> void:
 
 
 func _apply_touch_controls_visibility() -> void:
-	# Single source of truth for touch-control visibility: flight mode vs on-foot + phone overlay.
+	# Single source of truth for touch-control visibility: flight / driving / on-foot + overlays.
 	if joystick == null:
 		return
-	var show_game: bool = not phone_open and not map_open
-	joystick.visible = show_game
-	if enter_btn != null:
-		enter_btn.visible = show_game
+	var show_game: bool = not phone_open and not map_open and not settings_open and not is_paused
 	if flight_mode:
+		joystick.visible = show_game
+		if enter_btn != null:
+			enter_btn.visible = false
 		heli_up_btn.visible = show_game
 		heli_down_btn.visible = show_game
 		heli_fail_btn.visible = show_game
 		attack_btn.visible = false
 		jump_btn.visible = false
 		sprint_btn.visible = false
+		_apply_drive_controls_visibility(false)
+	elif drive_mode:
+		# on-foot buttons + joystick hidden; steering wheel (or joystick in joystick scheme) + pedals shown
+		joystick.visible = show_game and drive_scheme == "joystick"
+		if enter_btn != null:
+			enter_btn.visible = false
+		heli_up_btn.visible = false
+		heli_down_btn.visible = false
+		heli_fail_btn.visible = false
+		attack_btn.visible = false
+		jump_btn.visible = false
+		sprint_btn.visible = false
+		_apply_drive_controls_visibility(show_game)
+		if not show_game and speedometer != null:
+			speedometer.visible = false
 	else:
+		joystick.visible = show_game
+		if enter_btn != null:
+			enter_btn.visible = show_game
 		heli_up_btn.visible = false
 		heli_down_btn.visible = false
 		heli_fail_btn.visible = false
 		attack_btn.visible = show_game
 		jump_btn.visible = show_game
 		sprint_btn.visible = show_game
+		_apply_drive_controls_visibility(false)
+	# speed_label chip is only used on foot (driving shows the speedometer)
+	if speed_label != null and speed_label.visible:
+		speed_label.visible = (not drive_mode)
+	if prompt_label != null and prompt_label.visible and drive_mode and touch_mode:
+		prompt_label.visible = false
+
+
+func set_settings_open(open: bool) -> void:
+	settings_open = open
+	if open:
+		reset_touch_state()
+		if phone != null and phone.is_open:
+			phone.close_phone()
+	_apply_touch_controls_visibility()
+	_apply_crosshair_visibility()
+
+
+func open_settings() -> void:
+	if settings_ui == null or settings_ui.is_open:
+		return
+	if is_paused or main == null:
+		return
+	if main.sound != null:
+		main.sound.play_ui()
+	settings_ui.open_settings()
+
+
+func set_drive_scheme(id: String) -> void:
+	if id != "wheel" and id != "joystick":
+		id = "wheel"
+	drive_scheme = id
+	if steering_wheel != null:
+		steering_wheel.reset_state()
+	if joystick != null:
+		joystick.reset_state()
+	_apply_touch_controls_visibility()
 
 
 func set_phone_open(open: bool) -> void:
@@ -527,7 +796,7 @@ func set_phone_open(open: bool) -> void:
 
 
 func open_big_map() -> void:
-	if big_map == null or map_open or phone_open or is_paused or main == null:
+	if big_map == null or map_open or phone_open or settings_open or is_paused or main == null:
 		return
 	if main.sound != null:
 		main.sound.play_ui()
@@ -545,10 +814,10 @@ func on_map_closed() -> void:
 
 
 func _apply_crosshair_visibility() -> void:
-	# visible only on foot: hidden in vehicle / helicopter / title / pause / phone / big map / dead
+	# visible only on foot: hidden in vehicle / helicopter / title / pause / phone / big map / settings / dead
 	if crosshair == null:
 		return
-	var show: bool = not phone_open and not map_open and not is_paused
+	var show: bool = not phone_open and not map_open and not settings_open and not is_paused
 	if main != null and main.player != null:
 		var pl = main.player
 		show = show and pl.driving == null and pl.piloting == null and not pl.dead
@@ -568,11 +837,15 @@ func show_hitmarker(is_citizen: bool = false) -> void:
 		crosshair.show_hit(is_citizen)
 
 
-func _mk_touch_button(text: String, hold: bool, off_l: float, off_t: float, sz: float):
+func _mk_touch_button(text: String, hold: bool, off_l: float, off_t: float, sz: float, icon_name: String = "", caption_text: String = "", icon_scale: float = 0.50):
 	var b = TouchButton.new()
 	b.label = text
+	b.caption = caption_text
 	b.hold = hold
 	b.font = f_bold
+	if icon_name != "":
+		b.icon_tex = _icon(icon_name)
+		b.icon_scale = icon_scale
 	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	b.offset_left = off_l
 	b.offset_top = off_t
@@ -589,6 +862,22 @@ func _on_sprint_tapped() -> void:
 	if sprint_btn != null:
 		sprint_btn.active_state = sprint_held
 		sprint_btn.queue_redraw()
+
+
+func _on_horn_tapped() -> void:
+	horn_count += 1
+	if main != null and main.sound != null:
+		main.sound.play("ui_tap", -2.0, 0.72)
+	if horn_btn != null:
+		horn_btn.active_state = true
+		horn_btn.queue_redraw()
+		var tw := create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_interval(0.18)
+		tw.tween_callback(func():
+			if horn_btn != null:
+				horn_btn.active_state = false
+				horn_btn.queue_redraw())
 
 
 func _build_overlays() -> void:
@@ -621,7 +910,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.6.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v1.0.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -645,7 +934,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v0.6.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v1.0.0", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()
@@ -655,8 +944,8 @@ func _build_overlays() -> void:
 		"PC  —  WASD 이동 · Shift 달리기 · Space 점프 · 마우스 좌클릭 사격 · 우클릭 조준",
 		"          E 탑승/하차 · 옥상 엘리베이터 · T 낮/노을/밤 · Esc 일시정지",
 		"헬기  —  W/S 전후 · A/D 좌우 회전 · Space 상승 · Shift 하강 · K 엔진 고장 · E 하차",
-		"모바일  —  왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 버튼으로 발사/조준/점프/탑승",
-		"          헬기: 조이스틱 기울기 · 상승/하강 · 엔진고장 버튼",
+		"모바일  —  왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 아이콘 버튼(점프/달리기/공격/탑승)",
+		"운전  —  왼쪽 스티어링 휠 · 오른쪽 가속/브레이크 페달 · 하차 아이콘 (설정에서 조이스틱 전환)",
 	]:
 		var pl := _mk_label(line, 15, Color(1, 1, 1, 0.82), f_med)
 		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -715,6 +1004,10 @@ func set_health(hp: float, max_hp: float) -> void:
 
 
 func set_speed(kmh: float) -> void:
+	if drive_mode:
+		# driving uses the centre-bottom speedometer (speedometer.gd) instead of this chip
+		speed_label.visible = false
+		return
 	if kmh < 0.0:
 		speed_label.text = ""
 		speed_label.visible = false
@@ -724,11 +1017,10 @@ func set_speed(kmh: float) -> void:
 
 
 func set_speed_fx(kmh: float) -> void:
-	# v0.7.0 high-speed sensation: subtle edge speed lines ramp in from 50 km/h, full at 95 km/h
 	if speed_lines == null:
 		return
 	var v := 0.0
-	if kmh > 50.0 and not phone_open and not map_open and not is_paused and not get_tree().paused:
+	if kmh > 50.0 and not phone_open and not map_open and not settings_open and not is_paused and not get_tree().paused:
 		v = clampf((kmh - 50.0) / 45.0, 0.0, 1.0)
 	speed_lines.set_intensity(v)
 
@@ -738,12 +1030,21 @@ func set_interact(text: String) -> void:
 		prompt_label.visible = false
 	else:
 		prompt_label.text = text
-		prompt_label.visible = true
+		prompt_label.visible = not (drive_mode and touch_mode and not phone_open and not map_open and not settings_open and not is_paused)
 
 
 func set_enter_button_label(text: String) -> void:
 	if enter_btn != null:
 		enter_btn.label = text
+		enter_btn.caption = text
+		var icon_name := "ui_car_enter"
+		if text == "하차":
+			icon_name = "ui_car_exit"
+		elif text == "복구":
+			icon_name = "ui_settings"
+		elif text == "나가기" or text == "들어가기" or text == "옥상" or text == "1층":
+			icon_name = "ui_enter_door"
+		enter_btn.icon_tex = _icon(icon_name)
 		enter_btn.queue_redraw()
 
 
@@ -751,11 +1052,15 @@ func set_flight_mode(on: bool) -> void:
 	if flight_mode == on:
 		return
 	flight_mode = on
+	if on and drive_mode:
+		drive_mode = false
 	_set_flight_buttons_visible(on)
 	if not on:
 		alt_label.visible = false
 		btn_heli_up = false
 		btn_heli_down = false
+	_apply_touch_controls_visibility()
+
 
 func set_altitude(alt_m: float, kmh: float) -> void:
 	if alt_m < 0.0:
@@ -791,7 +1096,8 @@ func fade_teleport(callback: Callable) -> void:
 
 func set_time(preset: String) -> void:
 	for k in time_btns.keys():
-		_style_button(time_btns[k], k == preset)
+		_style_icon_button(time_btns[k], k == preset)
+		time_btns[k].queue_redraw()
 
 
 func flash_damage() -> void:
@@ -815,11 +1121,19 @@ func reset_touch_state() -> void:
 	_interact_q = false
 	_handbrake_q = false
 	_heli_fail_q = false
-	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
+	drive_steer = 0.0
+	drive_throttle = 0.0
+	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn, exit_btn, horn_btn]:
 		if b != null:
 			b.reset_state()
 	if joystick != null:
 		joystick.reset_state()
+	if steering_wheel != null:
+		steering_wheel.reset_state()
+	if gas_pedal != null:
+		gas_pedal.reset_state()
+	if brake_pedal != null:
+		brake_pedal.reset_state()
 	if sprint_btn != null:
 		sprint_btn.active_state = false
 		sprint_btn.queue_redraw()
@@ -862,12 +1176,15 @@ func toggle_pause() -> void:
 		main.sound.play_ui()
 	if phone != null and phone.is_open:
 		phone.close_phone()
+	if settings_ui != null and settings_ui.is_open:
+		settings_ui.close_settings()
 	reset_touch_state()
 	is_paused = not is_paused
 	get_tree().paused = is_paused
 	pause_overlay.visible = is_paused
 	game_ui.visible = not is_paused
 	_refresh_pause_mute_label()
+	_apply_touch_controls_visibility()
 	if is_paused:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif not touch_mode:
@@ -907,15 +1224,25 @@ func consume_fire() -> bool:
 
 
 func _point_over_control(p: Vector2) -> bool:
+	if settings_open:
+		return true
 	if joystick != null and joystick.visible and joystick.get_global_rect().has_point(p):
 		return true
+	if steering_wheel != null and steering_wheel.visible and steering_wheel.get_global_rect().grow(8.0).has_point(p):
+		return true
+	for pd in [gas_pedal, brake_pedal]:
+		if pd != null and pd.visible and pd.get_global_rect().grow(6.0).has_point(p):
+			return true
 	if phone != null and phone.blocks_point(p):
 		return true
-	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn]:
+	for b in [attack_btn, jump_btn, enter_btn, sprint_btn, heli_up_btn, heli_down_btn, heli_fail_btn, exit_btn, horn_btn]:
 		if b != null and b.visible and b.get_global_rect().has_point(p):
 			return true
 	for tb in time_btns.values():
 		if tb != null and tb.visible and tb.get_global_rect().has_point(p):
+			return true
+	for tb2 in [settings_btn, pause_btn]:
+		if tb2 != null and tb2.visible and tb2.get_global_rect().has_point(p):
 			return true
 	return false
 
@@ -925,15 +1252,18 @@ func _point_over_control(p: Vector2) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		if main != null and not main.selftest_running:
-			toggle_pause()
+			if settings_open and settings_ui != null:
+				settings_ui.close_settings()
+			else:
+				toggle_pause()
 		return
-	if not touch_mode or is_paused:
+	if not touch_mode or is_paused or settings_open or phone_open or map_open:
 		return
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
 			if _point_over_control(st.position):
-				return   # never steal a touch that started on a button / joystick
+				return   # never steal a touch that started on a button / joystick / wheel / pedal
 			if _look_touch_id == -1:
 				_look_touch_id = st.index
 		elif st.index == _look_touch_id or _look_touch_id == -1:

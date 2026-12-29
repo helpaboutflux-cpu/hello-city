@@ -53,6 +53,35 @@ func _tap_point(c: Vector2, idx: int) -> void:
 	await _wait(0.10)
 
 
+func _emu_tap_ui(btn) -> void:
+	# emulated-mouse tap (what Android generates from a real finger for standard Buttons)
+	if btn == null:
+		return
+	var c: Vector2 = btn.get_global_rect().get_center()
+	var mm := InputEventMouseMotion.new()
+	mm.position = c
+	mm.global_position = c
+	mm.device = InputEvent.DEVICE_ID_EMULATION
+	get_viewport().push_input(mm, true)
+	var d := InputEventMouseButton.new()
+	d.button_index = MOUSE_BUTTON_LEFT
+	d.pressed = true
+	d.button_mask = MOUSE_BUTTON_MASK_LEFT
+	d.position = c
+	d.global_position = c
+	d.device = InputEvent.DEVICE_ID_EMULATION
+	get_viewport().push_input(d, true)
+	await _wait(0.07)
+	var u := InputEventMouseButton.new()
+	u.button_index = MOUSE_BUTTON_LEFT
+	u.pressed = false
+	u.position = c
+	u.global_position = c
+	u.device = InputEvent.DEVICE_ID_EMULATION
+	get_viewport().push_input(u, true)
+	await _wait(0.12)
+
+
 func _glb_size(path: String) -> Vector3:
 	# model bounding size in metres exactly like Vehicle / TrafficCar compute it (node transforms included)
 	var scn: PackedScene = load(path)
@@ -154,6 +183,7 @@ func _run() -> void:
 		main.player.revive_full()
 		await _run_v08()
 		await _run_v09()
+		await _run_v10()
 		print("[SELFTEST] RESULT ", _passed, "/", _total)
 		await _wait(0.1)
 		get_tree().quit(0 if _passed == _total else 1)
@@ -2650,6 +2680,7 @@ func _run() -> void:
 
 	await _run_v08()
 	await _run_v09()
+	await _run_v10()
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0
@@ -3404,3 +3435,555 @@ func _run_v09() -> void:
 	ch75.cleanup_all()
 	main.player.revive_full()
 
+
+
+func _run_v10() -> void:
+	# ================= v1.0.0 tests (T76–T80) =================
+	# T76 — icon-based UI: every PNG in assets/icons loads (256x256 RGBA, transparent bg, mipmapped .import),
+	#        the HUD / phone / settings slots actually use the PNG textures, and zero emoji codepoints exist in
+	#        the UI sources or live UI strings.
+	var ICONS_V10 := [
+		"ui_jump", "ui_sprint", "ui_crosshair", "ui_enter_door", "ui_car_enter",
+		"ui_steering_wheel", "ui_pedal_gas", "ui_pedal_brake", "ui_car_exit", "ui_horn", "ui_headlight",
+		"ui_sun", "ui_sunset", "ui_moon", "ui_settings", "ui_phone", "ui_pause",
+		"ui_sound_on", "ui_sound_off", "ui_close", "ui_back", "ui_home", "ui_joystick",
+		"ui_app_time", "ui_app_map", "ui_app_garage", "ui_app_camera", "ui_app_shield", "ui_app_settings",
+	]
+	var icons_loaded76 := 0
+	var icons_bad76 := ""
+	var icons_mip76 := 0
+	var icons_alpha76 := 0
+	for nm76 in ICONS_V10:
+		var path76: String = "res://assets/icons/" + String(nm76) + ".png"
+		if not ResourceLoader.exists(path76):
+			icons_bad76 += String(nm76) + ":missing "
+			continue
+		var tex76: Texture2D = load(path76)
+		if tex76 == null:
+			icons_bad76 += String(nm76) + ":load "
+			continue
+		var img76: Image = tex76.get_image()
+		var ok76: bool = tex76.get_width() == 256 and tex76.get_height() == 256 and img76 != null and not img76.is_empty()
+		if ok76:
+			var corner76: Color = img76.get_pixel(0, 0)
+			var used76: Rect2i = img76.get_used_rect()
+			if corner76.a < 0.01 and used76.size.x > 64 and used76.size.y > 64:
+				icons_alpha76 += 1
+			else:
+				ok76 = false
+		var imp76 := FileAccess.get_file_as_string(path76 + ".import")
+		if imp76.contains("mipmaps/generate=true"):
+			icons_mip76 += 1
+		if ok76:
+			icons_loaded76 += 1
+		else:
+			icons_bad76 += String(nm76) + ":fmt "
+	var hud_icons_used76: int = 0
+	for k76 in ["day", "sunset", "night"]:
+		if main.hud.time_btns.has(k76) and main.hud.time_btns[k76].icon != null:
+			hud_icons_used76 += 1
+	if main.hud.settings_btn != null and main.hud.settings_btn.icon != null:
+		hud_icons_used76 += 1
+	if main.hud.pause_btn != null and main.hud.pause_btn.icon != null:
+		hud_icons_used76 += 1
+	if main.hud.phone.toggle_btn != null and main.hud.phone.toggle_btn.icon_tex != null:
+		hud_icons_used76 += 1
+	var act_icons76: int = 0
+	for b76 in [main.hud.attack_btn, main.hud.jump_btn, main.hud.enter_btn, main.hud.sprint_btn, main.hud.exit_btn, main.hud.horn_btn]:
+		if b76 != null and b76.icon_tex != null:
+			act_icons76 += 1
+	var wheel_icons76: int = 0
+	for b76b in [main.hud.steering_wheel, main.hud.gas_pedal, main.hud.brake_pedal]:
+		if b76b != null and b76b.icon_tex != null:
+			wheel_icons76 += 1
+	var apps_icons76: int = 0
+	for ab76 in main.hud.phone.app_buttons.values():
+		if ab76 != null and ab76.icon_tex != null:
+			apps_icons76 += 1
+	var set_icons76: int = 0
+	if main.hud.settings_ui != null:
+		for sb76 in main.hud.settings_ui.scheme_btns.values():
+			if sb76.icon_tex != null:
+				set_icons76 += 1
+		for st76 in main.hud.settings_ui.time_btns.values():
+			if st76.icon_tex != null:
+				set_icons76 += 1
+	# emoji scan — source files + live UI strings
+	var emoji_bad76 := ""
+	var emoji_n76 := 0
+	var scan_files76 := ["hud.gd", "phone_ui.gd", "phone_button.gd", "phone_status_draw.gd", "settings_ui.gd",
+		"touch_button.gd", "touch_steering_wheel.gd", "touch_pedal.gd", "touch_slider.gd", "speedometer.gd"]
+	for sf76 in scan_files76:
+		var src76 := FileAccess.get_file_as_string("res://scripts/" + String(sf76))
+		for ci76 in src76.length():
+			var cp76: int = src76.unicode_at(ci76)
+			if (cp76 >= 0x1F000 and cp76 <= 0x1FAFF) or (cp76 >= 0x2600 and cp76 <= 0x27BF) or (cp76 >= 0x1F1E6 and cp76 <= 0x1F1FF) or cp76 == 0xFE0F or (cp76 >= 0x2B00 and cp76 <= 0x2B55):
+				emoji_n76 += 1
+				emoji_bad76 += String(sf76) + "@" + str(ci76) + " "
+				break
+	for nd76 in main.hud.find_children("*", "", true, false):
+		var txts76: Array = []
+		if nd76 is Label:
+			txts76.append((nd76 as Label).text)
+		elif nd76 is Button:
+			txts76.append((nd76 as Button).text)
+		var lv76 = nd76.get("label")
+		if lv76 != null:
+			txts76.append(String(lv76))
+		var cv76 = nd76.get("caption")
+		if cv76 != null:
+			txts76.append(String(cv76))
+		var sv76 = nd76.get("sub")
+		if sv76 != null:
+			txts76.append(String(sv76))
+		for t76 in txts76:
+			var ts76: String = String(t76)
+			for ci76b in ts76.length():
+				var cp76b: int = ts76.unicode_at(ci76b)
+				if (cp76b >= 0x1F000 and cp76b <= 0x1FAFF) or (cp76b >= 0x2600 and cp76b <= 0x27BF) or (cp76b >= 0x1F1E6 and cp76b <= 0x1F1FF) or cp76b == 0xFE0F or (cp76b >= 0x2B00 and cp76b <= 0x2B55):
+					emoji_n76 += 1
+					emoji_bad76 += "ui:" + ts76 + " "
+					break
+	var t76_ok: bool = icons_loaded76 == ICONS_V10.size() and icons_mip76 == ICONS_V10.size() and icons_alpha76 == ICONS_V10.size() \
+		and hud_icons_used76 == 6 and act_icons76 == 6 and wheel_icons76 == 3 and apps_icons76 == 6 and set_icons76 == 5 \
+		and emoji_n76 == 0
+	var t76_detail := "png=%d/%d (256px, alpha bg %d, mipmap %d) bad=[%s] | used: top=%d/6 actions=%d/6 drive=%d/3 phone_apps=%d/6 settings=%d/5 | emoji_hits=%d [%s]" % [icons_loaded76, ICONS_V10.size(), icons_alpha76, icons_mip76, icons_bad76, hud_icons_used76, act_icons76, wheel_icons76, apps_icons76, set_icons76, emoji_n76, emoji_bad76]
+	_check(t76_ok, "T76 ui_icons_png_loaded_no_emoji", t76_detail)
+
+	# T77 — driving mode auto-switch: seated in a car hides the on-foot joystick + attack/jump/sprint/enter
+	# buttons and shows the steering wheel + gas/brake pedals + exit/horn + speedometer (all non-overlapping);
+	# leaving the car restores the on-foot set; helicopter flight keeps its joystick + flight buttons.
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	await _wait(0.35)
+	main.hud.set_drive_scheme("wheel")
+	await _wait(0.15)
+	var hud77 = main.hud
+	var foot_ok77: bool = (not hud77.drive_mode) and hud77.joystick != null and hud77.joystick.visible \
+		and hud77.attack_btn.visible and hud77.jump_btn.visible and hud77.sprint_btn.visible and hud77.enter_btn.visible \
+		and (not hud77.steering_wheel.visible) and (not hud77.gas_pedal.visible) and (not hud77.brake_pedal.visible) \
+		and (not hud77.exit_btn.visible) and (not hud77.speedometer.visible) and (not hud77.settings_open)
+	var veh77 = main.vehicles[1]
+	main.player._enter_vehicle(veh77)
+	await _wait(0.85)
+	var driving_ok77: bool = main.player.driving == veh77
+	var drive_ui77: bool = hud77.drive_mode and (not hud77.joystick.visible) and (not hud77.attack_btn.visible) \
+		and (not hud77.jump_btn.visible) and (not hud77.sprint_btn.visible) and (not hud77.enter_btn.visible) \
+		and hud77.steering_wheel.visible and hud77.gas_pedal.visible and hud77.brake_pedal.visible \
+		and hud77.exit_btn.visible and hud77.horn_btn.visible and hud77.speedometer.visible
+	var rects77: Array = []
+	if hud77.touch_mode:
+		rects77 = [
+			["wheel", hud77.steering_wheel.get_global_rect()],
+			["gas", hud77.gas_pedal.get_global_rect()],
+			["brake", hud77.brake_pedal.get_global_rect()],
+			["exit", hud77.exit_btn.get_global_rect()],
+			["horn", hud77.horn_btn.get_global_rect()],
+			["speedo", hud77.speedometer.get_global_rect()],
+		]
+	var overlap77 := ""
+	var inside77 := true
+	var vp77: Rect2 = hud77.get_viewport().get_visible_rect()
+	for i77 in rects77.size():
+		var r77: Rect2 = rects77[i77][1]
+		if r77.position.x < -0.5 or r77.position.y < -0.5 or r77.end.x > vp77.size.x + 0.5 or r77.end.y > vp77.size.y + 0.5:
+			inside77 = false
+		for j77 in range(i77 + 1, rects77.size()):
+			if r77.intersects(rects77[j77][1]):
+				overlap77 += String(rects77[i77][0]) + "x" + String(rects77[j77][0]) + " "
+	# speedometer must also stay clear of the grid of touch buttons (hidden while driving anyway)
+	var layout_ok77: bool = inside77 and overlap77 == ""
+	# leave the car -> on-foot controls return
+	main.handle_interact(main.player)
+	var tt77 := 0.0
+	while tt77 < 1.2 and main.player.driving != null:
+		await _wait(0.05)
+		tt77 += 0.05
+	await _wait(0.25)
+	var exited77: bool = main.player.driving == null
+	var back77: bool = exited77 and (not hud77.drive_mode) and hud77.joystick.visible and hud77.attack_btn.visible \
+		and hud77.jump_btn.visible and hud77.enter_btn.visible and (not hud77.steering_wheel.visible) and (not hud77.speedometer.visible)
+	# helicopter compatibility: flight mode shows joystick + flight buttons and no driving controls
+	main.set_process(false)   # main._process pushes set_flight_mode(false) every frame while on foot
+	hud77.set_flight_mode(true)
+	await _wait(0.1)
+	var heli_ok77: bool = hud77.joystick.visible and hud77.heli_up_btn.visible and hud77.heli_down_btn.visible and hud77.heli_fail_btn.visible \
+		and (not hud77.steering_wheel.visible) and (not hud77.gas_pedal.visible) and (not hud77.attack_btn.visible)
+	hud77.set_flight_mode(false)
+	await _wait(0.1)
+	var heli_back77: bool = hud77.joystick.visible and hud77.attack_btn.visible and (not hud77.heli_up_btn.visible)
+	main.set_process(true)
+	var t77_ok: bool = foot_ok77 and driving_ok77 and drive_ui77 and layout_ok77 and back77 and heli_ok77 and heli_back77
+	var t77_detail := "foot=%s | enter=%s drive_ui=%s | layout: inside=%s overlaps=[%s] | exit: driving_null=%s back_on_foot=%s | heli compat=%s restore=%s | rects wheel=%s gas=%s brake=%s exit=%s speedo=%s" % [str(foot_ok77), str(driving_ok77), str(drive_ui77), str(inside77), overlap77, str(exited77), str(back77), str(heli_ok77), str(heli_back77), str(rects77[0][1] if rects77.size() > 0 else Rect2()), str(rects77[1][1] if rects77.size() > 1 else Rect2()), str(rects77[2][1] if rects77.size() > 2 else Rect2()), str(rects77[3][1] if rects77.size() > 3 else Rect2()), str(rects77[5][1] if rects77.size() > 5 else Rect2())]
+	_check(t77_ok, "T77 driving_mode_auto_switch_layout", t77_detail)
+
+	# T78 — multi-touch driving: real ScreenTouch on the steering wheel (drag left -> steer -1..+1, ±120° visual,
+	# spring return to 0 on release) while a second finger holds the gas pedal -> the car really accelerates and
+	# turns LEFT; then the brake/reverse pedal slows the car and reverses (gear R).
+	for o78 in main.officers:
+		o78.reset_to_home()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	var veh78 = main.vehicles[10]
+	veh78.rotation.y = PI * 0.5
+	veh78.heading = PI * 0.5
+	veh78.global_position = Vector3(-70.0, 0.5, 344.0)
+	veh78.snap_to_ground()
+	veh78.vel_fwd = 0.0
+	veh78.steer = 0.0
+	veh78.hp = 100.0
+	main.player.revive_full()
+	main.player._enter_vehicle_commit(veh78)
+	main.hud.set_drive_scheme("wheel")
+	await _wait(0.35)
+	var hud78 = main.hud
+	var w78 = hud78.steering_wheel
+	var g78 = hud78.gas_pedal
+	var b78 = hud78.brake_pedal
+	var t78_ok := false
+	var t78_detail := "drive controls missing"
+	if w78 != null and g78 != null and b78 != null and main.player.driving == veh78:
+		var wc78: Vector2 = w78.get_global_rect().get_center()
+		var gc78: Vector2 = g78.get_global_rect().get_center()
+		var bc78: Vector2 = b78.get_global_rect().get_center()
+		var h0_78: float = veh78.heading
+		var p0_78: Vector3 = veh78.global_position
+		# finger 31: steering wheel press + drag LEFT 40 px
+		var w_down := InputEventScreenTouch.new()
+		w_down.index = 31
+		w_down.pressed = true
+		w_down.position = wc78
+		get_viewport().push_input(w_down, true)
+		await _wait(0.06)
+		var w_drag := InputEventScreenDrag.new()
+		w_drag.index = 31
+		w_drag.position = wc78 + Vector2(-40.0, 0.0)
+		w_drag.relative = Vector2(-40.0, 0.0)
+		get_viewport().push_input(w_drag, true)
+		await _wait(0.18)
+		# finger 32: gas pedal press at the SAME time (multi-touch)
+		var g_down := InputEventScreenTouch.new()
+		g_down.index = 32
+		g_down.pressed = true
+		g_down.position = gc78
+		get_viewport().push_input(g_down, true)
+		await _wait(0.1)
+		var both_held78: bool = w78.active and g78.is_down
+		var steer_v78: float = w78.steer_value
+		var steer_hud78: float = hud78.drive_steer
+		var wheel_deg_mid78: float = w78.wheel_angle_deg
+		var throttle_hud78: float = hud78.drive_throttle
+		await _wait(0.95)
+		var vf_gas78: float = veh78.vel_fwd
+		var kmh_gas78: float = veh78.speed_kmh()
+		var h_left78: float = veh78.heading
+		var moved78: float = Vector2(veh78.global_position.x - p0_78.x, veh78.global_position.z - p0_78.z).length()
+		var wheel_deg_hold78: float = w78.wheel_angle_deg
+		# release finger 31 (wheel) and finger 32 (gas)
+		var w_up := InputEventScreenTouch.new()
+		w_up.index = 31
+		w_up.pressed = false
+		w_up.position = wc78 + Vector2(-40.0, 0.0)
+		get_viewport().push_input(w_up, true)
+		var g_up := InputEventScreenTouch.new()
+		g_up.index = 32
+		g_up.pressed = false
+		g_up.position = gc78
+		get_viewport().push_input(g_up, true)
+		await _wait(0.75)
+		var steer_after78: float = w78.steer_value
+		var wheel_deg_after78: float = w78.wheel_angle_deg
+		var wheel_active_after78: bool = w78.active
+		# brake / reverse pedal: first slows the forward car, then reverses
+		var kmh_before_brake78: float = veh78.speed_kmh()
+		var b_down := InputEventScreenTouch.new()
+		b_down.index = 33
+		b_down.pressed = true
+		b_down.position = bc78
+		get_viewport().push_input(b_down, true)
+		await _wait(0.55)
+		var kmh_braking78: float = veh78.speed_kmh()
+		var tt78 := 0.0
+		while tt78 < 3.2 and veh78.vel_fwd > -0.35:
+			await _wait(0.08)
+			tt78 += 0.08
+		var vf_rev78: float = veh78.vel_fwd
+		var gear_rev78: String = hud78.speedometer.gear if hud78.speedometer != null else ""
+		var brake_down78: bool = b78.is_down
+		var b_up := InputEventScreenTouch.new()
+		b_up.index = 33
+		b_up.pressed = false
+		b_up.position = bc78
+		get_viewport().push_input(b_up, true)
+		await _wait(0.15)
+		var steer_sign_ok78: bool = steer_v78 < -0.25 and absf(steer_hud78 - steer_v78) < 0.01
+		var wheel_vis_ok78: bool = wheel_deg_mid78 < -3.0 and wheel_deg_hold78 < -5.0
+		var gas_ok78: bool = both_held78 and throttle_hud78 > 0.9 and vf_gas78 > 1.5 and kmh_gas78 > 5.0 and moved78 > 1.5
+		var left_turn_ok78: bool = h_left78 > h0_78 + 0.03
+		var center_ok78: bool = absf(steer_after78) < 0.02 and absf(wheel_deg_after78) < 3.0 and (not wheel_active_after78)
+		var brake_ok78: bool = kmh_before_brake78 > 2.0 and kmh_braking78 < kmh_before_brake78 - 1.0 and brake_down78
+		var rev_ok78: bool = vf_rev78 < -0.35 and gear_rev78 == "R"
+		t78_ok = steer_sign_ok78 and wheel_vis_ok78 and gas_ok78 and left_turn_ok78 and center_ok78 and brake_ok78 and rev_ok78
+		t78_detail = "wheel drag(-40px): steer=%.2f hud=%.2f angle mid=%.1f° held=%.1f° (left=-) | multitouch both=%s throttle=%.2f | gas: vf=%.2f m/s %.1f km/h moved=%.1f m heading %.2f→%.2f (left %s) | release: steer=%.3f angle=%.1f° active=%s | brake: %.1f→%.1f km/h then vf=%.2f gear=%s down=%s (R %s) | max±120°" % [steer_v78, steer_hud78, wheel_deg_mid78, wheel_deg_hold78, str(both_held78), throttle_hud78, vf_gas78, kmh_gas78, moved78, h0_78, h_left78, str(left_turn_ok78), steer_after78, wheel_deg_after78, str(wheel_active_after78), kmh_before_brake78, kmh_braking78, vf_rev78, gear_rev78, str(brake_down78), str(rev_ok78)]
+		# sanity: steering wheel visual clamp ±120° (real drag far right, then far left)
+		var c_down := InputEventScreenTouch.new()
+		c_down.index = 34
+		c_down.pressed = true
+		c_down.position = wc78
+		get_viewport().push_input(c_down, true)
+		await _wait(0.05)
+		var c_drag_r := InputEventScreenDrag.new()
+		c_drag_r.index = 34
+		c_drag_r.position = wc78 + Vector2(260.0, 0.0)
+		c_drag_r.relative = Vector2(260.0, 0.0)
+		get_viewport().push_input(c_drag_r, true)
+		await _wait(0.6)
+		var max_deg_pos78: float = w78.wheel_angle_deg
+		var steer_max78: float = w78.steer_value
+		var c_drag_l := InputEventScreenDrag.new()
+		c_drag_l.index = 34
+		c_drag_l.position = wc78 + Vector2(-260.0, 0.0)
+		c_drag_l.relative = Vector2(-520.0, 0.0)
+		get_viewport().push_input(c_drag_l, true)
+		await _wait(0.7)
+		var max_deg_neg78: float = w78.wheel_angle_deg
+		var steer_min78: float = w78.steer_value
+		var c_up := InputEventScreenTouch.new()
+		c_up.index = 34
+		c_up.pressed = false
+		c_up.position = wc78 + Vector2(-260.0, 0.0)
+		get_viewport().push_input(c_up, true)
+		await _wait(0.5)
+		w78.reset_state()
+		t78_ok = t78_ok and steer_max78 > 0.95 and steer_min78 < -0.95 and max_deg_pos78 > 80.0 and max_deg_pos78 <= 121.5 and max_deg_neg78 < -80.0 and max_deg_neg78 >= -121.5
+		t78_detail += " | clamp +%.0f° / %.0f° (steer %.2f / %.2f)" % [max_deg_pos78, max_deg_neg78, steer_max78, steer_min78]
+	_check(t78_ok, "T78 multitouch_wheel_pedals_real_vehicle", t78_detail)
+	main.player.revive_full()
+	veh78.vel_fwd = 0.0
+	veh78.steer = 0.0
+	await _wait(0.3)
+
+	# T79 — settings panel: open via the top gear icon, version label, 핸들 ↔ 조이스틱 switch (live while driving),
+	# sound mute toggle + master volume slider, camera sensitivity slider (+ look-drag scaling), time icons,
+	# wanted clear, close via 계속하기 / X.
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	main.hud.set_drive_scheme("wheel")
+	main.sound.set_muted(false)
+	main.sound.set_master_volume(1.0)
+	main.player.set_look_sensitivity(1.0)
+	await _wait(0.3)
+	var st79 = main.hud.settings_ui
+	var t79_ok := false
+	var t79_detail := "settings_ui missing"
+	if st79 != null:
+		await _emu_tap_ui(main.hud.settings_btn)
+		await _wait(0.35)
+		var opened79: bool = st79.is_open and main.hud.settings_open and st79.panel.visible and st79.dim.visible
+		var version79: bool = st79.version_label != null and st79.version_label.text == "Hello City v1.0.0 · Tomorrow Games · Vulkan"
+		var hidden79: bool = (not main.hud.joystick.visible) and (not main.hud.attack_btn.visible) and (not main.hud.crosshair.visible)
+		# scheme: joystick then back to wheel through real taps
+		await _tap_ui(st79.scheme_btns["joystick"], 42)
+		var scheme_joy79: bool = main.hud.drive_scheme == "joystick" and st79.scheme_btns["joystick"].active and (not st79.scheme_btns["wheel"].active)
+		# sound mute toggle (x2 restores) + volume slider real touch at 35 %
+		var m0_79: bool = main.sound.muted
+		await _tap_ui(st79.sound_toggle, 43)
+		var m1_79: bool = main.sound.muted
+		await _tap_ui(st79.sound_toggle, 44)
+		var m2_79: bool = main.sound.muted
+		var vol_r79: Rect2 = st79.volume_slider.get_global_rect()
+		var vx35: float = vol_r79.position.x + 16.0 + (vol_r79.size.x - 32.0) * 0.35
+		await _tap_point(Vector2(vx35, vol_r79.get_center().y), 45)
+		var vol35_79: float = main.sound.master_volume
+		var bus_db79: float = AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Master"))
+		var vol_lbl79: String = st79.volume_label.text
+		var vol_ok79: bool = absf(vol35_79 - 0.35) < 0.04 and absf(bus_db79 - linear_to_db(maxf(vol35_79, 0.001))) < 0.3
+		# restore volume 100 % by tapping the right end
+		await _tap_point(Vector2(vol_r79.position.x + vol_r79.size.x - 16.0, vol_r79.get_center().y), 46)
+		var vol100_79: float = main.sound.master_volume
+		# sensitivity slider at 75 % -> 0.4 + 1.6*0.75 = 1.6x
+		var sens_r79: Rect2 = st79.sensitivity_slider.get_global_rect()
+		await _tap_point(Vector2(sens_r79.position.x + 16.0 + (sens_r79.size.x - 32.0) * 0.75, sens_r79.get_center().y), 47)
+		var sens_79: float = main.player.look_sensitivity
+		var sens_lbl79: String = st79.sensitivity_value_label.text
+		var sens_ok79: bool = absf(sens_79 - 1.6) < 0.06 and sens_lbl79 == "1.60×"
+		# time icons
+		await _tap_ui(st79.time_btns["night"], 48)
+		var time_night79: bool = main.env_ctrl.current == "night" and st79.time_btns["night"].active
+		await _tap_ui(st79.time_btns["day"], 49)
+		var time_day79: bool = main.env_ctrl.current == "day"
+		# wanted clear
+		main.wanted = 2
+		main.hud.set_wanted(2)
+		st79._refresh_wanted()
+		await _wait(0.08)
+		await _tap_ui(st79.clear_wanted_btn, 50)
+		var wanted_clear79: bool = main.wanted == 0
+		# close via 계속하기
+		await _tap_ui(st79.continue_btn, 51)
+		await _wait(0.35)
+		var closed79: bool = (not st79.is_open) and (not main.hud.settings_open) and (not st79.panel.visible) and main.hud.joystick.visible
+		# live scheme switch while driving: joystick scheme -> joystick + pedals shown, wheel hidden
+		var veh79 = main.vehicles[2]
+		main.player._enter_vehicle(veh79)
+		await _wait(0.85)
+		var joy_drive79: bool = main.hud.drive_mode and main.hud.drive_scheme == "joystick" and main.hud.joystick.visible \
+			and (not main.hud.steering_wheel.visible) and main.hud.gas_pedal.visible and main.hud.brake_pedal.visible
+		# joystick actually drives the car in joystick scheme
+		var jv79 = main.hud.joystick
+		var jc79: Vector2 = jv79.get_global_rect().get_center()
+		var jd79 := InputEventScreenTouch.new()
+		jd79.index = 52
+		jd79.pressed = true
+		jd79.position = jc79
+		get_viewport().push_input(jd79, true)
+		await _wait(0.05)
+		var jm79 := InputEventScreenDrag.new()
+		jm79.index = 52
+		jm79.position = jc79 + Vector2(0.0, -70.0)
+		jm79.relative = Vector2(0.0, -70.0)
+		get_viewport().push_input(jm79, true)
+		await _wait(0.5)
+		var joy_throttle79: bool = main.hud.move_vec.y > 0.5
+		var jr79 := InputEventScreenTouch.new()
+		jr79.index = 52
+		jr79.pressed = false
+		jr79.position = jc79 + Vector2(0.0, -70.0)
+		get_viewport().push_input(jr79, true)
+		await _wait(0.15)
+		# reopen settings while driving -> switch back to wheel -> close via X
+		await _emu_tap_ui(main.hud.settings_btn)
+		await _wait(0.35)
+		await _tap_ui(st79.scheme_btns["wheel"], 54)
+		await _tap_ui(st79.close_btn, 55)
+		await _wait(0.35)
+		var wheel_back79: bool = main.hud.drive_scheme == "wheel" and main.hud.steering_wheel.visible and (not main.hud.joystick.visible) and (not st79.is_open)
+		main.handle_interact(main.player)
+		await _wait(0.9)
+		# look-drag scaling verified on foot (yaw delta ≈ -50 px * 0.0052 * 1.6)
+		main.player.revive_full()
+		await _wait(0.35)
+		var yaw0_79: float = main.player.yaw
+		var look_p := InputEventScreenTouch.new()
+		look_p.index = 56
+		look_p.pressed = true
+		look_p.position = Vector2(640.0, 220.0)
+		get_viewport().push_input(look_p, true)
+		await _wait(0.05)
+		var look_d := InputEventScreenDrag.new()
+		look_d.index = 56
+		look_d.position = Vector2(690.0, 220.0)
+		look_d.relative = Vector2(50.0, 0.0)
+		get_viewport().push_input(look_d, true)
+		await _wait(0.12)
+		var look_u := InputEventScreenTouch.new()
+		look_u.index = 56
+		look_u.pressed = false
+		look_u.position = Vector2(690.0, 220.0)
+		get_viewport().push_input(look_u, true)
+		await _wait(0.1)
+		var dyaw79: float = main.player.yaw - yaw0_79
+		var look_scale_ok79: bool = dyaw79 < -0.25 and absf(dyaw79 + 50.0 * 0.0052 * 1.6) < 0.12
+		# restore defaults (sensitivity 1.0x, volume 100%, scheme wheel)
+		main.player.set_look_sensitivity(1.0)
+		main.sound.set_master_volume(1.0)
+		main.sound.set_muted(false)
+		main.hud.set_drive_scheme("wheel")
+		main.env_ctrl.select("day")
+		await _wait(1.7)
+		var sound_ok79: bool = (m1_79 != m0_79) and (m2_79 == m0_79) and vol_ok79 and absf(vol100_79 - 1.0) < 0.03
+		t79_ok = opened79 and version79 and hidden79 and scheme_joy79 and sound_ok79 and sens_ok79 and time_night79 and time_day79 \
+			and wanted_clear79 and closed79 and joy_drive79 and joy_throttle79 and wheel_back79 and look_scale_ok79
+		t79_detail = "open=%s version=%s controls_hidden=%s | scheme→joystick=%s | mute %s→%s→%s volume=%.2f (bus %.1f dB, %s) restore=%.2f | sens=%.2f× (%s) look-drag Δyaw=%.3f rad (expect -0.416, %s) | time night=%s day=%s | wanted clear=%s | close=%s | driving: joystick_scheme=%s joy_throttle=%s switch→wheel=%s" % [str(opened79), str(version79), str(hidden79), str(scheme_joy79), str(m0_79), str(m1_79), str(m2_79), vol35_79, bus_db79, vol_lbl79, vol100_79, sens_79, sens_lbl79, dyaw79, str(look_scale_ok79), str(time_night79), str(time_day79), str(wanted_clear79), str(closed79), str(joy_drive79), str(joy_throttle79), str(wheel_back79)]
+	_check(t79_ok, "T79 settings_panel_scheme_sound_sensitivity", t79_detail)
+
+	# T80 — smartphone redesign: dark bezel + dynamic island notch + status bar (clock, signal bars, battery),
+	# 6-app PNG icon grid on home, app switching, shield app clears wanted, 설정 app hooks into the HUD
+	# settings panel, bottom nav bar back/home, close returns to the on-foot HUD.
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	await _wait(0.4)
+	var ph80 = main.hud.phone
+	var t80_ok := false
+	var t80_detail := "phone missing"
+	if ph80 != null:
+		await _tap_ui(ph80.toggle_btn, 57)
+		await _wait(0.35)
+		var opened80: bool = ph80.is_open and ph80.panel.visible and ph80.current_app == "home" and ph80.screen != null
+		var notch80: bool = ph80.island != null and ph80.island.mode == "notch" and ph80.island.visible and ph80.island.size.x >= 70.0
+		var status80: bool = ph80.clock_label != null and ph80.clock_label.text.length() == 5 and ph80.clock_label.text.contains(":") \
+			and ph80.status_icons != null and ph80.status_icons.mode == "icons" and ph80.status_icons.battery > 0.0 and ph80.status_icons.signal_level >= 1
+		var app_keys80: Array = ["weather", "travel", "garage", "camera", "shield", "settings"]
+		var grid_ok80 := true
+		var grid_rects80: Array = []
+		var grid_names80 := ""
+		for k80 in app_keys80:
+			if not ph80.app_buttons.has(k80):
+				grid_ok80 = false
+				continue
+			var ab80 = ph80.app_buttons[k80]
+			if not ab80.visible or ab80.icon_tex == null or ab80.label == "":
+				grid_ok80 = false
+			grid_rects80.append(ab80.get_global_rect())
+			grid_names80 += String(k80) + ":" + String(ab80.label) + " "
+		var grid_overlap80 := false
+		for i80 in grid_rects80.size():
+			for j80 in range(i80 + 1, grid_rects80.size()):
+				if (grid_rects80[i80] as Rect2).intersects(grid_rects80[j80]):
+					grid_overlap80 = true
+		var rows80 := {}
+		for gr80 in grid_rects80:
+			rows80[int(round((gr80 as Rect2).position.y))] = true
+		grid_ok80 = grid_ok80 and grid_rects80.size() == 6 and (not grid_overlap80) and rows80.size() == 2
+		# switch apps through real taps
+		await _tap_ui(ph80.app_buttons["weather"], 58)
+		var on_weather80: bool = ph80.current_app == "weather" and ph80.pages["weather"].visible and ph80.weather_btns.size() == 3 \
+			and ph80.weather_btns["day"].icon_tex != null and ph80.weather_btns["night"].icon_tex != null
+		await _tap_ui(ph80.page_back_btns["weather"], 59)
+		var back_home80: bool = ph80.current_app == "home"
+		await _tap_ui(ph80.app_buttons["shield"], 60)
+		main.wanted = 2
+		main.hud.set_wanted(2)
+		ph80._refresh_shield()
+		await _wait(0.08)
+		var shield_page80: bool = ph80.current_app == "shield" and ph80.shield_clear_btn != null and ph80.shield_clear_btn.icon_tex != null
+		await _tap_ui(ph80.shield_clear_btn, 61)
+		await _wait(0.1)
+		var shield_ok80: bool = shield_page80 and main.wanted == 0 and ph80.shield_status.text.contains("0")
+		await _tap_ui(ph80.bar_home_btn, 62)
+		await _tap_ui(ph80.app_buttons["settings"], 63)
+		var phone_settings80: bool = ph80.current_app == "settings" and ph80.mute_toggle != null and ph80.wanted_btn != null and ph80.open_settings_btn != null
+		# 설정 app -> 게임 설정 opens the HUD settings panel (phone closes)
+		await _tap_ui(ph80.open_settings_btn, 64)
+		await _wait(0.4)
+		var linked80: bool = (not ph80.is_open) and main.hud.settings_ui.is_open and main.hud.settings_open
+		await _tap_ui(main.hud.settings_ui.continue_btn, 65)
+		await _wait(0.4)
+		var settings_closed80: bool = (not main.hud.settings_ui.is_open) and (not main.hud.settings_open)
+		# reopen -> camera app -> bar home -> close button
+		await _tap_ui(ph80.toggle_btn, 66)
+		await _wait(0.35)
+		var reopened80: bool = ph80.is_open and ph80.current_app == "home"
+		await _tap_ui(ph80.app_buttons["camera"], 67)
+		var cam_page80: bool = ph80.current_app == "camera" and ph80.shutter_btn != null and ph80.shutter_btn.icon_tex != null
+		await _tap_ui(ph80.bar_home_btn, 68)
+		var home_again80: bool = ph80.current_app == "home"
+		await _tap_ui(ph80.close_btn, 69)
+		await _wait(0.4)
+		var closed80: bool = (not ph80.is_open) and (not ph80.panel.visible) and ph80.toggle_btn.visible and main.hud.joystick.visible
+		t80_ok = opened80 and notch80 and status80 and grid_ok80 and on_weather80 and back_home80 and shield_ok80 and phone_settings80 \
+			and linked80 and settings_closed80 and reopened80 and cam_page80 and home_again80 and closed80
+		t80_detail = "open=%s screen/bezel=%s notch=%s(x%.0f) status=%s clock=%s | grid=%s rows=%d apps=[%s] | weather=%s back=%s | shield=%s wanted=%d | settings_app=%s → hud_settings=%s closed=%s | reopen=%s camera=%s home=%s close=%s" % [str(opened80), str(ph80.screen != null), str(notch80), (ph80.island.size.x if ph80.island != null else 0.0), str(status80), (ph80.clock_label.text if ph80.clock_label != null else "?"), str(grid_ok80), rows80.size(), grid_names80, str(on_weather80), str(back_home80), str(shield_ok80), main.wanted, str(phone_settings80), str(linked80), str(settings_closed80), str(reopened80), str(cam_page80), str(home_again80), str(closed80)]
+	_check(t80_ok, "T80 smartphone_design_grid_statusbar_apps", t80_detail)
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	await _wait(0.2)
