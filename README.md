@@ -1,4 +1,4 @@
-# Hello City — v0.4.0
+# Hello City — v0.5.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,50 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.4.0` → `HelloCity-v0.4.0.apk`
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.5.0` → `HelloCity-v0.5.0.apk`
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.4.0 — In-game smartphone · 20 vehicle models · Night car lights · Procedural sound · Working traffic signals
+## What's new in v0.5.0 — Real CC0 landmark architecture · Korean apartment complex · Korean signs · Street detail pass
+
+> User request (v0.4.0 play-test): *"빌딩이 너무 성의가 없어 그냥 평범히 도형을 배치하지말고 건물을 배치해줘 꼭 빌딩이 아니어도 돼 다른 건물이나 경찰서, 소방서, 병원, 시청, 쇼핑몰, 박물관 뭐 이런식으로"*
+> + follow-up steering: Korean apartment complex with playground · park · community center · gates · gate shops, Korean sign panels, and the 5 real-device graphics bugs from the Galaxy S26 video review.
+
+### 1) Every boxy Kenney filler building is gone — 0 placements, files removed
+- `kenney_low_detail_building_*` and `kenney_building_skyscraper_*` (12 models + colormap textures) were **deleted from the repo**; `boxy_building_count == 0` and no `kenney*` node exists (T40).
+- **Core landmarks (tevy.dev CC0 1.0, metric LOD1 — real scale, self-emissive night windows):** Town Hall (6-column portico · 30 m clock tower · copper dome), Hospital (6 floors · emergency canopy · rooftop helipad, roof collider plane at 32.46 m so the helicopter can land), Fire Station (16 m hose tower · 3 red bays), Shopping Mall, Natural History Museum, Modern Library, Hotel, Modern School, Movie Theater, Pencil Building, Korean Apartment Towers ×4 (20-storey, 101–104동), Apartment Blocks, Korean Villa Blocks, Mixed-tenant Blocks, Corner Shop Blocks, Supermarket Shell, Village Shop, Storefront Modules, Office Tower, Harbour Offices + a parked **fire-engine** model (2 in the fire-station bays).
+- **Outer districts (409 buildings, MultiMesh of tevy LOD2):** midtown · residential · waterfront · hills are all real architecture picked by district (apartment tower, villa, mixed-tenant, office tower, harbour office, corner shop, supermarket shell, school, village shop, pencil building).
+- **Skyline ring (96 towers)** rebuilt from real LOD2 towers (apartment tower / mixed-tenant / pencil / apartment block / corner shop) instead of boxy placeholders.
+- **Hospital forecourt:** 2 parked ambulances (`ambulance` catalog); **fire station bay:** 2 fire engines (10.5 m) + yellow bay lines.
+
+### 2) Korean apartment complex (east parcel x 307..420, z −293..−81)
+- 4 × 20-storey **korean-apartment-tower** (101–104동), **community center** (village-shop building ×1.25) with front plaza.
+- **Central park:** lawn, N-S and E-W walks, circular plaza, pond with concrete rim + centre jet, wooden **pergola**, 9 benches, 12 plane trees (tevy LOD2 + GPU wind), 96 clipped hedges, 8 concrete planters, 10 warm garden lamps.
+- **Children's playground:** 4 rubber safety tiles + slide tower, swing, seesaw, leg swing, 2 benches.
+- **Perimeter:** low concrete walls with hedges, **정문** (south, z = −85, side street) and **후문** (north, z = −289.2, outer road) arch gates (pillars + beam + double-sided `HELLO 아파트` sign), **guard house** by the south gate.
+- **Gate shops:** 정문 — convenience store · corner cafe · small retail shop; 후문 — restaurant · supermarket (mint.gg PBR models).
+
+### 3) Korean sign panels — 22 PNG textures, 38 in-world panels
+- `tools/gen_signs.py` (Pretendard-Bold, 768 px) generates: `police`, `fire`, `hospital`, `emergency`, `cityhall`, `mall`, `museum`, `library`, `hotel`, `school`, `cinema`, `convenience`, `cafe`, `mart`, `restaurant`, `shop`, `apt_gate` (HELLO 아파트), `dong101`–`dong104`, `community`.
+- Thin dark frame + printed face; emission energy 0 in daylight → 0.6 → 1.1 backlight at sunset / night.
+
+### 4) Minimap + smartphone 빠른 이동
+- **Minimap:** landmark markers **P · F · H · C · S · M · L · A** (colour-coded, letter badge) + apartment complex district with park / playground / drive drawn in the base map.
+- **빠른 이동 app:** 10 destinations in a clean 2-column grid — 경찰서 · 소방서 · 병원 · 시청 · 쇼핑몰 · 박물관 · 아파트 단지 · 센트럴 파크 · 해변 부두 · 옥상 전망대.
+
+### 5) Street detail pass ("맵이 너무 허전하네")
+- Concrete **curbs** on all 19 core blocks + 23 outer parcels; trimmed **hedge borders** along block sidewalk edges (76 stripes) + greenbelt hedge dashes (24).
+- **Parking bays:** fire station (yellow), hospital ambulance bay (white), curbside bays on both side streets (3 ranges × both sides).
+- **5 bus shelters** (posts + roof + glass back + bench + `BUS · 버스` label) on the avenue sidewalks; **crosswalk bollards** at the 4 signal intersections + avenue corners; **14 concrete planters**, **14 tevy benches**, **13 bins**.
+- **29 extra plane trees** (MultiMesh wind): greenbelt ring 16 + hills frontage 11 + outer roadside.
+
+### 6) Real-device graphics fixes (Galaxy S26 v0.4.0 video review)
+1. **White needle pole on the car roof** — investigation (node dump of every Vehicle / TrafficCar / camera child + full MeshInstance world-AABB scan) proved **no mesh is attached to the vehicle or camera**: the white rod is the 6.4 m light-grey street-lamp pole directly ahead on the driving line (lamp rows are collinear and the pole is occluded by the car roof). Fix: lamp poles recoloured to **charcoal metal** (`LAMP_POLE_DARK`) in both placed and MultiMesh lamps, and ring-lamp rows get a small deterministic zig-zag.
+2. **Head/tail lens boxes protruding from the body** — lenses shrunk from 0.20·width × 0.09·height to **0.12·width × 0.055·height**, centre moved to 0.30·width (outer edge 0.36·width) and tucked flush inside the bumper plane (z = ±(length/2 − 0.022)); applied to `vehicle.gd` and `traffic_car.gd` (T44 verifies all 200 lenses inside the model AABB).
+3. **Overpass piers detached from the deck** — the old lateral ±4.8 m sine wobble made the deck weave off the median while piers stayed behind. The deck centerline is now **straight over the median (z = 0)**; deck and T-piers are sampled from the same `_ov_frame(x)`; pier caps (±5.2 m) stay inside the median (±6 m) and never block the carriageways. T43: 39/39 pillars have deck above (physics ray), 0 off-centre, 0 lane-blocking caps, 0 deck vertices outside |z| ≤ 6.
+4. **Empty-looking map** — see the street detail pass + real landmark architecture above.
+5. **HUD speedometer / `하차 · E` overlap** — speed readout and prompt are now two separate opaque dark pill chips (0.84 alpha, 1 px border) with a 14 px gap; the speed chip hides on foot (`hud.gd`).
+
+## v0.4.0 — In-game smartphone · 20 vehicle models · Night car lights · Procedural sound · Working traffic signals
 
 ### 1) In-game smartphone (`scripts/phone_ui.gd`, `scripts/phone_button.gd`, `hud.gd`)
 - Clean **폰** toggle button below the mini-map (top-right, 80 px, raw `InputEventScreenTouch` in `_input()` with finger-index tracking — never dropped on a real phone, emulated mouse ignored, desktop mouse still works).
@@ -320,56 +360,73 @@ godot --headless --path . --export-release "Android" dist/HelloCity-v0.4.0.apk
 > services. It is committed to this repo (password `hellocity-release`). If Hello City is ever
 > published on Google Play, generate a new private keystore outside the repo before the first upload.
 
-## Self-test output (headless, Godot 4.3.stable, v0.4.0, `-- --selftest --touch-ui`)
+## Self-test output (headless, Godot 4.3.stable, v0.5.0, `-- --selftest --touch-ui`)
 
 ```
-[SELFTEST] buildings=624 props=224 vehicles=25 officers=4 peds=8 traffic=18 pillars=39 pillars_skipped=8 building_rects=624
+[SELFTEST] buildings=570 props=482 vehicles=29 officers=4 peds=8 traffic=18 pillars=39 pillars_skipped=8 building_rects=570
 [SELFTEST] PASS T1 player_grounded  y=0.16 on_floor=true
 [SELFTEST] PASS T2 walk  dist=6.04
-[SELFTEST] PASS T3 aim_pose  before=(-0.252085, -0.942499, -0.219429) after=(0.318823, 0.049816, 0.946504)
+[SELFTEST] PASS T3 aim_pose  before=(-0.252101, -0.942498, -0.219415) after=(0.318823, 0.049816, 0.946504)
 [SELFTEST] PASS T4 shoot_hits_officer  shots 0->1 officer_hp 100.0->66.0
 [SELFTEST] PASS T5 drive  kmh=70.7
-[SELFTEST] PASS T6 overpass_ramp  y 0.19 -> 8.05 at x=-277.3
+[SELFTEST] PASS T6 overpass_ramp  y 0.19 -> 8.05 at x=-269.0
 [SELFTEST] PASS T7 night_toggle  sun_energy=0.30 street_lights=true
-[SELFTEST] PASS T8 officer_combat  state=2 shots=5 player_hp 100.0->77.2
+[SELFTEST] PASS T8 officer_combat  state=2 shots=5 player_hp 100.0->72.4
 [SELFTEST] PASS T9 officer_down  state=3 down_count=1
 [SELFTEST] PASS T10 pillars_clean  pillars=39 bad=0 skipped=8
 [SELFTEST] PASS T11 buildings_no_overlap  overlaps=0
 [SELFTEST] PASS T12 police_parking  spots=4
-[SELFTEST] PASS T13 trees_wind_shader  trees=48 palms=20 planes=28 mats=4 wind_surfaces=104 bad_spots=0
-[SELFTEST] PASS T14 dense_skyline  buildings=624 ring=96 ring_tris=118520
+[SELFTEST] PASS T13 trees_wind_shader  trees=60 palms=20 planes=40 mats=4 wind_surfaces=140 bad_spots=0
+[SELFTEST] PASS T14 dense_skyline  buildings=570 ring=96 ring_tris=224237
 [SELFTEST] PASS T15 police_cars_grounded   v0:0.020 v1:0.050 v2:0.020 v3:0.020
-[SELFTEST] PASS T16 steering_left_right  left: heading 1.57->2.27 z 75.0->73.7 | right: heading ->0.89 z 75.0->76.2
+[SELFTEST] PASS T16 steering_left_right  left: heading 1.57->2.25 z 75.0->73.8 | right: heading ->0.89 z 75.0->76.2
 [SELFTEST] PASS T17 touch_buttons_deadzone  emulate_mouse=true night_btn_tap=true emu_ignored=true screen_tap_once=true deadzone_zero=true drag_nonzero=true drag_up_plus_y=true release_zero=true
-[SELFTEST] PASS T18 idle_legs_stop  stand_foot_drift=0.0000 standing=true walk_foot_move=39.836 has_stand=true
+[SELFTEST] PASS T18 idle_legs_stop  stand_foot_drift=0.0000 standing=true walk_foot_move=39.760 has_stand=true
 [SELFTEST] PASS T19 rooftop_elevator  prompt_up=true prompt_down=true roof_y=60.22 on_floor=true near_roof=true ground_y=0.16 uses=2
-[SELFTEST] PASS T20 helicopter_fly  near=true entered=true alt=9.8 moved=13.2 main_rotor=77.5 tail_rotor=143.1 flight_hud=true
-[SELFTEST] PASS T21 engine_fail_explosion_recovery  light_pre=true state_fail=2 smoke_spark=true exploded=true wreck=3 flash=8.6 dead=true override=true alive=true near_respawn=true heli_back=true t_explode=0.8
+[SELFTEST] PASS T20 helicopter_fly  near=true entered=true alt=9.6 moved=13.2 main_rotor=77.5 tail_rotor=143.1 flight_hud=true
+[SELFTEST] PASS T21 engine_fail_explosion_recovery  light_pre=true state_fail=2 smoke_spark=true exploded=true wreck=3 flash=8.1 dead=true override=true alive=true near_respawn=true heli_back=true t_explode=0.8
 [SELFTEST] PASS T22 traffic_collision_avoidance  min_dist=6.3 overlaps=0 crossed(x=true z=true) follow_gap=11.5 stopped=true
 [SELFTEST] PASS T23 expanded_bounds  playable=420 road_extent=420 ring_rects=4 heli_bound=460 player_bound=470
-[SELFTEST] PASS T24 districts_multimesh  ocean=[P: (-950, 360), S: (1900, 640)] park=586x115 beach_h=42 board_h=11 water=4 outer_bld=388 outer_mm=7 mm_trees=51 park_trees=12 bw_palms=35 lamps=114 mm_tris=297426
+[SELFTEST] PASS T24 districts_multimesh  ocean=[P: (-950, 360), S: (1900, 640)] park=586x115 beach_h=42 board_h=11 water=4 outer_bld=409 outer_mm=36 mm_trees=80 park_trees=12 bw_palms=35 lamps=114 mm_tris=1350232
 [SELFTEST] PASS T25 overpass_extension_clean  span=340 h(0)=8.00 h(300)=7.73 pillars=39 skipped=8 bad_pillars=0 outer_on_road=0
 [SELFTEST] PASS T26 minimap_active  visible=true base_tex=true updated=true world=[P: (-470, -450), S: (940, 940)] player_px=(96.29787, 85.95744) station_px=(94, 100.1277) helis=2
 [SELFTEST] PASS T27 traffic_expanded  traffic=18 coastal_limits=[-410,410] ring_limits=[-181,181] moved_coastal=13.8 moved_ring=11.0 overlaps=0
 [SELFTEST] PASS T28 district_ground_shore   park(y=0.16 floor=true) beach(y=0.13 floor=true) boardwalk(y=0.34 floor=true) shore_z=353.0
 [SELFTEST] PASS T29 joystick_up_forward  move_vec=(0.00,0.83) fwd=1.74 side=0.00 look_leak=0.000 released=(0, 0) active=false stop_drift=0.000 joy_rect=[P: (22, 1028), S: (230, 230)]
-[SELFTEST] PASS T30 joystick_left_strafe  move_vec=(-0.83,-0.00) left=-1.68 fwd_drift=0.00 look_leak=0.000 released=(0, 0)
+[SELFTEST] PASS T30 joystick_left_strafe  move_vec=(-0.83,-0.00) left=-1.74 fwd_drift=0.00 look_leak=0.000 released=(0, 0)
 [SELFTEST] PASS T31 touch_button_jump  jump_y 0.16->1.39 airborne=true landed=true
 [SELFTEST] PASS T32 attack_tap_fires_once  shots 1 -> hold 1 -> release 2 -> after 2 (aim_short=false)
 [SELFTEST] PASS T33 attack_hold_aim_release_fire  aim_while_held=true btn_aim_held=true label=조준 highlight=true | shots hold 2 -> release 3 -> after 3 | aim_off=true
-[SELFTEST] PASS T34 day_sunset_night_lighting  day: lamp_e=0.00 | sunset: lamp_e=1.07 win_e=0.91 pool_e=0.84 early=true late=false | night: lamp_e=3.30 win_e=2.30 pool_e=2.60 early=true late=true pool_visible=true pool_max_dist=87.2 | lamps=141 windows=5080+4216
+[SELFTEST] PASS T34 day_sunset_night_lighting  day: lamp_e=0.00 | sunset: lamp_e=1.07 win_e=0.91 pool_e=0.84 early=true late=false | night: lamp_e=3.30 win_e=2.30 pool_e=2.60 early=true late=true pool_visible=true pool_max_dist=87.2 | lamps=151 windows=288+249 tevy_emissive_mats=92
 [SELFTEST] PASS T35 smartphone_5apps  open=true ctrls_hidden=true weather=true/true travel(police=0.4m/true harbor=true) garage=true[summoned=3 min_d=8.2 grounded=true] camera=true settings=true close=true photo=flash
-[SELFTEST] PASS T36 vehicle_catalog_traffic  catalog=24 distinct_models=20 new_tevy=10/10 traffic=18 traffic_types=9 overlaps=0 | sizes: bus=12.4 sedan=4.9 pickup=5.3 ambulance=7.3 | parked+summoned=28 bad=[]
-[SELFTEST] PASS T37 vehicle_lights_night  day: head=0.00 tail=0.06 traffic_head=0.00 beams=0 | night: head=2.60 tail=1.36 traffic_head=2.20 traffic_tail=2.00 beams=8 energy=3.2 max_d=77.5 | brake: braking=true tail=2.10 | lightbar a=[3.2,0.1] b=[0.1,3.2]
+[SELFTEST] PASS T36 vehicle_catalog_traffic  catalog=24 distinct_models=20 new_tevy=10/10 traffic=18 traffic_types=9 overlaps=0 | sizes: bus=12.4 sedan=4.9 pickup=5.3 ambulance=7.3 | parked+summoned=32 bad=[]
+[SELFTEST] PASS T37 vehicle_lights_night  day: head=0.00 tail=0.06 traffic_head=0.00 beams=0 | night: head=2.60 tail=1.36 traffic_head=2.20 traffic_tail=2.00 beams=8 energy=3.2 max_d=78.7 | brake: braking=true tail=2.10 | lightbar a=[3.2,0.1] b=[0.1,3.2]
 [SELFTEST] PASS T38 sound_manager_wavs  loaded=7/7 missing=[] loops=3 one_shots=4 mute=false bus_mute_ok=true restore=true triggers_ok=true engine_loop=true heli_loop=true | footstep=0.16s gunshot=0.38s shutter=0.17s engine_loop=1.50s heli_loop=1.20s city_ambient=4.00s ui_tap=0.06s
-[SELFTEST] PASS T39 traffic_signals_stop_go  signals=4 state x:green→yellow→red (z=green) lamps g=3.4 y=3.4 r=3.4 dim=0.06 | red: x=-51.5 speed=0.0 front_gap=2.2 brake_tail=2.0 behind_gap=7.3 overlaps=0 | green: x=-42.4 speed=9.5
-[SELFTEST] render_budget mesh_instances=1697 triangles=2033961 multimesh_triangles=297426 total_triangles=2331387
-[SELFTEST] RESULT 39/39
+[SELFTEST] PASS T39 traffic_signals_stop_go  signals=4 state x:green→yellow→red (z=green) lamps g=3.4 y=3.4 r=3.4 dim=0.06 | red: x=-51.5 speed=0.0 front_gap=2.2 brake_tail=2.0 behind_gap=7.3 overlaps=0 | green: x=-42.6 speed=9.5
+[SELFTEST] PASS T40 real_landmarks_apartment_no_boxy  boxy_placements=0 boxy_nodes=0 landmarks=20/20 loaded=20 grounded=20 road_hits=0 oob=0 distinct_models=17 hospital_roof_y=32.46 | apt: towers=4 shops=5 gates=2 tiles=4 slide=true swing=true seesaw=true leg=true | park: pond=true pergola=true benches=9 trees=12 hedges=96 planters=8 lamps=10 | community=true guard=true
+[SELFTEST] PASS T41 landmark_markers_quick_travel  minimap_landmarks=7 letters=["F", "H", "C", "S", "M", "L", "A"] | travel_buttons=10 quick_travel 6/6: fire:0.0m/true hospital:0.0m/true city:0.0m/true mall:0.0m/true museum:0.0m/true apartment:0.0m/true
+[SELFTEST] PASS T42 signs_night_emissive_render_budget  signs=38 loaded=22/22 energy day=0.00→night=1.10 | tevy emissive mats=92 energy day=0.00→night=23.00 | budget: mesh_instances=2632 triangles=2401878 multimesh_triangles=1350232 total=3752110 (limit 5.2M / 3200 / 1.9M)
+[SELFTEST] PASS T43 overpass_deck_pier_alignment  pillars=39 deck_above_pier=39 off_center=0 lane_blocking_caps=0 deck_overhang_verts=0 | lamps mm=114 anchors=151 poles=charcoal((0.36, 0.39, 0.44, 1))
+[SELFTEST] PASS T44 lens_flush_hud_pills_street_detail  lenses=200 outside_aabb=0 | hud prompt_rect=[P: (490, 1132), S: (300, 42)] speed_rect=[P: (548, 1188), S: (184, 61)] gap=14.0 styled=true hide_when_empty=true | detail: extra_trees=29 bus_stops=5
+[SELFTEST] render_budget mesh_instances=2632 triangles=2401878 multimesh_triangles=1350232 total_triangles=3752110
+[SELFTEST] RESULT 44/44
 [SELFTEST] hud_time=day
 ```
 
-## Known limits (v0.4.0)
+## Known limits (v0.5.0)
 
+- **v0.5.0 changes are headless-verified only** (Godot 4.3.stable dummy renderer + physics self-test 44/44):
+  real-device rendering of the new buildings/signs, the fixed lenses, the charcoal lamp poles, the
+  HUD pills and the overpass on Galaxy S26 are **not yet re-measured**. Raw triangles rose from
+  2.33 M to 3.75 M (2,632 MeshInstance + 1.35 M MultiMesh) — 60 fps on the phone must be re-confirmed.
+- **Hospital rooftop helipad**: the hospital building collider top is a flat 32.46 m plane at the roof
+  surface (T40 ray hits 32.46 m), so the helicopter's ground ray can rest there, but an actual
+  roof landing flight was not performed in the headless run.
+- **Sign positions** are mounted on each landmark's front AABB plane at hand-picked heights (e.g.
+  hospital main sign 7.7 m, town hall 16.2 m); on sculpted facades a sign may float a few decimetres
+  in front of the wall — check on device.
+- **Street lamp "pole" perception**: lamp poles are still 6.4 m posts (now charcoal) — driving
+  straight along a lamp row can still show a pole above the roof in the distance.
 - Built and verified **headlessly in the cloud** (import, scripts, physics, self-test, APK signature).
   On-device frame rate, touch feel, sound loudness/mix and the night-light look on the Galaxy S26
   have **not** been measured yet — do not assume 60 fps until it runs on the phone. arm64-v8a only.

@@ -86,7 +86,7 @@ const OUTER_PARCELS := [
 	{"rect": Rect2(193.0, -69.0, 100.0, 50.0), "kind": "midtown"},
 	{"rect": Rect2(193.0, 19.0, 100.0, 50.0), "kind": "midtown"},
 	{"rect": Rect2(193.0, 81.0, 100.0, 97.0), "kind": "midtown"},
-	{"rect": Rect2(307.0, -293.0, 113.0, 212.0), "kind": "residential"},
+	{"rect": Rect2(307.0, -293.0, 113.0, 212.0), "kind": "apartment"},
 	{"rect": Rect2(307.0, -69.0, 113.0, 50.0), "kind": "residential"},
 	{"rect": Rect2(307.0, 19.0, 113.0, 50.0), "kind": "residential"},
 	{"rect": Rect2(307.0, 81.0, 113.0, 97.0), "kind": "midtown"},
@@ -117,11 +117,85 @@ const STATION_POS := Vector2(0.0, 52.0)
 const STATION_YAW := 180.0
 const STATION_SCALE := 0.9
 
-const KENNEY_FILLERS := [
-	"kenney_low_detail_building_a.glb", "kenney_low_detail_building_b.glb", "kenney_low_detail_building_c.glb",
-	"kenney_low_detail_building_d.glb", "kenney_low_detail_building_e.glb", "kenney_low_detail_building_f.glb",
-	"kenney_low_detail_building_wide_a.glb", "kenney_building_skyscraper_a.glb", "kenney_building_skyscraper_b.glb",
-	"kenney_building_skyscraper_c.glb", "kenney_building_skyscraper_d.glb", "kenney_building_skyscraper_e.glb",
+# ===================== v0.5.0 — real architecture only =====================
+# The boxy Kenney filler buildings are retired (0 placements). Every core landmark, outer district
+# building and horizon-ring tower now uses a real CC0 architectural model (tevy.dev metric LOD1/LOD2
+# with self-emissive night windows, or mint.gg PBR landmark buildings).
+const SIGNS_DIR := "res://assets/textures/signs/"
+const APT_RECT := Rect2(307.0, -293.0, 113.0, 212.0)
+const APT_GATE_S_X := 362.0
+const APT_GATE_S_Z := -85.0
+const APT_GATE_N_X := 362.0
+const APT_GATE_N_Z := -289.2
+const APT_DRIVE_X0 := 358.4
+const APT_DRIVE_X1 := 365.6
+
+# Core landmark buildings — mint.gg PBR models normalised to real city height (key, file, cx, cz, yaw, h, tint)
+const CORE_MINT := [
+	["library", "mint_library.glb", -70.0, -108.0, 0.0, 11.0, Color(0.97, 0.99, 1.0)],
+	["museum", "mint_museum.glb", 70.0, -108.0, 0.0, 14.0, Color(1.0, 0.97, 0.92)],
+	["mall", "mint_shopping_mall.glb", -70.0, -44.0, 90.0, 15.0, Color(0.97, 0.98, 1.0)],
+	["hotel", "mint_hotel.glb", 71.0, -50.0, 270.0, 30.0, Color(1.0, 0.96, 0.90)],
+	["cafe_core", "mint_corner_cafe.glb", 76.0, -31.0, 0.0, 9.0, Color(1.0, 0.98, 0.96)],
+	["cinema", "mint_cinema.glb", -70.0, 55.0, 0.0, 22.0, Color(1.0, 0.94, 0.90)],
+	["restaurant_e", "mint_restaurant.glb", 73.0, 57.0, 0.0, 9.0, Color(1.0, 0.97, 0.94)],
+	["super_core_e", "mint_supermarket.glb", 67.0, 33.0, 0.0, 8.0, Color(0.96, 1.0, 0.97)],
+	["school", "mint_school.glb", 355.0, -44.0, 0.0, 12.0, Color(0.95, 0.98, 1.0)],
+]
+
+# Core landmark buildings — tevy.dev metric models at native 1:1 scale (key, file, cx, cz, yaw)
+const CORE_REAL := [
+	["townhall", "tevy_town_hall.glb", 0.0, -113.0, 0.0],
+	["r0c4_apt", "tevy_apartment_block.glb", 130.5, -118.0, 0.0],
+	["r0c4_villa", "tevy_korean_villa_block.glb", 130.5, -98.0, 180.0],
+	["mall_front1", "tevy_storefront_module.glb", -55.2, -56.0, 90.0],
+	["mall_front2", "tevy_storefront_module.glb", -55.2, -34.0, 90.0],
+	["pencil", "tevy_pencil_building.glb", 55.5, -57.0, 0.0],
+	["village_core", "tevy_village_shop.glb", 58.2, -30.5, 0.0],
+	["storefront_hotel", "tevy_storefront_module.glb", 52.8, -44.0, 270.0],
+	["corner_core_w", "tevy_corner_shop_block.glb", -70.0, 34.0, 0.0],
+	["storefront_cw1", "tevy_storefront_module.glb", -53.2, 34.0, 90.0],
+	["storefront_cw2", "tevy_storefront_module.glb", -53.2, 55.0, 90.0],
+	["storefront_ce1", "tevy_storefront_module.glb", 52.8, 34.0, 270.0],
+	["storefront_ce2", "tevy_storefront_module.glb", 52.8, 55.0, 270.0],
+	["storefront_museum", "tevy_storefront_module.glb", 86.0, -108.0, 270.0],
+	["apt_r3c1", "tevy_apartment_block.glb", -70.0, 111.0, 0.0],
+	["villa_r3c1a", "tevy_korean_villa_block.glb", -76.8, 92.0, 0.0],
+	["villa_r3c1b", "tevy_korean_villa_block.glb", -63.2, 92.0, 180.0],
+	["hospital", "tevy_hospital.glb", 0.0, 111.0, 180.0],
+	["fire", "tevy_fire_station.glb", 70.0, 112.0, 180.0],
+	["c0r1_apt", "tevy_apartment_block.glb", -130.5, -55.0, 0.0],
+	["c0r1_villaA", "tevy_korean_villa_block.glb", -141.0, -35.0, 0.0],
+	["c0r1_villaB", "tevy_korean_villa_block.glb", -119.5, -35.0, 180.0],
+	["c0r2_corner", "tevy_corner_shop_block.glb", -130.5, 35.0, 0.0],
+	["c0r2_mixedA", "tevy_mixed_tenant_block.glb", -140.0, 56.0, 0.0],
+	["c0r2_mixedB", "tevy_mixed_tenant_block.glb", -120.0, 56.0, 180.0],
+	["c0r3_apt", "tevy_apartment_block.glb", -130.5, 113.0, 0.0],
+	["c0r3_villa", "tevy_korean_villa_block.glb", -130.5, 92.0, 0.0],
+	["c4r1_apt", "tevy_apartment_block.glb", 130.5, -55.0, 0.0],
+	["c4r1_villaA", "tevy_korean_villa_block.glb", 120.0, -35.0, 0.0],
+	["c4r1_villaB", "tevy_korean_villa_block.glb", 141.5, -35.0, 180.0],
+	["c4r2_corner", "tevy_corner_shop_block.glb", 130.5, 35.0, 0.0],
+	["c4r2_mixedA", "tevy_mixed_tenant_block.glb", 121.0, 56.0, 0.0],
+	["c4r2_mixedB", "tevy_mixed_tenant_block.glb", 141.0, 56.0, 180.0],
+	["c4r3_apt", "tevy_apartment_block.glb", 130.5, 113.0, 0.0],
+	["c4r3_villa", "tevy_korean_villa_block.glb", 130.5, 92.0, 0.0],
+]
+
+# Apartment complex landmark buildings placed inside APT_RECT (validated non-overlapping, inside parcel)
+const APT_TOWERS := [
+	["apt101", 336.0, -255.0, 0.0, "dong101"],
+	["apt102", 388.0, -255.0, 0.0, "dong102"],
+	["apt103", 336.0, -121.0, 180.0, "dong103"],
+	["apt104", 388.0, -121.0, 180.0, "dong104"],
+]
+const APT_SHOPS := [
+	# key, file, cx, cz, yaw, h, sign_key, sign_w, sign_h, sign_y (above ground)
+	["shop_convenience", "mint_convenience_store.glb", 331.0, -85.8, 0.0, 5.2, "convenience", 7.4, 1.5, 4.35],
+	["shop_cafe", "mint_corner_cafe.glb", 346.0, -86.8, 0.0, 9.0, "cafe", 5.4, 1.3, 7.55],
+	["shop_small_retail", "mint_small_retail.glb", 379.5, -86.4, 0.0, 6.2, "shop", 6.0, 1.35, 5.05],
+	["shop_restaurant", "mint_restaurant.glb", 330.0, -283.6, 180.0, 9.0, "restaurant", 8.2, 1.45, 7.45],
+	["shop_supermarket", "mint_supermarket.glb", 398.0, -283.3, 180.0, 8.0, "mart", 9.0, 1.45, 6.55],
 ]
 
 var road_rects: Array[Rect2] = []
@@ -218,6 +292,24 @@ var _night_win_groups: Dictionary = {}
 const NIGHT_WIN_SLICES := 48
 const LAMP_POOL_SIZE := 12
 
+# v0.5.0 real architecture state
+var boxy_building_count: int = 0          # placements of retired boxy Kenney filler models (must be 0)
+var landmark_info: Dictionary = {}        # key -> {file, cx, cz, yaw, w, d, h, ground_y, rect}
+var apartment_info: Dictionary = {}       # complex-wide facts (towers, playground, park, gates, shops...)
+var detail_tree_count: int = 0            # v0.5.0 street-detail trees (greenbelt ring + hills frontage)
+var bus_stop_count: int = 0
+var sign_mats: Array = []                 # [{mat}] night backlight materials
+var sign_count: int = 0
+var sign_records: Array = []              # [{key, pos: Vector3, yaw, w, h}]
+var landmark_markers: Array = []          # minimap markers [{key,label,letter,pos:Vector2,color}]
+var emissive_mats: Array = []             # [{mat, base}] self-emissive tevy window / lamp materials
+var _sign_mat_cache: Dictionary = {}
+var mat_hedge: StandardMaterial3D
+var _apt_lamp_glass: StandardMaterial3D
+
+
+const LAMP_POLE_DARK := Color(0.36, 0.39, 0.44)   # v0.5.0: charcoal street-lamp metal (no glowing white needle poles)
+
 
 func build() -> void:
 	geo_root = Node3D.new(); geo_root.name = "Geometry"; add_child(geo_root)
@@ -239,6 +331,8 @@ func build() -> void:
 	_build_expansion_markings()
 	_build_buildings()
 	_build_expansion_buildings()
+	_build_signs()
+	_build_landmark_markers()
 	_build_landmark_rooftop()
 	_build_ground_helipad()
 	_build_skyline_ring()
@@ -248,6 +342,7 @@ func build() -> void:
 	_build_trees()
 	_build_expansion_trees()
 	_build_props()
+	_build_map_details()
 	_build_night_lighting()
 	_build_static_collision()
 
@@ -562,9 +657,11 @@ func _gloss_for(file: String) -> Dictionary:
 		return {"rough": 0.26, "metal": 0.36, "spec": 0.58}
 	if file.contains("japanese"):
 		return {"rough": 0.76, "metal": 0.06, "spec": 0.45}
-	if file.contains("kenney"):
-		return {"rough": 0.56, "metal": 0.14, "spec": 0.5}
-	return {"rough": 0.8, "metal": 0.05, "spec": 0.45}
+	if file.contains("museum") or file.contains("school") or file.contains("library"):
+		return {"rough": 0.62, "metal": 0.08, "spec": 0.5}
+	if file.contains("hotel") or file.contains("mall") or file.contains("cinema"):
+		return {"rough": 0.48, "metal": 0.16, "spec": 0.55}
+	return {"rough": 0.72, "metal": 0.05, "spec": 0.45}
 
 
 func _next_tint() -> Color:
@@ -641,7 +738,7 @@ func _place_model(path: String, cx: float, cz: float, yaw_deg: float, target_h: 
 	if opts.get("collide", false):
 		var ch: float = float(opts.get("collide_h", target_h))
 		_add_box_collider(Vector3(cx, gy + ch * 0.5, cz), Vector3(w, ch, d), yaw)
-	return {"w": w, "d": d, "h": target_h, "cx": cx, "cz": cz, "inst": inst}
+	return {"w": w, "d": d, "h": target_h, "cx": cx, "cz": cz, "inst": inst, "yaw": yaw_deg, "ground_y": gy}
 
 
 func _add_box_collider(pos: Vector3, size: Vector3, yaw: float = 0.0, layer_body: StaticBody3D = null) -> void:
@@ -665,6 +762,144 @@ func _place_building(file: String, cx: float, cz: float, yaw_deg: float, h: floa
 
 func collapse_h(collide_h: float, h: float) -> float:
 	return collide_h if collide_h > 0.0 else h
+
+
+# ---------------------------------------------------------------------------
+# v0.5.0 real architecture helpers (tevy metric models + landmarks + signs)
+# ---------------------------------------------------------------------------
+
+func _mesh_tris(m: Mesh) -> int:
+	var t := 0
+	if m == null:
+		return 0
+	for s in m.get_surface_count():
+		var arrs = m.surface_get_arrays(s)
+		if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] != null:
+			t += int((arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
+		elif arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] != null:
+			t += int((arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
+	return t
+
+
+func _register_emissive_mat(m: StandardMaterial3D, base_e: float) -> void:
+	if m == null or not m.emission_enabled:
+		return
+	for e in emissive_mats:
+		if e["mat"] == m:
+			return
+	var rec := {"mat": m, "base": base_e}
+	emissive_mats.append(rec)
+	station_emissive_mats.append(rec)
+
+
+func _place_real(file: String, cx: float, cz: float, yaw_deg: float, opts: Dictionary = {}) -> Dictionary:
+	# tevy.dev models are authored at real metric scale (1 unit = 1 m): place at native height × scale.
+	if file.contains("kenney"):
+		boxy_building_count += 1
+	var scale: float = float(opts.get("scale", 1.0))
+	var h: float = _model_size(file).y * scale
+	var gy: float = float(opts.get("ground_y", SIDEWALK_Y))
+	var d := _place_model(MDL + "buildings/" + file, cx, cz, yaw_deg, h, {
+		"collide": bool(opts.get("collide", true)), "collide_h": h,
+		"footprint": bool(opts.get("footprint", true)), "ground_y": gy})
+	if d.is_empty():
+		return d
+	d["file"] = file
+	d["scale"] = scale
+	building_count += 1
+	if bool(opts.get("emissive", true)):
+		_collect_emissive_overrides(d["inst"])
+	return d
+
+
+func _reg_landmark(key: String, d: Dictionary, file: String, extra: Dictionary = {}) -> void:
+	if d.is_empty():
+		return
+	var gy: float = float(d.get("ground_y", SIDEWALK_Y))
+	var w: float = float(d.get("w", 0.0))
+	var dd: float = float(d.get("d", 0.0))
+	var yaw: float = float(d.get("yaw", 0.0))
+	var yaw_r := deg_to_rad(yaw)
+	var ex: float = dd if (int(yaw) % 180 == 90) else w
+	var ez: float = w if (int(yaw) % 180 == 90) else dd
+	var cx: float = float(d.get("cx", 0.0))
+	var cz: float = float(d.get("cz", 0.0))
+	var rec := {
+		"key": key, "file": file, "cx": cx, "cz": cz, "yaw": yaw, "w": w, "d": dd, "h": float(d.get("h", 0.0)),
+		"ground_y": gy,
+		"rect": Rect2(cx - ex * 0.5, cz - ez * 0.5, ex, ez),
+		"fwd": Vector3(sin(yaw_r), 0.0, cos(yaw_r)),
+	}
+	for k in extra.keys():
+		rec[k] = extra[k]
+	landmark_info[key] = rec
+
+
+func _place_mint_landmark(key: String, file: String, cx: float, cz: float, yaw_deg: float, h: float, tint: Color = Color(0, 0, 0, 0)) -> Dictionary:
+	if file.contains("kenney"):
+		boxy_building_count += 1
+	var d := _place_building(file, cx, cz, yaw_deg, h, -1.0, tint)
+	_reg_landmark(key, d, file)
+	return d
+
+
+func _sign_mat(key: String) -> StandardMaterial3D:
+	if _sign_mat_cache.has(key):
+		return _sign_mat_cache[key]
+	var path: String = SIGNS_DIR + key + ".png"
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 1.0, 1.0)
+	m.albedo_texture = tex
+	m.roughness = 0.55
+	m.metallic = 0.0
+	m.emission_enabled = tex != null
+	m.emission = Color(1.0, 1.0, 1.0)
+	m.emission_texture = tex
+	m.emission_energy_multiplier = 0.0
+	_sign_mat_cache[key] = m
+	sign_mats.append({"mat": m, "key": key, "tex_ok": tex != null})
+	return m
+
+
+func _add_sign(key: String, pos: Vector3, yaw_deg: float, size: Vector2) -> void:
+	# Thin dark backing frame + textured front panel. Faces +Z of its holder, rotated by yaw_deg.
+	var holder := Node3D.new()
+	holder.name = "Sign_" + key
+	holder.position = pos
+	holder.rotation_degrees.y = yaw_deg
+	var back := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(size.x + 0.16, size.y + 0.16, 0.10)
+	back.mesh = bm
+	back.material_override = mat_dark_metal
+	back.position = Vector3(0.0, 0.0, -0.055)
+	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(back)
+	var face := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = size
+	face.mesh = qm
+	face.material_override = _sign_mat(key)
+	face.position = Vector3(0.0, 0.0, 0.006)
+	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(face)
+	buildings_root.add_child(holder)
+	sign_count += 1
+	sign_records.append({"key": key, "pos": pos, "yaw": yaw_deg, "w": size.x, "h": size.y})
+
+
+func _sign_on_front(key: String, rec: Dictionary, y_above_ground: float, size: Vector2, out: float = 0.16, both_sides: bool = false) -> void:
+	# Mount flush on the building's AABB front face (front = local +Z rotated by rec.yaw).
+	var yaw: float = float(rec["yaw"])
+	var yr := deg_to_rad(yaw)
+	var fwd := Vector3(sin(yr), 0.0, cos(yr))
+	var c := Vector3(float(rec["cx"]), float(rec.get("ground_y", SIDEWALK_Y)) + y_above_ground, float(rec["cz"]))
+	_add_sign(key, c + fwd * (float(rec["d"]) * 0.5 + out), yaw, size)
+	if both_sides:
+		_add_sign(key, c - fwd * (float(rec["d"]) * 0.5 + out), yaw + 180.0, size)
 
 
 func _build_buildings() -> void:
@@ -709,43 +944,22 @@ func _build_buildings() -> void:
 	_place_building("mint_japanese_building.glb", 22.5, 34.0, 0.0, 17.0)
 	_place_building("mint_japanese_building.glb", 22.5, 55.0, 0.0, 21.0)
 
-	# --- Inner corner blocks (packed tight around the landmarks) ---
-	_place_building("mint_modern_office.glb", -74.0, -48.0, 0.0, 54.0, -1.0, Color(0.72, 0.80, 0.93))
-	_place_building("mint_japanese_building.glb", -55.5, -28.5, 0.0, 16.0, -1.0, Color(0.98, 0.85, 0.70))
-	_place_building("mint_japanese_building.glb", -56.8, -53.5, 0.0, 22.0)
-	_place_building("mint_japanese_building.glb", -67.0, -27.5, 0.0, 15.0)
-	_place_building("mint_japanese_building.glb", -84.5, -30.0, 0.0, 18.0)
+	# --- Police Station landmark record (signs / minimap) ---
+	if not ps.is_empty():
+		_reg_landmark("police", ps, "tevy_police_station.glb")
 
-	_place_building("mint_modern_office.glb", 74.0, -48.0, 0.0, 54.0, -1.0, Color(0.76, 0.83, 0.95))
-	_place_building("mint_japanese_building.glb", 55.5, -28.5, 0.0, 16.0, -1.0, Color(0.86, 0.74, 0.60))
-	_place_building("mint_japanese_building.glb", 57.0, -53.5, 0.0, 22.0)
-	_place_building("mint_japanese_building.glb", 67.0, -27.5, 0.0, 15.0)
-	_place_building("mint_japanese_building.glb", 84.5, -30.0, 0.0, 18.0)
+	# --- v0.5.0: every remaining core block is a real CC0 landmark building (no boxy filler models) ---
+	_build_core_landmarks()
 
-	_place_building("mint_glass_skyscraper.glb", -70.0, 44.0, 90.0, 58.0, -1.0, Color(0.78, 0.86, 0.98))
-	_place_building("mint_japanese_building.glb", -55.0, 59.0, 0.0, 18.0)
-	_place_building("mint_japanese_building.glb", -84.5, 27.5, 90.0, 14.0)
-	_place_building("mint_japanese_building.glb", -81.5, 58.0, 0.0, 20.0)
-	_place_building("mint_japanese_building.glb", -56.0, 43.0, 0.0, 22.0)
-	_place_building("mint_japanese_building.glb", -66.0, 57.0, 0.0, 18.0)
 
-	_place_building("mint_modern_office.glb", 74.0, 48.0, 0.0, 54.0, -1.0, Color(0.78, 0.80, 0.86))
-	_place_building("mint_japanese_building.glb", 55.0, 28.5, 0.0, 16.0)
-	_place_building("mint_japanese_building.glb", 57.0, 57.0, 0.0, 20.0)
-	_place_building("mint_glass_skyscraper.glb", 56.5, 43.0, 0.0, 38.0)
-
-	# --- Outer blocks: dense packed filler skyline (deterministic RNG) ---
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261228
-	var construction_blocks := [Vector2i(0, 3), Vector2i(4, 0)]
-	for ci in COLS.size():
-		for ri in ROWS.size():
-			var inner := (ci >= 1 and ci <= 3 and (ri == 1 or ri == 2))
-			if inner:
-				continue
-			if construction_blocks.has(Vector2i(ci, ri)):
-				continue
-			_fill_outer_block(ci, ri, rng)
+func _build_core_landmarks() -> void:
+	# 13 outer + 4 inner-footprint blocks: civic row (town hall · library · museum), commercial blocks
+	# (mall · hotel · cinema · shops), emergency/public row (hospital · fire station), residential blocks.
+	for e in CORE_MINT:
+		_place_mint_landmark(String(e[0]), String(e[1]), float(e[2]), float(e[3]), float(e[4]), float(e[5]), e[6])
+	for e in CORE_REAL:
+		var d := _place_real(String(e[1]), float(e[2]), float(e[3]), float(e[4]))
+		_reg_landmark(String(e[0]), d, String(e[1]))
 
 
 var _model_size_cache: Dictionary = {}
@@ -763,54 +977,6 @@ func _model_size(file: String) -> Vector3:
 	var sz := Vector3(maxf(ab.size.x, 0.01), maxf(ab.size.y, 0.01), maxf(ab.size.z, 0.01))
 	_model_size_cache[file] = sz
 	return sz
-
-
-func _fill_outer_block(ci: int, ri: int, rng: RandomNumberGenerator) -> void:
-	# Rejection-packed dense block: mostly cheap Kenney mid/high-rise, at most one Mint Japanese building.
-	var usable := _usable(ci, ri)
-	var placed := 0
-	var used_japanese := false
-	var target: int = 10 + (ci * 3 + ri) % 3
-	for attempt in 320:
-		if placed >= target:
-			break
-		var use_jp := (not used_japanese) and rng.randf() < 0.11
-		var file := ""
-		var kh := 18.0
-		if use_jp:
-			file = "mint_japanese_building.glb"
-			kh = rng.randf_range(15.0, 26.0)
-		else:
-			var r := rng.randf()
-			if r < 0.18:
-				file = "kenney_low_detail_building_wide_a.glb"
-				kh = rng.randf_range(13.0, 24.0)
-			elif r < 0.40:
-				var low_names := ["a", "b", "c", "d", "e", "f"]
-				file = "kenney_low_detail_building_" + low_names[rng.randi() % 6] + ".glb"
-				kh = rng.randf_range(16.0, 30.0)
-			else:
-				var sk_names := ["a", "b", "c", "d", "e"]
-				file = "kenney_building_skyscraper_" + sk_names[rng.randi() % 5] + ".glb"
-				kh = rng.randf_range(22.0, 48.0)
-		var sz := _model_size(file)
-		var s: float = kh / sz.y
-		var ww: float = sz.x * s
-		var dd: float = sz.z * s
-		var yaw_deg: float = float(rng.randi() % 4) * 90.0
-		var ex := dd if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else ww
-		var ez := ww if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else dd
-		if ex > usable.size.x - 1.0 or ez > usable.size.y - 1.0:
-			continue
-		var cx := rng.randf_range(usable.position.x + ex * 0.5 + 0.5, usable.end.x - ex * 0.5 - 0.5)
-		var cz := rng.randf_range(usable.position.y + ez * 0.5 + 0.5, usable.end.y - ez * 0.5 - 0.5)
-		var fr := Rect2(cx - ex * 0.5, cz - ez * 0.5, ex, ez).grow(0.85)
-		if not _rect_free(fr, usable):
-			continue
-		_place_building(file, cx, cz, yaw_deg, kh)
-		placed += 1
-		if use_jp:
-			used_japanese = true
 
 
 func _rect_free(r: Rect2, usable: Rect2) -> bool:
@@ -995,18 +1161,72 @@ func _build_ground_helipad() -> void:
 # Distant skyline ring (MultiMesh: 1 draw batch per model, low draw calls)
 # ---------------------------------------------------------------------------
 
-func _ring_file(key: String) -> String:
-	if key == "low_wide":
-		return "kenney_low_detail_building_wide_a.glb"
-	if key.begins_with("low_"):
-		return "kenney_low_detail_building_" + key.substr(4) + ".glb"
-	return "kenney_building_skyscraper_" + key.substr(4) + ".glb"
+# ---------------------------------------------------------------------------
+# v0.5.0 — generic MultiMesh builder for real CC0 architecture
+#   Instantiates a building model once, duplicates each MeshInstance3D mesh + material
+#   (keeping its PBR textures and registering self-emissive window materials for the
+#   night factor) and instances it across all items in a single MultiMesh per sub-mesh.
+# ---------------------------------------------------------------------------
 
+func _build_model_multimesh(file: String, items: Array, prefix: String, ground_y: float, vis_end: float, cast_shadow: bool, count_ring: bool = false) -> int:
+	var scn: PackedScene = load(MDL + "buildings/" + file)
+	if scn == null:
+		push_error("WorldBuilder: missing multimesh model " + file)
+		return 0
+	var tmp: Node3D = scn.instantiate()
+	var ab := _model_aabb(tmp)
+	var gi := 0
+	var total_tris := 0
+	for m in tmp.find_children("*", "MeshInstance3D", true, false):
+		var mi0: MeshInstance3D = m
+		if mi0.mesh == null:
+			continue
+		var local_xf := _mm_rel_xf(mi0, tmp)
+		var base_mesh: Mesh = mi0.mesh.duplicate()
+		for s_i in base_mesh.get_surface_count():
+			var src: Material = base_mesh.surface_get_material(s_i)
+			if src is StandardMaterial3D:
+				var mat: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
+				if mat.emission_enabled:
+					_register_emissive_mat(mat, mat.emission_energy_multiplier)
+				base_mesh.surface_set_material(s_i, mat)
+		total_tris += _mesh_tris(base_mesh)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = base_mesh
+		mm.instance_count = items.size()
+		for i in items.size():
+			var it: Dictionary = items[i]
+			var k: float = float(it["s"])
+			var R := Basis(Vector3.UP, float(it["yaw"]))
+			var B := R.scaled(Vector3(k, k, k))
+			var o := Vector3(-ab.get_center().x * k, -ab.position.y * k, -ab.get_center().z * k)
+			var wpos := Vector3(float(it["x"]), ground_y, float(it["z"]))
+			mm.set_instance_transform(i, Transform3D(B, wpos + R * o) * local_xf)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = prefix + file.get_basename() + ("_%d" % gi if gi > 0 else "")
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if vis_end > 0.0:
+			mmi.visibility_range_end = vis_end
+		buildings_root.add_child(mmi)
+		gi += 1
+	tmp.free()
+	if prefix.begins_with("Outer_"):
+		outer_multimesh_count += gi
+		outer_triangle_count += total_tris * items.size()
+	if count_ring:
+		ring_triangles += total_tris * items.size()
+	return gi
+
+
+# ---------------------------------------------------------------------------
+# Distant skyline ring (MultiMesh of real CC0 LOD2 towers — no boxy models)
+# ---------------------------------------------------------------------------
 
 func _build_skyline_ring() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026122903
-	var sk_models := ["a", "b", "c", "d", "e"]
 	var groups: Dictionary = {}
 	var placed_pos: Array = []
 	var tries := 0
@@ -1023,17 +1243,20 @@ func _build_skyline_ring() -> void:
 		var band: Rect2 = ring_bands[rng.randi() % 3]
 		var x := rng.randf_range(band.position.x, band.end.x)
 		var z := rng.randf_range(band.position.y, band.end.y)
-		var is_low := rng.randf() < 0.22
-		var key := ""
-		var h := 0.0
-		if is_low:
-			key = "low_wide" if rng.randf() < 0.5 else "low_" + ["a", "c", "e"][rng.randi() % 3]
-			h = rng.randf_range(16.0, 30.0)
-		else:
-			key = "sky_" + sk_models[rng.randi() % sk_models.size()]
-			var dist_fade: float = 1.0 - 0.24 * clampf((Vector2(x, z).length() - 440.0) / 300.0, 0.0, 1.0)
-			h = rng.randf_range(38.0, 92.0) * dist_fade
-		var sz := _model_size(_ring_file(key))
+		var r := rng.randf()
+		var file: String = "tevy_korean_apartment_tower_l2.glb"
+		if r > 0.28:
+			file = "tevy_mixed_tenant_block_l2.glb"
+		if r > 0.50:
+			file = "tevy_pencil_building_l2.glb"
+		if r > 0.68:
+			file = "tevy_apartment_block_l2.glb"
+		if r > 0.84:
+			file = "tevy_corner_shop_block_l2.glb"
+		var sz := _model_size(file)
+		var base_h: float = sz.y
+		var dist_fade: float = 1.0 - 0.24 * clampf((Vector2(x, z).length() - 440.0) / 300.0, 0.0, 1.0)
+		var h: float = clampf(base_h, 12.9, 92.0) * rng.randf_range(0.88, 1.30) * dist_fade
 		var s: float = h / sz.y
 		var fp: float = maxf(sz.x, sz.z) * s
 		var ok := true
@@ -1046,76 +1269,30 @@ func _build_skyline_ring() -> void:
 		if not ok:
 			continue
 		placed_pos.append({"pos": Vector2(x, z), "fp": fp})
-		if not groups.has(key):
-			groups[key] = []
+		if not groups.has(file):
+			groups[file] = []
 		var yaw_deg: float = float(rng.randi() % 4) * 90.0 + rng.randf_range(-8.0, 8.0)
-		groups[key].append({"x": x, "z": z, "yaw": deg_to_rad(yaw_deg), "s": s, "h": h, "tint": _next_tint()})
-	for key in groups.keys():
-		var file: String = _ring_file(key)
-		var items: Array = groups[key]
-		var scn: PackedScene = load(MDL + "buildings/" + file)
-		if scn == null:
-			continue
-		var tmp: Node3D = scn.instantiate()
-		var mi0: MeshInstance3D = null
-		for m in tmp.find_children("*", "MeshInstance3D", true, false):
-			mi0 = m
-			break
-		if mi0 == null or mi0.mesh == null:
-			tmp.free()
-			continue
-		var base_mesh: Mesh = mi0.mesh.duplicate()
-		var local_xf: Transform3D = mi0.transform
-		tmp.free()
-		var gloss := _gloss_for(file)
-		for s_i in base_mesh.get_surface_count():
-			var src: Material = base_mesh.surface_get_material(s_i)
-			if src is StandardMaterial3D:
-				var mat: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
-				mat.albedo_color = Color.WHITE
-				mat.vertex_color_use_as_albedo = true
-				mat.roughness = float(gloss.get("rough", 0.56))
-				mat.metallic = float(gloss.get("metal", 0.14))
-				mat.metallic_specular = float(gloss.get("spec", 0.5))
-				base_mesh.surface_set_material(s_i, mat)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = base_mesh
-		mm.instance_count = items.size()
-		var tris_per := 0
-		for s_i in base_mesh.get_surface_count():
-			var arrs = base_mesh.surface_get_arrays(s_i)
-			if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] != null:
-				tris_per += int((arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
-			elif arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] != null:
-				tris_per += int((arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
-		for i in items.size():
-			var it: Dictionary = items[i]
-			var b := Basis(Vector3.UP, float(it["yaw"])).scaled(Vector3(float(it["s"]), float(it["s"]), float(it["s"])))
-			mm.set_instance_transform(i, Transform3D(b, Vector3(float(it["x"]), 0.0, float(it["z"]))) * local_xf)
-			var tc: Color = it["tint"]
-			mm.set_instance_color(i, Color(tc.r, tc.g, tc.b, 1.0))
-			var sz := _model_size(file)
-			var ww: float = sz.x * float(it["s"])
-			var dd: float = sz.z * float(it["s"])
-			building_rects.append(Rect2(float(it["x"]) - ww * 0.5, float(it["z"]) - dd * 0.5, ww, dd).grow(0.4))
-			_add_box_collider(Vector3(float(it["x"]), float(it["h"]) * 0.5, float(it["z"])), Vector3(ww, float(it["h"]), dd))
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "Ring_" + key
-		mmi.multimesh = mm
-		buildings_root.add_child(mmi)
-		ring_building_count += items.size()
-		ring_triangles += tris_per * items.size()
-		building_count += items.size()
+		groups[file].append({"x": x, "z": z, "yaw": deg_to_rad(yaw_deg), "s": s, "h": h})
+		var ww: float = sz.x * s
+		var dd: float = sz.z * s
+		building_rects.append(Rect2(x - ww * 0.5, z - dd * 0.5, ww, dd).grow(0.4))
+		_add_box_collider(Vector3(x, h * 0.5, z), Vector3(ww, h, dd))
+		building_count += 1
+		ring_building_count += 1
+	for file in groups.keys():
+		_build_model_multimesh(String(file), groups[file], "Ring_", 0.0, 0.0, false, true)
 
 
 # ---------------------------------------------------------------------------
-# Overpass (curved, 8 m high, ramps both ends, median pillars)
+# Overpass (v0.5.0: straight centerline over the avenue median, 8 m high, ramps both ends, median pillars)
+#   Deck centerline AND every T-pier are sampled from the SAME _ov_frame(x) function. The old lateral
+#   ±4.8 m sine wobble made the deck weave off the median while the piers appeared detached / over the
+#   lanes — v0.5.0 keeps z = 0 so the deck (z ±5) and the pier caps (z ±5.2) stay inside the median (z ±6)
+#   and never block the lower carriageways (z 6..15).
 # ---------------------------------------------------------------------------
 
 func _ov_z(x: float) -> float:
-	return 4.8 * sin(PI * x / 170.0)
+	return 0.0
 
 
 func _ov_h(x: float) -> float:
@@ -1305,9 +1482,13 @@ func _pillar_valid(x: float) -> bool:
 	if not in_median:
 		return false
 	var lat2 := Vector2(lat.x, lat.z).normalized()
+	# the pier cap beam is 10.4 m wide (lateral ±5.2): its ends must stay inside the median too
+	if absf(center.y + lat2.y * 5.2) > MEDIAN_HALF - 0.4 or absf(center.y - lat2.y * 5.2) > MEDIAN_HALF - 0.4:
+		return false
 	var probes := [
 		center,
 		center + lat2 * 0.8, center - lat2 * 0.8,
+		center + lat2 * 5.2, center - lat2 * 5.2,
 		center + Vector2(0.8, 0.0), center - Vector2(0.8, 0.0),
 		center + Vector2(0.8, 0.8), center + Vector2(-0.8, 0.8),
 		center + Vector2(0.8, -0.8), center + Vector2(-0.8, -0.8),
@@ -1414,17 +1595,17 @@ func _build_street_furniture() -> void:
 	# Avenue street lamps — north side (arm rotated to face road) & south side
 	var lamp_xs_n := [-140.0, -105.0, -70.0, -35.0, 0.0, 35.0, 70.0, 105.0, 140.0]
 	for lx in lamp_xs_n:
-		_place_model(lamp_path, lx, -17.3, 180.0, 6.4, {"parent": furniture_root, "footprint": false})
+		_place_model(lamp_path, lx, -17.3, 180.0, 6.4, {"parent": furniture_root, "footprint": false, "tint": LAMP_POLE_DARK})
 		_add_lamp_anchor(lx, -17.3, 180.0, SIDEWALK_Y, 6.4)
 	var lamp_xs_s := [-122.5, -87.5, -52.5, -17.5, 17.5, 52.5, 87.5, 122.5]
 	for lx in lamp_xs_s:
-		_place_model(lamp_path, lx, 17.3, 0.0, 6.4, {"parent": furniture_root, "footprint": false})
+		_place_model(lamp_path, lx, 17.3, 0.0, 6.4, {"parent": furniture_root, "footprint": false, "tint": LAMP_POLE_DARK})
 		_add_lamp_anchor(lx, 17.3, 0.0, SIDEWALK_Y, 6.4)
 	# Secondary street lamps (visual only)
 	for sx in [-120.0, -60.0, 0.0, 60.0, 120.0]:
 		for sz in [-SIDE_Z - 8.5, SIDE_Z + 8.5]:
 			var syaw: float = 180.0 if sz < 0.0 else 0.0
-			_place_model(lamp_path, sx, sz, syaw, 6.0, {"parent": furniture_root, "footprint": false})
+			_place_model(lamp_path, sx, sz, syaw, 6.0, {"parent": furniture_root, "footprint": false, "tint": LAMP_POLE_DARK})
 			_add_lamp_anchor(sx, sz, syaw, SIDEWALK_Y, 6.0)
 
 	# v0.3.1: night point lights are now a repositionable 12-light pool built in _build_night_lighting()
@@ -1965,30 +2146,50 @@ func _mm_rel_xf(node: Node3D, root: Node3D) -> Transform3D:
 	return xf
 
 
-func _ring_file_outer(key: String) -> String:
-	if key == "low_wide":
-		return "kenney_low_detail_building_wide_a.glb"
-	if key.begins_with("low_"):
-		return "kenney_low_detail_building_" + key.substr(4) + ".glb"
-	return "kenney_building_skyscraper_" + key.substr(4) + ".glb"
-
-
 var _outer_groups: Dictionary = {}
-var _outer_tint_i: int = 0
 
 
-func _outer_next_tint(rng: RandomNumberGenerator) -> Color:
-	_outer_tint_i += 1
-	return OUTER_PALETTE[(rng.randi() + _outer_tint_i * 5) % OUTER_PALETTE.size()]
+func _outer_pick(kind: String, rng: RandomNumberGenerator) -> String:
+	var r := rng.randf()
+	if kind == "midtown":
+		if r < 0.10: return "tevy_office_tower_l2.glb"
+		if r < 0.28: return "tevy_apartment_block_l2.glb"
+		if r < 0.44: return "tevy_corner_shop_block_l2.glb"
+		if r < 0.60: return "tevy_korean_apartment_tower_l2.glb"
+		if r < 0.74: return "tevy_mixed_tenant_block_l2.glb"
+		if r < 0.86: return "tevy_pencil_building_l2.glb"
+		if r < 0.94: return "tevy_harbour_office.glb"
+		return "tevy_supermarket_shell_l2.glb"
+	if kind == "residential":
+		if r < 0.34: return "tevy_korean_apartment_tower_l2.glb"
+		if r < 0.58: return "tevy_korean_villa_block_l2.glb"
+		if r < 0.74: return "tevy_apartment_block_l2.glb"
+		if r < 0.86: return "tevy_mixed_tenant_block_l2.glb"
+		if r < 0.94: return "tevy_school_building_l2.glb"
+		return "tevy_village_shop_l2.glb"
+	if kind == "waterfront":
+		if r < 0.20: return "tevy_harbour_office.glb"
+		if r < 0.42: return "tevy_corner_shop_block_l2.glb"
+		if r < 0.60: return "tevy_mixed_tenant_block_l2.glb"
+		if r < 0.74: return "tevy_korean_villa_block_l2.glb"
+		if r < 0.86: return "tevy_supermarket_shell_l2.glb"
+		return "tevy_pencil_building_l2.glb"
+	# hills
+	if r < 0.46: return "tevy_korean_villa_block_l2.glb"
+	if r < 0.68: return "tevy_apartment_block_l2.glb"
+	if r < 0.86: return "tevy_mixed_tenant_block_l2.glb"
+	return "tevy_school_building_l2.glb"
 
 
 func _build_expansion_buildings() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026122813
 	_outer_groups.clear()
-	_outer_tint_i = 0
 	for parcel in OUTER_PARCELS:
+		if String(parcel["kind"]) == "apartment":
+			continue
 		_fill_outer_parcel(parcel, rng)
+	_build_apartment_complex()
 	_make_outer_multimeshes()
 
 
@@ -1997,34 +2198,29 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 	var kind: String = parcel["kind"]
 	var usable := rect.grow(-3.5)
 	var area: float = usable.size.x * usable.size.y
-	# v0.3: outer districts are low/mid-rise colourful blocks — cheap Kenney low-detail models only
-	# (MultiMesh keeps this to a handful of draw calls and ~50k triangles for 350+ buildings).
-	var spacing := 720.0
+	# v0.5.0: outer districts are built from real CC0 tevy.dev LOD2 architecture (MultiMesh batches, real
+	# metric footprints scaled 0.9–1.12×, self-emissive night windows). No boxy filler models remain.
+	var spacing := 640.0
 	if kind == "hills":
-		spacing = 820.0
-	elif kind == "waterfront":
-		spacing = 720.0
-	elif kind == "residential":
 		spacing = 700.0
+	elif kind == "waterfront":
+		spacing = 640.0
+	elif kind == "residential":
+		spacing = 620.0
 	var target: int = maxi(1, int(area / spacing))
 	var placed := 0
-	for attempt in target * 90:
+	for attempt in target * 120:
 		if placed >= target:
 			break
-		var file: String = "kenney_low_detail_building_" + String(["a", "b", "c", "d", "e", "f", "wide_a"][rng.randi() % 7]) + ".glb"
-		var kh := 20.0
-		if kind == "hills":
-			kh = rng.randf_range(9.0, 16.0)
-		elif kind == "residential":
-			kh = rng.randf_range(12.0, 24.0)
-		elif kind == "waterfront":
-			kh = rng.randf_range(16.0, 32.0)
-		else:  # midtown
-			kh = rng.randf_range(20.0, 36.0)
+		var file: String = _outer_pick(kind, rng)
 		var sz := _model_size(file)
-		var s: float = kh / sz.y
+		var hscale: float = rng.randf_range(0.90, 1.12)
+		var kh: float = sz.y * hscale
+		var s: float = hscale
 		var ww: float = sz.x * s
 		var dd: float = sz.z * s
+		if ww > usable.size.x - 1.0 or dd > usable.size.y - 1.0:
+			continue
 		var yaw_deg: float = float(rng.randi() % 4) * 90.0
 		var ex: float = dd if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else ww
 		var ez: float = ww if (int(yaw_deg) == 90 or int(yaw_deg) == 270) else dd
@@ -2043,14 +2239,12 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 				break
 		if on_road:
 			continue
-		var tint := _outer_next_tint(rng)
 		building_rects.append(raw_r.grow(0.4))
 		outer_building_rects.append(raw_r.grow(0.4))
 		_add_box_collider(Vector3(cx, SIDEWALK_Y + kh * 0.5, cz), Vector3(ww, kh, dd), deg_to_rad(yaw_deg))
 		if not _outer_groups.has(file):
 			_outer_groups[file] = []
-		_outer_groups[file].append({"x": cx, "z": cz, "yaw": deg_to_rad(yaw_deg), "s": s, "h": kh, "tint": tint})
-		_building_light_records.append({"file": file, "cx": cx, "cz": cz, "yaw": yaw_deg, "h": kh, "kind": kind})
+		_outer_groups[file].append({"x": cx, "z": cz, "yaw": deg_to_rad(yaw_deg), "s": s, "h": kh})
 		outer_building_count += 1
 		building_count += 1
 		placed += 1
@@ -2058,69 +2252,303 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 
 func _make_outer_multimeshes() -> void:
 	for file in _outer_groups.keys():
-		var items: Array = _outer_groups[file]
-		var scn: PackedScene = load(MDL + "buildings/" + file)
-		if scn == null:
-			continue
-		var tmp: Node3D = scn.instantiate()
-		var ab := _model_aabb(tmp)
-		var gloss := _gloss_for(file)
-		var gi := 0
-		for m in tmp.find_children("*", "MeshInstance3D", true, false):
-			var mi0: MeshInstance3D = m
-			if mi0.mesh == null:
-				continue
-			var local_xf := _mm_rel_xf(mi0, tmp)
-			var base_mesh: Mesh = mi0.mesh.duplicate()
-			for s_i in base_mesh.get_surface_count():
-				var src: Material = base_mesh.surface_get_material(s_i)
-				if src is StandardMaterial3D:
-					var mat: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
-					mat.albedo_color = Color.WHITE
-					mat.vertex_color_use_as_albedo = true
-					mat.roughness = float(gloss.get("rough", 0.56))
-					mat.metallic = float(gloss.get("metal", 0.14))
-					mat.metallic_specular = float(gloss.get("spec", 0.5))
-					base_mesh.surface_set_material(s_i, mat)
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = base_mesh
-			mm.instance_count = items.size()
-			for i in items.size():
-				var it: Dictionary = items[i]
-				var k: float = float(it["s"])
-				var o := Vector3(-ab.get_center().x * k, -ab.position.y * k, -ab.get_center().z * k)
-				var R := Basis(Vector3.UP, float(it["yaw"]))
-				var B := R.scaled(Vector3(k, k, k))
-				var wpos := Vector3(float(it["x"]), SIDEWALK_Y, float(it["z"]))
-				mm.set_instance_transform(i, Transform3D(B, wpos + R * o) * local_xf)
-				var tc: Color = it["tint"]
-				mm.set_instance_color(i, Color(tc.r, tc.g, tc.b, 1.0))
-			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "Outer_" + file.get_basename() + ("_%d" % gi if gi > 0 else "")
-			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_end = 560.0
-			buildings_root.add_child(mmi)
-			outer_multimesh_count += 1
-			var tris_per := 0
-			for s_i in base_mesh.get_surface_count():
-				var arrs = base_mesh.surface_get_arrays(s_i)
-				if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] != null:
-					tris_per += int((arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3)
-				elif arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] != null:
-					tris_per += int((arrs[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3)
-			outer_triangle_count += tris_per * items.size()
-			gi += 1
-		tmp.free()
+		_build_model_multimesh(String(file), _outer_groups[file], "Outer_", SIDEWALK_Y, 560.0, false)
+
+
+# ---------------------------------------------------------------------------
+# v0.5.0 — Korean apartment complex (korean-apartment-tower district)
+#   Closed/semi-closed block inside parcel x 307..420, z -293..-81 with a wide central green space:
+#   - 4 × 20-storey korean-apartment-tower (101–104동), two rows facing the central park
+#   - central park (lawn, walks, pond + rim, pergola, benches, plane trees, hedges, planters)
+#   - children's playground (rubber safety tiles, slide tower, swing, seesaw, leg swing)
+#   - community center (low modern tevy village-shop building ×1.25) + front plaza
+#   - low perimeter walls with two openings: 정문 on the z=-75 side street (south) and
+#     후문 on the z=-300 outer road (north), each with an arch + HELLO 아파트 sign
+#   - gate-side shops: 정문 = 편의점 · 카페 · 상가 (+ guard house), 후문 = 레스토랑 · 마트
+# ---------------------------------------------------------------------------
+
+func _apt_wall(x0: float, z0: float, x1: float, z1: float, h: float = 1.0) -> void:
+	var cx := (x0 + x1) * 0.5
+	var cz := (z0 + z1) * 0.5
+	var w: float = maxf(absf(x1 - x0), 0.30)
+	var d: float = maxf(absf(z1 - z0), 0.30)
+	_vbox(Vector3(cx, SIDEWALK_Y + h * 0.5, cz), Vector3(w, h, d), mat_ledge, geo_root)
+	_add_box_collider(Vector3(cx, SIDEWALK_Y + h * 0.5, cz), Vector3(w, h, d))
+	prop_count += 1
+
+
+func _apt_static(file: String, x: float, z: float, yaw_deg: float, ground_y: float) -> void:
+	var h: float = _model_size(file).y
+	_place_model(MDL + "buildings/" + file, x, z, yaw_deg, maxf(h, 0.01), {"parent": props_root, "footprint": false, "ground_y": ground_y})
+
+
+func _build_apt_gate(south: bool) -> Dictionary:
+	var gx: float = APT_GATE_S_X if south else APT_GATE_N_X
+	var gz: float = APT_GATE_S_Z if south else APT_GATE_N_Z
+	var gy := SIDEWALK_Y
+	for sx in [-5.4, 5.4]:
+		var px: float = gx + sx
+		_vbox(Vector3(px, gy + 2.2, gz), Vector3(1.8, 4.4, 1.8), mat_concrete, geo_root)
+		_vbox(Vector3(px, gy + 4.55, gz), Vector3(2.1, 0.3, 2.1), mat_ledge, geo_root)
+		_add_box_collider(Vector3(px, gy + 2.2, gz), Vector3(1.8, 4.4, 1.8))
+		prop_count += 1
+	_vbox(Vector3(gx, gy + 5.05, gz), Vector3(14.0, 1.3, 0.7), mat_dark_metal, geo_root)
+	prop_count += 1
+	var sgn: float = 1.0 if south else -1.0
+	var face_yaw: float = 0.0 if south else 180.0
+	_add_sign("apt_gate", Vector3(gx, gy + 5.05, gz + sgn * 0.375), face_yaw, Vector2(8.8, 1.22))
+	_add_sign("apt_gate", Vector3(gx, gy + 5.05, gz - sgn * 0.375), face_yaw + 180.0, Vector2(8.8, 1.22))
+	return {"x": gx, "z": gz, "face_yaw": face_yaw}
+
+
+func _build_guard_house() -> void:
+	var gy := SIDEWALK_Y
+	var c := Vector3(370.1, gy, -89.6)
+	_vbox(c + Vector3(0.0, 1.35, 0.0), Vector3(3.2, 2.7, 2.8), mat_white, geo_root)
+	_vbox(c + Vector3(0.0, 2.82, 0.0), Vector3(3.7, 0.24, 3.3), mat_dark_metal, geo_root)
+	_vbox(c + Vector3(-0.55, 1.65, 1.42), Vector3(1.7, 0.95, 0.06), _apt_lamp_glass, geo_root)
+	_vbox(c + Vector3(0.95, 1.15, 1.42), Vector3(0.86, 2.0, 0.06), mat_dark_metal, geo_root)
+	_add_box_collider(c + Vector3(0.0, 1.35, 0.0), Vector3(3.2, 2.7, 2.8))
+	prop_count += 1
+
+
+func _build_apartment_complex() -> void:
+	if mat_hedge == null:
+		mat_hedge = StandardMaterial3D.new()
+		mat_hedge.albedo_color = Color(0.20, 0.36, 0.19)
+		mat_hedge.roughness = 0.95
+	_apt_lamp_glass = StandardMaterial3D.new()
+	_apt_lamp_glass.albedo_color = Color(0.58, 0.70, 0.78)
+	_apt_lamp_glass.roughness = 0.18
+	_apt_lamp_glass.metallic = 0.25
+	var gy := SIDEWALK_Y
+
+	# --- visual surfaces: central park lawn, walks, circular plaza, through-drive, south garden ---
+	_slab(313.5, -243.0, 354.5, -131.0, gy + 0.05, 0.06, mat_grass, geo_root)
+	_slab(331.5, -243.0, 336.5, -131.0, gy + 0.065, 0.06, mat_pavers, geo_root)
+	_slab(313.5, -182.0, 354.5, -177.0, gy + 0.065, 0.06, mat_pavers, geo_root)
+	_slab(APT_DRIVE_X0, -289.5, APT_DRIVE_X1, -84.0, gy + 0.045, 0.06, mat_asphalt, geo_root)
+	_slab(368.0, -150.0, 413.5, -131.5, gy + 0.045, 0.06, mat_pavers, geo_root)
+	_slab(369.0, -170.0, 384.5, -131.5, gy + 0.05, 0.06, mat_pavers, geo_root)
+	var cplaza := MeshInstance3D.new()
+	var cpm := CylinderMesh.new()
+	cpm.top_radius = 5.2
+	cpm.bottom_radius = 5.2
+	cpm.height = 0.07
+	cpm.radial_segments = 28
+	cplaza.mesh = cpm
+	cplaza.material_override = mat_pavers
+	cplaza.position = Vector3(334.0, gy + 0.075, -179.5)
+	geo_root.add_child(cplaza)
+
+	# --- small pond (연못) with concrete rim + centre jet ---
+	var pond := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 4.5
+	pm.bottom_radius = 4.5
+	pm.height = 0.05
+	pm.radial_segments = 28
+	pond.mesh = pm
+	var pond_mat := StandardMaterial3D.new()
+	pond_mat.albedo_color = Color(0.24, 0.50, 0.60, 0.94)
+	pond_mat.roughness = 0.06
+	pond_mat.metallic = 0.30
+	pond.material_override = pond_mat
+	pond.position = Vector3(324.0, gy + 0.10, -205.0)
+	geo_root.add_child(pond)
+	var rim := MeshInstance3D.new()
+	var rm := TorusMesh.new()
+	rm.inner_radius = 4.55
+	rm.outer_radius = 5.05
+	rm.rings = 28
+	rm.ring_segments = 8
+	rim.mesh = rm
+	rim.material_override = mat_concrete
+	rim.position = Vector3(324.0, gy + 0.13, -205.0)
+	geo_root.add_child(rim)
+	_vbox(Vector3(324.0, gy + 0.55, -205.0), Vector3(0.5, 1.0, 0.5), mat_concrete, geo_root)
+
+	# --- pergola (정자) at the park north-east corner ---
+	var pg := Vector3(345.0, gy + 0.05, -224.0)
+	for sx in [-2.9, 2.9]:
+		for sz in [-1.9, 1.9]:
+			_vbox(pg + Vector3(sx, 1.35, sz), Vector3(0.24, 2.7, 0.24), mat_wood, geo_root)
+	for i in 7:
+		_vbox(pg + Vector3(0.0, 2.78, -1.95 + float(i) * 0.65), Vector3(6.6, 0.10, 0.28), mat_wood, geo_root)
+	for sx in [-3.1, 3.1]:
+		_vbox(pg + Vector3(sx, 2.62, 0.0), Vector3(0.22, 0.18, 4.4), mat_wood, geo_root)
+
+	# --- trees (tevy plane LOD2 + GPU wind shader) ---
+	var tree_spots := [Vector2(318.0, -233.0), Vector2(327.0, -228.0), Vector2(344.0, -236.0), Vector2(349.0, -214.0), Vector2(343.0, -196.0), Vector2(318.0, -188.0), Vector2(348.0, -172.0), Vector2(320.0, -152.0), Vector2(327.0, -140.0), Vector2(374.0, -234.0), Vector2(404.0, -216.0), Vector2(406.0, -142.0)]
+	var ti := 0
+	for tp in tree_spots:
+		var tv: Vector2 = tp
+		_place_tree("tevy_plane_tree_lod2.glb", "plane", tv.x, tv.y, float((ti * 83 + 17) % 360), 9.6 + float(ti % 3) * 0.5, gy + 0.06)
+		ti += 1
+
+	# --- hedges (tevy clipped hedge, real 2 m modules) around park + playground ---
+	var hedge_spots: Array = []
+	var hz := -239.0
+	while hz <= -135.0:
+		hedge_spots.append(Vector2(314.3, hz))
+		hedge_spots.append(Vector2(353.7, hz))
+		hz += 2.5
+	for hx in range(378, 412, 3):
+		hedge_spots.append(Vector2(float(hx), -237.5))
+	for hs in hedge_spots:
+		var hv: Vector2 = hs
+		_apt_static("tevy_clipped_hedge.glb", hv.x, hv.y, 0.0, gy + 0.06)
+	# trimmed hedge strips along the inside of the west / east perimeter walls
+	_vbox(Vector3(311.9, gy + 0.5, -187.0), Vector3(0.9, 1.0, 198.0), mat_hedge, geo_root)
+	_vbox(Vector3(415.1, gy + 0.5, -187.0), Vector3(0.9, 1.0, 198.0), mat_hedge, geo_root)
+
+	# --- planters ---
+	var planter_spots := [Vector2(352.5, -88.5), Vector2(371.5, -93.5), Vector2(338.0, -122.0), Vector2(386.0, -122.0), Vector2(313.8, -130.0), Vector2(353.8, -130.0), Vector2(387.5, -172.0), Vector2(412.0, -168.0)]
+	for ps in planter_spots:
+		var pv: Vector2 = ps
+		_apt_static("tevy_concrete_planter.glb", pv.x, pv.y, 0.0, gy + 0.04)
+
+	# --- playground (east of the drive): rubber safety tiles + slide / swing / seesaw / leg swing ---
+	for rx in [384.9, 393.1]:
+		for rz in [-217.1, -210.9]:
+			_apt_static("tevy_playground_rubber_floor.glb", rx, rz, 0.0, gy + 0.02)
+	_apt_static("tevy_playground_slide_tower.glb", 385.0, -214.5, 0.0, gy + 0.03)
+	_apt_static("tevy_playground_swing.glb", 392.8, -211.8, 0.0, gy + 0.03)
+	_apt_static("tevy_playground_seesaw.glb", 393.6, -218.0, 15.0, gy + 0.03)
+	_apt_static("tevy_playground_leg_swing.glb", 381.6, -209.5, 0.0, gy + 0.03)
+	_apt_static("tevy_park_bench.glb", 377.0, -223.5, 0.0, gy + 0.03)
+	_apt_static("tevy_park_bench.glb", 401.5, -204.5, 180.0, gy + 0.03)
+
+	# --- park benches ---
+	var bench_spots := [[329.6, -205.0, 270.0], [318.2, -205.0, 90.0], [334.0, -195.5, 0.0], [334.0, -162.0, 0.0], [321.0, -141.0, 45.0], [347.0, -162.0, 180.0], [345.0, -222.4, 180.0]]
+	for bs in bench_spots:
+		_apt_static("tevy_park_bench.glb", float(bs[0]), float(bs[1]), float(bs[2]), gy + 0.06)
+
+	# --- warm garden lamps (anchored for the pooled night lights) ---
+	var lamp_spots := [[316.0, -128.0, 180.0], [352.0, -128.0, 0.0], [356.0, -90.0, 180.0], [368.0, -90.0, 180.0], [356.0, -286.0, 0.0], [368.0, -286.0, 0.0], [316.0, -182.0, 180.0], [352.0, -182.0, 0.0], [372.0, -178.0, 270.0], [410.0, -178.0, 90.0]]
+	for ls in lamp_spots:
+		var lyaw: float = float(ls[2])
+		_place_model(MDL + "props/street_light_curved.glb", float(ls[0]), float(ls[1]), lyaw, 6.4, {"parent": furniture_root, "footprint": false, "tint": LAMP_POLE_DARK})
+		_add_lamp_anchor(float(ls[0]), float(ls[1]), lyaw, gy, 6.4)
+
+	# --- perimeter low walls (gaps at the two gates + shop frontages) ---
+	_apt_wall(310.3, -288.0, 310.3, -86.0)
+	_apt_wall(416.7, -288.0, 416.7, -86.0)
+	for seg in [[310.3, -84.3, 323.5, -84.3], [351.2, -84.3, 355.7, -84.3], [368.3, -84.3, 373.7, -84.3], [385.3, -84.3, 416.7, -84.3]]:
+		_apt_wall(float(seg[0]), float(seg[1]), float(seg[2]), float(seg[3]))
+	for seg in [[310.3, -289.7, 321.0, -289.7], [338.9, -289.7, 355.7, -289.7], [368.3, -289.7, 386.8, -289.7], [409.4, -289.7, 416.7, -289.7]]:
+		_apt_wall(float(seg[0]), float(seg[1]), float(seg[2]), float(seg[3]))
+
+	# --- south gate (정문, z = -75 side street) + guard house; north gate (후문, z = -300 road) ---
+	var gs := _build_apt_gate(true)
+	var gn := _build_apt_gate(false)
+	_build_guard_house()
+	_vbox(Vector3(362.0, gy + 0.075, -85.0), Vector3(9.0, 0.02, 0.35), mat_yellow, geo_root)
+	var dtz := -92.0
+	while dtz > -286.0:
+		_vbox(Vector3(362.0, gy + 0.08, dtz), Vector3(0.16, 0.015, 2.4), mat_white, geo_root)
+		dtz -= 6.0
+
+	# --- towers (tevy LOD1 20-storey) + community center (village shop ×1.25) + gate shops (mint PBR) ---
+	var towers: Array = []
+	for e in APT_TOWERS:
+		var td := _place_real("tevy_korean_apartment_tower.glb", float(e[1]), float(e[2]), float(e[3]))
+		_reg_landmark(String(e[0]), td, "tevy_korean_apartment_tower.glb", {"dong": String(e[4])})
+		towers.append(String(e[0]))
+	var cd := _place_real("tevy_village_shop.glb", 393.0, -160.0, 270.0, {"scale": 1.25})
+	_reg_landmark("community", cd, "tevy_village_shop.glb")
+	var shops: Array = []
+	for e in APT_SHOPS:
+		_place_mint_landmark(String(e[0]), String(e[1]), float(e[2]), float(e[3]), float(e[4]), float(e[5]), Color(1.0, 0.99, 0.97))
+		shops.append(String(e[0]))
+	apartment_info = {
+		"rect": APT_RECT,
+		"towers": towers,
+		"community": "community",
+		"shops": shops,
+		"gate_south": Vector3(APT_GATE_S_X, gy, APT_GATE_S_Z),
+		"gate_north": Vector3(APT_GATE_N_X, gy, APT_GATE_N_Z),
+		"guard_house": Vector3(370.1, gy, -89.6),
+		"playground": {"center": Vector2(389.0, -214.0), "tiles": 4, "slide": Vector2(385.0, -214.5), "swing": Vector2(392.8, -211.8), "seesaw": Vector2(393.6, -218.0), "leg_swing": Vector2(381.6, -209.5)},
+		"park": {"pond": Vector2(324.0, -205.0), "pergola": Vector2(345.0, -224.0), "benches": bench_spots.size() + 2, "trees": tree_spots.size(), "hedges": hedge_spots.size(), "planters": planter_spots.size(), "lamps": lamp_spots.size()},
+		"gates": [gs, gn],
+		"drive_x": [APT_DRIVE_X0, APT_DRIVE_X1],
+	}
+
+
+# ---------------------------------------------------------------------------
+# v0.5.0 — Korean sign panels on every landmark (thin framed panels with a soft night backlight)
+# ---------------------------------------------------------------------------
+
+func _build_signs() -> void:
+	# civic / public / commercial landmarks
+	if landmark_info.has("police"):
+		_sign_on_front("police", landmark_info["police"], 6.4, Vector2(7.6, 1.5), 0.20)
+	if landmark_info.has("fire"):
+		_sign_on_front("fire", landmark_info["fire"], 7.2, Vector2(9.6, 1.92), 0.18)
+	if landmark_info.has("hospital"):
+		_sign_on_front("hospital", landmark_info["hospital"], 7.7, Vector2(12.0, 2.4), 0.22)
+		_sign_on_front("emergency", landmark_info["hospital"], 4.9, Vector2(5.2, 1.24), 0.28)
+	if landmark_info.has("townhall"):
+		_sign_on_front("cityhall", landmark_info["townhall"], 16.2, Vector2(12.4, 2.38), 0.22)
+	if landmark_info.has("mall"):
+		_sign_on_front("mall", landmark_info["mall"], 12.6, Vector2(11.0, 2.2), 0.18)
+	if landmark_info.has("museum"):
+		_sign_on_front("museum", landmark_info["museum"], 11.2, Vector2(9.4, 1.88), 0.16)
+	if landmark_info.has("library"):
+		_sign_on_front("library", landmark_info["library"], 9.4, Vector2(8.6, 1.72), 0.16)
+	if landmark_info.has("hotel"):
+		_sign_on_front("hotel", landmark_info["hotel"], 25.8, Vector2(6.8, 1.36), 0.16)
+	if landmark_info.has("school"):
+		_sign_on_front("school", landmark_info["school"], 10.6, Vector2(8.4, 1.68), 0.16)
+	if landmark_info.has("cinema"):
+		_sign_on_front("cinema", landmark_info["cinema"], 19.4, Vector2(8.8, 1.76), 0.16)
+	# downtown shop signs
+	if landmark_info.has("cafe_core"):
+		_sign_on_front("cafe", landmark_info["cafe_core"], 7.4, Vector2(4.8, 1.15), 0.14)
+	if landmark_info.has("super_core_e"):
+		_sign_on_front("mart", landmark_info["super_core_e"], 6.5, Vector2(8.6, 1.38), 0.14)
+	if landmark_info.has("restaurant_e"):
+		_sign_on_front("restaurant", landmark_info["restaurant_e"], 7.3, Vector2(8.0, 1.42), 0.14)
+	for sk in ["corner_core_w", "c0r2_corner", "c4r2_corner", "village_core"]:
+		if landmark_info.has(sk):
+			_sign_on_front("shop", landmark_info[sk], 4.6, Vector2(5.4, 1.2), 0.14)
+	for sk in ["mall_front1", "mall_front2", "storefront_cw1", "storefront_cw2", "storefront_ce1", "storefront_ce2"]:
+		if landmark_info.has(sk):
+			_sign_on_front("shop", landmark_info[sk], 4.3, Vector2(4.4, 0.98), 0.14)
+
+	# apartment complex: dong numbers on the towers, community center, gate shops
+	for e in APT_TOWERS:
+		var tk := String(e[0])
+		if landmark_info.has(tk):
+			_sign_on_front(String(e[4]), landmark_info[tk], 56.6, Vector2(6.4, 1.52), 0.18)
+	if landmark_info.has("community"):
+		_sign_on_front("community", landmark_info["community"], 4.7, Vector2(9.4, 1.74), 0.16)
+	for e in APT_SHOPS:
+		var sk2 := String(e[0])
+		if landmark_info.has(sk2):
+			_sign_on_front(String(e[6]), landmark_info[sk2], float(e[9]), Vector2(float(e[7]), float(e[8])), 0.16)
+
+
+func _build_landmark_markers() -> void:
+	landmark_markers = [
+		{"key": "police", "label": "경찰서", "letter": "P", "pos": Vector2(0.0, 52.0), "color": Color(0.36, 0.64, 1.0)},
+		{"key": "fire", "label": "소방서", "letter": "F", "pos": Vector2(70.0, 104.0), "color": Color(0.86, 0.28, 0.22)},
+		{"key": "hospital", "label": "병원", "letter": "H", "pos": Vector2(0.0, 100.0), "color": Color(0.22, 0.72, 0.44)},
+		{"key": "city", "label": "시청", "letter": "C", "pos": Vector2(0.0, -113.0), "color": Color(0.88, 0.72, 0.36)},
+		{"key": "mall", "label": "쇼핑몰", "letter": "S", "pos": Vector2(-70.0, -44.0), "color": Color(0.95, 0.60, 0.26)},
+		{"key": "museum", "label": "박물관", "letter": "M", "pos": Vector2(70.0, -108.0), "color": Color(0.72, 0.58, 0.86)},
+		{"key": "library", "label": "도서관", "letter": "L", "pos": Vector2(-70.0, -108.0), "color": Color(0.36, 0.74, 0.84)},
+		{"key": "apartment", "label": "아파트 단지", "letter": "A", "pos": Vector2(362.0, -75.0), "color": Color(0.52, 0.82, 0.48)},
+	]
+	district_rects["apartment"] = APT_RECT
 
 
 # ---------------------------------------------------------------------------
 # v0.3 repeated props via MultiMesh (street lamps, palms, benches, tree groves)
 # ---------------------------------------------------------------------------
 
-func _build_simple_multimesh(file: String, spots: Array, target_h: float, ground_y: float, parent: Node3D, cast_shadow: bool = false, vis_end: float = 0.0) -> int:
+func _build_simple_multimesh(file: String, spots: Array, target_h: float, ground_y: float, parent: Node3D, cast_shadow: bool = false, vis_end: float = 0.0, tint_mul: Color = Color(1, 1, 1)) -> int:
 	if spots.is_empty():
 		return 0
 	var scn: PackedScene = load(file)
@@ -2132,14 +2560,27 @@ func _build_simple_multimesh(file: String, spots: Array, target_h: float, ground
 	if ab.size.y < 0.001:
 		ab = AABB(ab.position, Vector3(1.0, 1.0, 1.0))
 	var created := 0
+	var darken: bool = tint_mul.r < 0.999 or tint_mul.g < 0.999 or tint_mul.b < 0.999
 	for m in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = m
 		if mi.mesh == null:
 			continue
 		var local_xf := _mm_rel_xf(mi, inst)
+		var use_mesh: Mesh = mi.mesh
+		if darken:
+			use_mesh = mi.mesh.duplicate()
+			for s_i in use_mesh.get_surface_count():
+				var srcm: Material = use_mesh.surface_get_material(s_i)
+				if srcm is StandardMaterial3D:
+					var dm: StandardMaterial3D = (srcm as StandardMaterial3D).duplicate()
+					var cc: Color = dm.albedo_color
+					dm.albedo_color = Color(cc.r * tint_mul.r, cc.g * tint_mul.g, cc.b * tint_mul.b, cc.a)
+					if dm.emission_enabled:
+						_register_emissive_mat(dm, dm.emission_energy_multiplier)
+					use_mesh.surface_set_material(s_i, dm)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mi.mesh
+		mm.mesh = use_mesh
 		mm.instance_count = spots.size()
 		for i in spots.size():
 			var sp: Dictionary = spots[i]
@@ -2243,13 +2684,19 @@ func _mm_tree_spot_ok(p: Vector2) -> bool:
 
 func _build_expansion_furniture() -> void:
 	# ---- MultiMesh street lamps across the expanded road network ----
+	# v0.5.0: ring-lamp rows get a small deterministic zig-zag so they never form a perfectly straight
+	# white-needle line at the player's vanishing point (charcoal metal poles, LAMP_POLE_DARK).
 	var lamps: Array = []
-	for x in [-154.0, -110.0, -66.0, -22.0, 22.0, 66.0, 110.0, 154.0]:
-		lamps.append({"x": x, "z": -RING_INNER_Z + 1.2, "yaw_deg": 0.0, "y": 0.03})
-		lamps.append({"x": x, "z": RING_INNER_Z - 1.2, "yaw_deg": 180.0, "y": 0.03})
-	for z in [-140.0, -95.0, -50.0, 0.0, 50.0, 95.0, 140.0]:
-		lamps.append({"x": -RING_INNER_X + 1.2, "z": z, "yaw_deg": 90.0, "y": 0.03})
-		lamps.append({"x": RING_INNER_X - 1.2, "z": z, "yaw_deg": 270.0, "y": 0.03})
+	var ring_lamps_x := [-154.0, -110.0, -66.0, -22.0, 22.0, 66.0, 110.0, 154.0]
+	for i in ring_lamps_x.size():
+		var jx: float = float((i * 7) % 5 - 2) * 0.65
+		lamps.append({"x": ring_lamps_x[i] + jx, "z": -RING_INNER_Z + 1.2, "yaw_deg": 0.0, "y": 0.03})
+		lamps.append({"x": ring_lamps_x[i] - jx, "z": RING_INNER_Z - 1.2, "yaw_deg": 180.0, "y": 0.03})
+	var ring_lamps_z := [-140.0, -95.0, -50.0, 0.0, 50.0, 95.0, 140.0]
+	for i in ring_lamps_z.size():
+		var jz: float = float((i * 5) % 5 - 2) * 0.65
+		lamps.append({"x": -RING_INNER_X + 1.2, "z": ring_lamps_z[i] + jz, "yaw_deg": 90.0, "y": 0.03})
+		lamps.append({"x": RING_INNER_X - 1.2, "z": ring_lamps_z[i] - jz, "yaw_deg": 270.0, "y": 0.03})
 	var cx := -400.0
 	while cx <= 400.01:
 		lamps.append({"x": cx, "z": COAST_IN - 1.6, "yaw_deg": 180.0, "y": 0.16})
@@ -2267,7 +2714,7 @@ func _build_expansion_furniture() -> void:
 	for zs in [-SIDE_Z, SIDE_Z]:
 		for xx in [-350.0, -230.0, 230.0, 350.0]:
 			lamps.append({"x": xx, "z": zs + 7.4, "yaw_deg": 0.0 if zs > 0.0 else 180.0, "y": 0.16})
-	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 540.0) > 0:
+	if _build_simple_multimesh(MDL + "props/street_light_curved.glb", lamps, 6.4, 0.05, furniture_root, false, 540.0, LAMP_POLE_DARK) > 0:
 		lamp_multimesh_count = lamps.size()
 		for lp in lamps:
 			_add_lamp_anchor(float(lp["x"]), float(lp["z"]), float(lp["yaw_deg"]), float(lp.get("y", 0.05)), 6.4)
@@ -2375,8 +2822,8 @@ func _add_lamp_anchor(x: float, z: float, yaw_deg: float, ground_y: float, h: fl
 
 
 func _collect_emissive_overrides(inst: Node3D) -> void:
-	# Police station GLB ships emissive window / lamp materials; duplicate + store so the night
-	# factor can drive them (off in daylight).
+	# tevy.dev buildings ship self-emissive window / lamp materials; duplicate + store so the night
+	# factor can drive them (off in daylight, warm glow at sunset/night).
 	for m in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = m
 		if mi.mesh == null:
@@ -2386,7 +2833,7 @@ func _collect_emissive_overrides(inst: Node3D) -> void:
 			if src is StandardMaterial3D and (src as StandardMaterial3D).emission_enabled:
 				var dup: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
 				mi.set_surface_override_material(s, dup)
-				station_emissive_mats.append({"mat": dup, "base": dup.emission_energy_multiplier})
+				_register_emissive_mat(dup, dup.emission_energy_multiplier)
 
 
 func _window_profile(file: String) -> Dictionary:
@@ -2498,6 +2945,8 @@ func _build_night_windows() -> void:
 	var face_bases := [Basis.IDENTITY, Basis(Vector3.UP, PI), Basis(Vector3.UP, PI * 0.5), Basis(Vector3.UP, -PI * 0.5)]
 	for rec in _building_light_records:
 		var file: String = rec["file"]
+		if rec.get("self_emissive", false) or file.begins_with("tevy_"):
+			continue   # self-emissive tevy window textures are driven directly by apply_night_factor
 		var kind: String = rec["kind"]
 		var prof: Dictionary = _window_profile(file)
 		if prof.is_empty():
@@ -2515,7 +2964,7 @@ func _build_night_windows() -> void:
 		var probs := _night_win_prob(file, kind)
 		var p_total: float = probs[0]
 		var p_early: float = probs[1]
-		var budget: int = 90 if kind == "core" else 55
+		var budget: int = 130 if kind == "core" else 55
 		var fh: float = h / float(floors)
 		var win_h: float = clampf(fh * 0.46, 0.8, 1.7)
 		var added := 0
@@ -2574,6 +3023,189 @@ func _build_night_windows() -> void:
 					var tone: String = "cream" if rng.randf() < 0.30 else "warm"
 					_push_window(("early_" if early else "late_") + tone, xf)
 					added += 1
+
+
+# ---------------------------------------------------------------------------
+# v0.5.0 — street-level detail pass: "맵이 너무 허전하네"
+#   curbs + sidewalk-edge hedges on every block, parking bays (fire station · hospital · curbside),
+#   bus shelters, bollards, bins, benches, planters, greenbelt & hills tree lines.
+# ---------------------------------------------------------------------------
+
+var mat_bus_glass: StandardMaterial3D
+
+
+func _curb_ring(b: Rect2, w: float = 0.42, hh: float = 0.07) -> void:
+	var gy := SIDEWALK_Y
+	var cx := b.position.x + b.size.x * 0.5
+	var cz := b.position.y + b.size.y * 0.5
+	_vbox(Vector3(cx, gy + hh * 0.5, b.position.y + w * 0.5), Vector3(b.size.x, hh, w), mat_ledge, geo_root)
+	_vbox(Vector3(cx, gy + hh * 0.5, b.end.y - w * 0.5), Vector3(b.size.x, hh, w), mat_ledge, geo_root)
+	_vbox(Vector3(b.position.x + w * 0.5, gy + hh * 0.5, cz), Vector3(w, hh, b.size.y), mat_ledge, geo_root)
+	_vbox(Vector3(b.end.x - w * 0.5, gy + hh * 0.5, cz), Vector3(w, hh, b.size.y), mat_ledge, geo_root)
+
+
+func _hedge_line(x0: float, z0: float, x1: float, z1: float, h: float = 0.78, d: float = 0.85) -> void:
+	var cx := (x0 + x1) * 0.5
+	var cz := (z0 + z1) * 0.5
+	var w: float = maxf(absf(x1 - x0), d)
+	var dd: float = maxf(absf(z1 - z0), d)
+	_vbox(Vector3(cx, SIDEWALK_Y + h * 0.5, cz), Vector3(w, h, dd), mat_hedge, geo_root)
+	prop_count += 1
+
+
+func _add_bus_stop(x: float, z: float, yaw_deg: float) -> void:
+	if mat_bus_glass == null:
+		mat_bus_glass = StandardMaterial3D.new()
+		mat_bus_glass.albedo_color = Color(0.42, 0.56, 0.66, 0.55)
+		mat_bus_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat_bus_glass.roughness = 0.12
+		mat_bus_glass.metallic = 0.25
+		mat_bus_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var r := Node3D.new()
+	r.name = "BusStop"
+	r.position = Vector3(x, SIDEWALK_Y, z)
+	r.rotation_degrees.y = yaw_deg
+	furniture_root.add_child(r)
+	bus_stop_count += 1
+	for sx in [-2.05, 2.05]:
+		_vbox(Vector3(sx, 1.3, -0.55), Vector3(0.10, 2.6, 0.10), mat_dark_metal, r)
+		_vbox(Vector3(sx, 1.3, 0.30), Vector3(0.08, 2.6, 0.08), mat_dark_metal, r)
+	_vbox(Vector3(0.0, 2.66, -0.12), Vector3(4.6, 0.12, 1.75), mat_dark_metal, r)
+	_vbox(Vector3(0.0, 1.55, -0.55), Vector3(4.0, 1.35, 0.05), mat_bus_glass, r)
+	_vbox(Vector3(0.0, 0.48, -0.20), Vector3(3.2, 0.08, 0.42), mat_wood, r)
+	for sx in [-1.4, 1.4]:
+		_vbox(Vector3(sx, 0.24, -0.20), Vector3(0.08, 0.48, 0.36), mat_dark_metal, r)
+	_vbox(Vector3(2.5, 1.7, 0.45), Vector3(0.09, 3.4, 0.09), mat_dark_metal, r)
+	var lbl := Label3D.new()
+	lbl.text = "BUS · 버스"
+	lbl.font = load("res://assets/fonts/Pretendard-Bold.otf")
+	lbl.font_size = 64
+	lbl.pixel_size = 0.0062
+	lbl.modulate = Color(1.0, 0.93, 0.55)
+	lbl.outline_size = 8
+	lbl.outline_modulate = Color(0.08, 0.06, 0.02)
+	lbl.position = Vector3(2.5, 3.15, 0.45)
+	lbl.double_sided = true
+	r.add_child(lbl)
+	prop_count += 4
+
+
+func _build_map_details() -> void:
+	if mat_hedge == null:
+		mat_hedge = StandardMaterial3D.new()
+		mat_hedge.albedo_color = Color(0.20, 0.36, 0.19)
+		mat_hedge.roughness = 0.95
+
+	# --- 1) curbs on all 19 core blocks + trimmed hedge borders on the sidewalk edges ---
+	for ci in COLS.size():
+		for ri in ROWS.size():
+			var b := _usable(ci, ri).grow(4.5)
+			_curb_ring(b)
+			for side in 4:
+				var t: float = 0.5 + 0.06 * float((ci * 3 + ri * 5 + side) % 4)
+				var seg: float = 9.0 + float((ci + ri * 2 + side * 3) % 3) * 3.5
+				var drop: float = 1.35
+				if side == 0:
+					_hedge_line(b.position.x + b.size.x * t - seg * 0.5, b.position.y + drop, b.position.x + b.size.x * t + seg * 0.5, b.position.y + drop)
+				elif side == 1:
+					_hedge_line(b.position.x + b.size.x * t - seg * 0.5, b.end.y - drop, b.position.x + b.size.x * t + seg * 0.5, b.end.y - drop)
+				elif side == 2:
+					_hedge_line(b.position.x + drop, b.position.y + b.size.y * t - seg * 0.5, b.position.x + drop, b.position.y + b.size.y * t + seg * 0.5)
+				else:
+					_hedge_line(b.end.x - drop, b.position.y + b.size.y * t - seg * 0.5, b.end.x - drop, b.position.y + b.size.y * t + seg * 0.5)
+
+	# --- 2) curbs on every outer parcel (paver parcels + hills) ---
+	for parcel in OUTER_PARCELS:
+		_curb_ring(parcel["rect"] as Rect2, 0.5, 0.06)
+
+	# --- 3) parking bays: fire station (yellow), hospital ambulance bay (white), curbside bays (side streets) ---
+	for bx in [54.6, 66.8, 68.4, 80.6]:
+		_vbox(Vector3(bx, SIDEWALK_Y + 0.06, 88.0), Vector3(0.15, 0.025, 14.0), mat_yellow, geo_root)
+	_vbox(Vector3(67.6, SIDEWALK_Y + 0.06, 94.9), Vector3(26.0, 0.025, 0.15), mat_yellow, geo_root)
+	for bx in [-13.5, -4.5, 4.5, 13.5]:
+		_vbox(Vector3(bx, SIDEWALK_Y + 0.06, 86.4), Vector3(0.15, 0.025, 9.4), mat_white, geo_root)
+	_vbox(Vector3(0.0, SIDEWALK_Y + 0.06, 90.95), Vector3(27.0, 0.025, 0.15), mat_white, geo_root)
+	for side in [-1.0, 1.0]:
+		var zl: float = side * (SIDE_Z - SIDE_HALF + 2.9)
+		var z0b: float = side * (SIDE_Z - SIDE_HALF + 0.15)
+		var z1b: float = side * (SIDE_Z - SIDE_HALF + 5.7)
+		for range_x in [[-100.0, -54.0], [-26.0, 26.0], [54.0, 100.0]]:
+			var xa: float = float(range_x[0])
+			var xb: float = float(range_x[1])
+			_vbox(Vector3((xa + xb) * 0.5, SIDEWALK_Y + 0.058, zl), Vector3(xb - xa, 0.02, 0.13), mat_white, geo_root)
+			var bx2: float = xa
+			while bx2 <= xb + 0.01:
+				_vbox(Vector3(bx2, SIDEWALK_Y + 0.058, (z0b + z1b) * 0.5), Vector3(0.13, 0.02, absf(z1b - z0b)), mat_white, geo_root)
+				bx2 += 6.0
+
+	# --- 4) bus shelters on the avenue sidewalks ---
+	for st in [[-86.0, 16.9, 0.0], [20.0, 16.9, 0.0], [86.0, 16.9, 0.0], [-20.0, -16.9, 180.0], [60.0, -16.9, 180.0]]:
+		_add_bus_stop(float(st[0]), float(st[1]), float(st[2]))
+
+	# --- 5) bollards at the 4 signalised crosswalks + avenue corners (short dark posts, no colliders) ---
+	for xc in CROSS_XS:
+		for sx in [-1.0, 1.0]:
+			for zz in [-15.6, 15.6]:
+				var px: float = float(xc) + sx * 10.6
+				_vbox(Vector3(px, SIDEWALK_Y + 0.38, zz), Vector3(0.16, 0.76, 0.16), mat_dark_metal, geo_root)
+				prop_count += 1
+	for bx in [-12.0, -6.0, 6.0, 12.0]:
+		for zz2 in [-19.8, 19.8]:
+			if absf(bx) > 7.0:
+				_vbox(Vector3(bx * 3.0, SIDEWALK_Y + 0.38, zz2), Vector3(0.16, 0.76, 0.16), mat_dark_metal, geo_root)
+				prop_count += 1
+
+	# --- 6) street planters, benches, bins along the civic / commercial fronts ---
+	var planter_spots := [Vector2(-26.0, -86.0), Vector2(-18.0, -86.0), Vector2(18.0, -86.0), Vector2(26.0, -86.0), Vector2(-44.0, -86.5), Vector2(44.0, -86.5), Vector2(-86.0, -20.0), Vector2(86.0, -20.0), Vector2(-86.0, 20.0), Vector2(86.0, 20.0), Vector2(-24.0, 20.6), Vector2(24.0, 20.6), Vector2(-24.0, 86.2), Vector2(24.0, 86.2)]
+	for pp2 in planter_spots:
+		_apt_static("tevy_concrete_planter.glb", pp2.x, pp2.y, 0.0, SIDEWALK_Y + 0.01)
+	var bench_spots2 := [[-44.0, -29.0, 0.0], [44.0, -29.0, 180.0], [-30.0, -92.0, 0.0], [30.0, -92.0, 0.0], [-30.0, 90.0, 0.0], [30.0, 90.0, 0.0], [-60.0, -70.0, 90.0], [60.0, -70.0, 270.0], [-70.0, 70.0, 270.0], [70.0, 70.0, 90.0], [-92.0, 26.0, 0.0], [92.0, 26.0, 180.0], [-88.0, 20.8, 0.0], [22.0, 20.8, 0.0]]
+	for bs2 in bench_spots2:
+		_apt_static("tevy_park_bench.glb", float(bs2[0]), float(bs2[1]), float(bs2[2]), SIDEWALK_Y + 0.01)
+	for tb in [Vector2(-84.2, 16.2), Vector2(22.2, 16.2), Vector2(88.2, 16.2), Vector2(-22.2, -16.2), Vector2(62.2, -16.2), Vector2(-14.0, -20.6), Vector2(14.0, -20.6), Vector2(-14.0, 20.6), Vector2(14.0, 20.6), Vector2(-38.0, -86.0), Vector2(38.0, -86.0), Vector2(-38.0, 86.0), Vector2(38.0, 86.0)]:
+		var bin := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = 0.27
+		bcm.bottom_radius = 0.23
+		bcm.height = 0.86
+		bcm.radial_segments = 10
+		bin.mesh = bcm
+		bin.material_override = mat_dark_metal
+		bin.position = Vector3(tb.x, SIDEWALK_Y + 0.43, tb.y)
+		geo_root.add_child(bin)
+		prop_count += 1
+
+	# --- 7) extra tree lines: greenbelt ring (16) + hills frontage (10) via MultiMesh wind shader ---
+	var extra_spots: Array = []
+	var ti2 := 0
+	for zline in [-157.2, 157.2]:
+		for tx in [-120.0, -60.0, 0.0, 60.0, 120.0]:
+			var p3 := Vector2(tx, zline)
+			if _mm_tree_spot_ok(p3):
+				extra_spots.append({"x": p3.x, "z": p3.y, "yaw_deg": float((ti2 * 67 + 15) % 360), "h": 9.8 + float(ti2 % 3) * 0.5})
+				ti2 += 1
+	for xline in [-166.0, 166.0]:
+		for tz in [-120.0, -60.0, 0.0, 60.0, 120.0]:
+			var p4 := Vector2(xline, tz)
+			if _mm_tree_spot_ok(p4):
+				extra_spots.append({"x": p4.x, "z": p4.y, "yaw_deg": float((ti2 * 91 + 30) % 360), "h": 9.6 + float(ti2 % 3) * 0.55})
+				ti2 += 1
+	for hx2 in [-300.0, -240.0, -180.0, -120.0, -60.0, 0.0, 60.0, 120.0, 180.0, 240.0, 300.0]:
+		var p5 := Vector2(hx2, -310.5)
+		if _mm_tree_spot_ok(p5):
+			extra_spots.append({"x": p5.x, "z": p5.y, "yaw_deg": float((ti2 * 53 + 10) % 360), "h": 9.2 + float(ti2 % 3) * 0.5})
+			ti2 += 1
+	if not extra_spots.is_empty():
+		_build_multimesh_tree_group(MDL + "trees/tevy_plane_tree_lod2.glb", "plane", extra_spots, 0.03, false)
+		detail_tree_count = extra_spots.size()
+
+	# --- 8) greenbelt hedge dashes around the ring (visual green rhythm between tree groups) ---
+	for dz in [-157.2, 157.2]:
+		for hx3 in [-142.0, -90.0, -34.0, 34.0, 90.0, 142.0]:
+			_hedge_line(hx3 - 7.0, dz + 1.8, hx3 + 7.0, dz + 1.8, 0.65, 0.75)
+	for dx in [-166.0, 166.0]:
+		for hz3 in [-140.0, -85.0, -30.0, 30.0, 85.0, 140.0]:
+			_hedge_line(dx + 1.8, hz3 - 7.0, dx + 1.8, hz3 + 7.0, 0.65, 0.75)
 
 
 func _build_night_lighting() -> void:
@@ -2691,10 +3323,16 @@ func apply_night_factor(f: float) -> void:
 		if is_instance_valid(m):
 			m.visible = late_on
 	var se: float = 0.0 if f < 0.12 else lerpf(0.35, 1.15, inv)
-	for e in station_emissive_mats:
+	for e in emissive_mats:
 		var sm: StandardMaterial3D = e["mat"]
 		if is_instance_valid(sm):
 			sm.emission_energy_multiplier = float(e["base"]) * se
+	# v0.5.0 building signs: matte print by day, soft warm-white backlight at sunset / night
+	var sgn_e: float = 0.0 if f < 0.12 else lerpf(0.6, 1.1, inv)
+	for srec in sign_mats:
+		var sg: StandardMaterial3D = srec["mat"]
+		if is_instance_valid(sg) and bool(srec.get("tex_ok", false)):
+			sg.emission_energy_multiplier = sgn_e
 
 
 # ---------------------------------------------------------------------------

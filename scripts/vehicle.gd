@@ -105,22 +105,25 @@ func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 	tail_mat.emission_enabled = true
 	tail_mat.emission = Color(0.95, 0.08, 0.05)
 	tail_mat.emission_energy_multiplier = 0.06
+	# v0.5.0 lens fix: small thin lamps tucked INSIDE the model AABB (outer edge at 0.36·width = 72 % of the
+	# half-width, flush with the bumper plane z = ±length/2). The old 0.2·width boxes at 0.3·width stuck
+	# out past the tapered bumpers / mirrors (real-device screenshots s02·s04·s06).
 	for sx in [-1.0, 1.0]:
 		var hl := MeshInstance3D.new()
 		var hb := BoxMesh.new()
-		hb.size = Vector3(width * 0.2, height * 0.09, 0.04)
+		hb.size = Vector3(width * 0.12, height * 0.055, 0.03)
 		hl.mesh = hb
 		hl.material_override = head_mat
-		hl.position = Vector3(sx * width * 0.3, height * 0.42, length * 0.5 + 0.005)
+		hl.position = Vector3(sx * width * 0.30, height * 0.36, length * 0.5 - 0.022)
 		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		model_root.add_child(hl)
 		head_lenses.append(hl)
 		var tl := MeshInstance3D.new()
 		var tb := BoxMesh.new()
-		tb.size = Vector3(width * 0.2, height * 0.08, 0.04)
+		tb.size = Vector3(width * 0.12, height * 0.05, 0.03)
 		tl.mesh = tb
 		tl.material_override = tail_mat
-		tl.position = Vector3(sx * width * 0.3, height * 0.5, -length * 0.5 - 0.005)
+		tl.position = Vector3(sx * width * 0.30, height * 0.42, -length * 0.5 + 0.022)
 		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		model_root.add_child(tl)
 		tail_lenses.append(tl)

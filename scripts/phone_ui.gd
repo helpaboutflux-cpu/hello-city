@@ -1,9 +1,10 @@
 extends Control
-# Hello City v0.4.0 — in-game smartphone.
+# Hello City v0.5.0 — in-game smartphone.
 # A clean dark translucent phone that slides up from the bottom-right when the 폰 button is tapped.
 # 5 apps (all driven by raw InputEventScreenTouch via phone_button.gd):
 #   1 시간/날씨 — 낮 / 노을 / 밤 switch, synced with the HUD toggle
-#   2 빠른 이동 — 경찰서 · 센트럴 파크 · 해변 부두 · 옥상 전망대 one-tap fade teleport (safe dismount)
+#   2 빠른 이동 — 10 landmark destinations (경찰서 · 소방서 · 병원 · 시청 · 쇼핑몰 · 박물관 · 아파트 단지 ·
+#                  센트럴 파크 · 해변 부두 · 옥상 전망대) in a 2-column grid, one-tap fade teleport (safe dismount)
 #   3 차고      — vehicle catalog (police + 10 new tevy models + 6 sports), summon in front of the player
 #   4 카메라    — hides HUD + phone, white flash + shutter sound + "촬영 완료!" toast, PNG to user://shots/
 #   5 설정      — sound mute toggle, wanted clear, controls summary
@@ -15,16 +16,22 @@ const PANEL_MARGIN := 14.0
 const GARAGE_PAGE_SIZE := 6
 const APPS := [
 	{"id": "weather", "label": "시간/날씨", "sub": "낮 · 노을 · 밤", "glyph": "sun", "accent": Color(0.76, 0.57, 0.25)},
-	{"id": "travel", "label": "빠른 이동", "sub": "4곳 순간이동", "glyph": "pin", "accent": Color(0.26, 0.51, 0.55)},
+	{"id": "travel", "label": "빠른 이동", "sub": "10곳 순간이동", "glyph": "pin", "accent": Color(0.26, 0.51, 0.55)},
 	{"id": "garage", "label": "차고", "sub": "차량 소환", "glyph": "car", "accent": Color(0.31, 0.44, 0.63)},
 	{"id": "camera", "label": "카메라", "sub": "화면 촬영", "glyph": "camera", "accent": Color(0.42, 0.36, 0.53)},
 	{"id": "settings", "label": "설정", "sub": "소리 · 수배", "glyph": "gear", "accent": Color(0.37, 0.42, 0.48)},
 ]
 const TRAVEL_DESTS := [
-	{"key": "police", "label": "경찰서", "sub": "중앙 남쪽 · 전경 광장"},
-	{"key": "park", "label": "센트럴 파크", "sub": "북쪽 그린벨트 · 분수 광장"},
-	{"key": "harbor", "label": "해변 부두", "sub": "남쪽 해안 · 보드워크"},
-	{"key": "rooftop", "label": "옥상 전망대", "sub": "60m 유리 타워 · 헬기장"},
+	{"key": "police", "label": "경찰서", "sub": "중앙 남쪽 · 광장"},
+	{"key": "fire", "label": "소방서", "sub": "남쪽 · 119"},
+	{"key": "hospital", "label": "병원", "sub": "남쪽 응급실"},
+	{"key": "city", "label": "시청", "sub": "북쪽 시빅 광장"},
+	{"key": "mall", "label": "쇼핑몰", "sub": "서쪽 상업 지구"},
+	{"key": "museum", "label": "박물관", "sub": "북쪽 문화 거리"},
+	{"key": "apartment", "label": "아파트 단지", "sub": "동쪽 · 정문 앞"},
+	{"key": "park", "label": "센트럴 파크", "sub": "북쪽 그린벨트"},
+	{"key": "harbor", "label": "해변 부두", "sub": "남쪽 해안"},
+	{"key": "rooftop", "label": "옥상 전망대", "sub": "60m 타워"},
 ]
 const TIME_NAMES := {"day": "낮", "sunset": "노을", "night": "밤"}
 
@@ -290,7 +297,7 @@ func _build_page_home() -> void:
 		app_buttons[String(app["id"])] = b
 		var aid := String(app["id"])
 		_btn_tap(b, func(): open_app(aid))
-	var foot := _mk_label("Hello City v0.4.0 · Tomorrow Games", 11, Color(0.52, 0.58, 0.66), hud.f_med)
+	var foot := _mk_label("Hello City v0.5.0 · Tomorrow Games", 11, Color(0.52, 0.58, 0.66), hud.f_med)
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(foot)
 
@@ -321,11 +328,19 @@ func _build_page_travel() -> void:
 	var page := _new_page("travel", "빠른 이동")
 	var tip := _mk_label("탑승 중이면 안전하게 하차한 뒤 이동합니다.", 12, Color(0.62, 0.68, 0.76), hud.f_med)
 	page.add_child(tip)
+	# v0.5.0: 10 landmark destinations in a clean 2-column grid (5 rows)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(grid)
 	for d in TRAVEL_DESTS:
 		var b = _mk_btn("dest", String(d["label"]), "pin", String(d["sub"]))
-		b.custom_minimum_size = Vector2(0, 72)
+		b.custom_minimum_size = Vector2(0, 58)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		page.add_child(b)
+		grid.add_child(b)
 		travel_btns[String(d["key"])] = b
 		var key := String(d["key"])
 		_btn_tap(b, func(): _on_travel(key))

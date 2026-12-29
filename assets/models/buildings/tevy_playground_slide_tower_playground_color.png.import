@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://dlnv6b2mqthog"
+path="res://.godot/imported/tevy_playground_slide_tower_playground_color.png-fe9dd375121a489e74d6353f0b774a86.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "96862107baebc8e6af2787958ba7ac7f"
+}
+
+[deps]
+
+source_file="res://assets/models/buildings/tevy_playground_slide_tower_playground_color.png"
+dest_files=["res://.godot/imported/tevy_playground_slide_tower_playground_color.png-fe9dd375121a489e74d6353f0b774a86.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

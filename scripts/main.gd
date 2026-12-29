@@ -51,6 +51,13 @@ const QUICK_TRAVEL := {
 	"park": {"pos": Vector3(0.0, 0.6, -224.0), "yaw": 0.0, "name": "센트럴 파크"},
 	"harbor": {"pos": Vector3(0.0, 0.75, 312.0), "yaw": PI, "name": "해변 부두"},
 	"rooftop": {"pos": Vector3.ZERO, "yaw": 0.0, "name": "옥상 전망대"},
+	# v0.5.0 — landmark quick travel (fire station · hospital · city hall · mall · museum · apartment complex)
+	"fire": {"pos": Vector3(70.0, 0.6, 87.0), "yaw": PI, "name": "소방서"},
+	"hospital": {"pos": Vector3(0.0, 0.6, 87.5), "yaw": PI, "name": "병원"},
+	"city": {"pos": Vector3(0.0, 0.6, -90.0), "yaw": 0.0, "name": "시청"},
+	"mall": {"pos": Vector3(-53.0, 0.6, -44.0), "yaw": PI * 0.5, "name": "쇼핑몰"},
+	"museum": {"pos": Vector3(70.0, 0.6, -91.0), "yaw": 0.0, "name": "박물관"},
+	"apartment": {"pos": Vector3(362.0, 0.6, -75.0), "yaw": 0.0, "name": "아파트 단지"},
 }
 
 const CHARACTERS := [
@@ -285,6 +292,8 @@ func _spawn_vehicles() -> void:
 		["sedan_white", 158.0, -244.5, PI * 0.5], ["hatch_green", 166.0, -244.5, PI * 0.5],
 		["hatch_white", -150.0, -305.0, PI * 0.5], ["sedan_white", -142.0, -305.0, PI * 0.5],
 		["suv_black", 130.0, -305.0, PI * 0.5],
+		# v0.5.0 — two ambulances parked in front of the new hospital emergency forecourt (z 81..91.8)
+		["ambulance", -9.0, 86.4, PI * 0.5], ["ambulance", 9.0, 86.4, PI * 0.5],
 	]
 	for ep in extra_parked:
 		var e := catalog_entry(String(ep[0]))
@@ -292,6 +301,9 @@ func _spawn_vehicles() -> void:
 			continue
 		_spawn_vehicle(MDL + String(e["model"]), Vector3(float(ep[1]), 0.4, float(ep[2])), float(ep[3]), false, {
 			"tint": e.get("tint", Color(0, 0, 0, 0)), "police": bool(e.get("police", false))})
+	# v0.5.0 — two tevy.dev fire engines (LOD2, 10.5 m) parked in the fire-station forecourt bays
+	for fx in [62.0, 79.0]:
+		_spawn_vehicle(MDL + "buildings/tevy_fire_engine.glb", Vector3(fx, 0.35, 87.2), PI * 0.5, false)
 
 
 func _spawn_officers() -> void:

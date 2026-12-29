@@ -78,21 +78,22 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 	tail_mat.emission_enabled = true
 	tail_mat.emission = Color(0.95, 0.08, 0.05)
 	tail_mat.emission_energy_multiplier = 0.06
+	# v0.5.0 lens fix: thin small lenses flush INSIDE the AABB bumpers (see vehicle.gd)
 	for sx in [-1.0, 1.0]:
 		var hl := MeshInstance3D.new()
 		var hb := BoxMesh.new()
-		hb.size = Vector3(width * 0.2, height * 0.1, 0.04)
+		hb.size = Vector3(width * 0.12, height * 0.055, 0.03)
 		hl.mesh = hb
 		hl.material_override = head_mat
-		hl.position = Vector3(sx * width * 0.3, height * 0.42, length * 0.5 + 0.005)
+		hl.position = Vector3(sx * width * 0.30, height * 0.36, length * 0.5 - 0.022)
 		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(hl)
 		var tl := MeshInstance3D.new()
 		var tb := BoxMesh.new()
-		tb.size = Vector3(width * 0.2, height * 0.09, 0.04)
+		tb.size = Vector3(width * 0.12, height * 0.05, 0.03)
 		tl.mesh = tb
 		tl.material_override = tail_mat
-		tl.position = Vector3(sx * width * 0.3, height * 0.5, -length * 0.5 - 0.005)
+		tl.position = Vector3(sx * width * 0.30, height * 0.42, -length * 0.5 + 0.022)
 		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(tl)
 

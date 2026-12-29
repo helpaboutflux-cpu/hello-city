@@ -978,8 +978,11 @@ func _run() -> void:
 	var pool_max_d: float = 0.0
 	for l in w31.lamp_pool:
 		pool_max_d = maxf(pool_max_d, Vector2(l.global_position.x - main.player.global_position.x, l.global_position.z - main.player.global_position.z).length())
-	var t34_ok: bool = d_ok and sun_ok and night_lamp_e > 2.0 and night_lamp_e > sun_lamp_e + 1.0 and night_win_e > 1.5 and night_win_e > sun_win_e + 0.6 and night_pool_e > 1.5 and night_pool_e > sun_pool_e + 0.8 and night_early_vis and night_late_vis and night_lights_on and pool_max_d < 150.0 and w31.window_early_count + w31.window_late_count > 2000 and w31.lamp_point_count >= 100 and w31.lamp_pool.size() == 12
-	_check(t34_ok, "T34 day_sunset_night_lighting", "day: lamp_e=%.2f | sunset: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s | night: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s pool_visible=%s pool_max_dist=%.1f | lamps=%d windows=%d+%d" % [day_lamp_e, sun_lamp_e, sun_win_e, sun_pool_e, str(sun_early_vis), str(sun_late_vis), night_lamp_e, night_win_e, night_pool_e, str(night_early_vis), str(night_late_vis), str(night_lights_on), pool_max_d, w31.lamp_point_count, w31.window_early_count, w31.window_late_count])
+	# v0.5.0: most real tevy buildings carry self-emissive night window textures (emissive_mats), so the
+	# procedural facade quads only cover the mint.gg models — require both to stay populated.
+	var proc_win34: int = w31.window_early_count + w31.window_late_count
+	var t34_ok: bool = d_ok and sun_ok and night_lamp_e > 2.0 and night_lamp_e > sun_lamp_e + 1.0 and night_win_e > 1.5 and night_win_e > sun_win_e + 0.6 and night_pool_e > 1.5 and night_pool_e > sun_pool_e + 0.8 and night_early_vis and night_late_vis and night_lights_on and pool_max_d < 150.0 and proc_win34 >= 400 and w31.emissive_mats.size() >= 60 and w31.lamp_point_count >= 100 and w31.lamp_pool.size() == 12
+	_check(t34_ok, "T34 day_sunset_night_lighting", "day: lamp_e=%.2f | sunset: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s | night: lamp_e=%.2f win_e=%.2f pool_e=%.2f early=%s late=%s pool_visible=%s pool_max_dist=%.1f | lamps=%d windows=%d+%d tevy_emissive_mats=%d" % [day_lamp_e, sun_lamp_e, sun_win_e, sun_pool_e, str(sun_early_vis), str(sun_late_vis), night_lamp_e, night_win_e, night_pool_e, str(night_early_vis), str(night_late_vis), str(night_lights_on), pool_max_d, w31.lamp_point_count, w31.window_early_count, w31.window_late_count, w31.emissive_mats.size()])
 	main.env_ctrl.select("day")
 	await _wait(1.7)
 
@@ -1274,6 +1277,244 @@ func _run() -> void:
 		t39_ok = cycle_ok and stopped_ok and go_ok
 		t39_detail = "signals=%d state x:%s→%s→%s (z=%s) lamps g=%.1f y=%.1f r=%.1f dim=%.2f | red: x=%.1f speed=%.1f front_gap=%.1f brake_tail=%.1f behind_gap=%.1f overlaps=%d | green: x=%.1f speed=%.1f" % [main.traffic_signals.size(), s_g, s_y, s_r, sz_g, e_g, e_y, e_r, e_r_dim, stop_x, stop_speed, front_gap, brake_tail39, behind_d, ov39, go_x, go_speed]
 	_check(t39_ok, "T39 traffic_signals_stop_go", t39_detail)
+
+	# ================= v0.5.0 tests: real landmark architecture · apartment complex · signs · budget =================
+
+	# T40 — boxy Kenney filler buildings are gone (0 placements, 0 nodes); every landmark is a real CC0 model,
+	# loaded, grounded on the sidewalk, clear of every road, and the Korean apartment complex is complete.
+	main.player.global_position = Vector3(-8.0, 0.5, 23.5)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.3)
+	var w40 = main.world
+	var boxy_nodes := 0
+	for mi40 in main.find_children("*", "MeshInstance3D", true, false):
+		if String(mi40.name).to_lower().contains("kenney"):
+			boxy_nodes += 1
+	for mmi40 in main.find_children("*", "MultiMeshInstance3D", true, false):
+		if String(mmi40.name).to_lower().contains("kenney"):
+			boxy_nodes += 1
+	var boxy_ok40: bool = int(w40.boxy_building_count) == 0 and boxy_nodes == 0
+	var lm_keys := ["fire", "hospital", "townhall", "mall", "museum", "library", "hotel", "school", "cinema", "pencil", "community", "apt101", "apt102", "apt103", "apt104", "shop_convenience", "shop_cafe", "shop_small_retail", "shop_restaurant", "shop_supermarket"]
+	var lm_missing := ""
+	var lm_loaded := 0
+	var lm_grounded := 0
+	var lm_road := 0
+	var lm_oob := 0
+	var lm_files := {}
+	for k40 in lm_keys:
+		if not w40.landmark_info.has(k40):
+			lm_missing += k40 + " "
+			continue
+		var rec40: Dictionary = w40.landmark_info[k40]
+		var fp40: String = "res://assets/models/buildings/" + String(rec40["file"])
+		lm_files[fp40] = true
+		if ResourceLoader.exists(fp40):
+			lm_loaded += 1
+		if absf(float(rec40["ground_y"]) - 0.16) < 0.02 and float(rec40["h"]) > 2.0:
+			lm_grounded += 1
+		var lr40: Rect2 = rec40["rect"]
+		if lr40.position.x < -420.0 or lr40.position.y < -420.0 or lr40.end.x > 420.0 or lr40.end.y > 420.0:
+			lm_oob += 1
+		for rr40 in w40.road_rects:
+			var it40: Rect2 = lr40.intersection(rr40 as Rect2)
+			if it40.size.x > 0.3 and it40.size.y > 0.3:
+				lm_road += 1
+				break
+	var apt = w40.apartment_info
+	var apt_ok40 := false
+	var apt_detail40 := "missing"
+	if not apt.is_empty():
+		var pg40: Dictionary = apt["playground"]
+		var pk40: Dictionary = apt["park"]
+		var towers_ok40: bool = (apt["towers"] as Array).size() == 4
+		var shops_ok40: bool = (apt["shops"] as Array).size() == 5
+		var gates_ok40: bool = (apt["gates"] as Array).size() == 2 and (apt["gate_south"] as Vector3).distance_to(Vector3(362.0, 0.16, -85.0)) < 0.1 and (apt["gate_north"] as Vector3).distance_to(Vector3(362.0, 0.16, -289.2)) < 0.1
+		var play_ok40: bool = int(pg40.get("tiles", 0)) == 4 and pg40.has("slide") and pg40.has("swing") and pg40.has("seesaw") and pg40.has("leg_swing")
+		var park_ok40: bool = pk40.has("pond") and pk40.has("pergola") and int(pk40.get("benches", 0)) >= 6 and int(pk40.get("trees", 0)) >= 8 and int(pk40.get("hedges", 0)) >= 20 and int(pk40.get("planters", 0)) >= 6
+		var community_ok40: bool = w40.landmark_info.has("community") and absf(float((w40.landmark_info["community"] as Dictionary)["h"]) - 7.0) < 0.3
+		var guard_ok40: bool = apt.has("guard_house")
+		apt_ok40 = towers_ok40 and shops_ok40 and gates_ok40 and play_ok40 and park_ok40 and community_ok40 and guard_ok40
+		apt_detail40 = "towers=%d shops=%d gates=%d tiles=%d slide=%s swing=%s seesaw=%s leg=%s | park: pond=%s pergola=%s benches=%d trees=%d hedges=%d planters=%d lamps=%d | community=%s guard=%s" % [
+			(apt["towers"] as Array).size(), (apt["shops"] as Array).size(), (apt["gates"] as Array).size(), int(pg40.get("tiles", 0)), str(pg40.has("slide")), str(pg40.has("swing")), str(pg40.has("seesaw")), str(pg40.has("leg_swing")),
+			str(pk40.has("pond")), str(pk40.has("pergola")), int(pk40.get("benches", 0)), int(pk40.get("trees", 0)), int(pk40.get("hedges", 0)), int(pk40.get("planters", 0)), int(pk40.get("lamps", 0)), str(community_ok40), str(guard_ok40)]
+	# hospital rooftop helipad: a vertical physics ray over the hospital centre must hit the roof plane (~32.4 m)
+	var space40: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var q40 := PhysicsRayQueryParameters3D.create(Vector3(0.0, 62.0, 111.0), Vector3(0.0, 0.0, 111.0), 1)
+	var hit40: Dictionary = space40.intersect_ray(q40)
+	var hosp_roof_y: float = -1.0
+	if not hit40.is_empty():
+		hosp_roof_y = (hit40["position"] as Vector3).y
+	var hosp_roof_ok: bool = hosp_roof_y > 31.5 and hosp_roof_y < 33.0
+	var t40_ok: bool = boxy_ok40 and lm_missing == "" and lm_loaded == lm_keys.size() and lm_grounded == lm_keys.size() and lm_road == 0 and lm_oob == 0 and apt_ok40 and hosp_roof_ok
+	var t40_detail := "boxy_placements=%d boxy_nodes=%d landmarks=%d/%d loaded=%d grounded=%d road_hits=%d oob=%d distinct_models=%d hospital_roof_y=%.2f | apt: %s" % [int(w40.boxy_building_count), boxy_nodes, lm_keys.size() - lm_missing.split(" ", false).size(), lm_keys.size(), lm_loaded, lm_grounded, lm_road, lm_oob, lm_files.size(), hosp_roof_y, apt_detail40]
+	_check(t40_ok, "T40 real_landmarks_apartment_no_boxy", t40_detail)
+
+	# T41 — minimap landmark markers (P·F·H·C·S·M·L·A) + smartphone 빠른 이동 reaches all 6 new landmarks
+	var mm41 = main.hud.minimap
+	var mm_letters := {}
+	var mm_mark_ok41 := false
+	if mm41 != null:
+		mm41._update_markers()
+		for lm41 in mm41.landmark_px:
+			mm_letters[String((lm41 as Dictionary)["letter"])] = true
+		mm_mark_ok41 = int(mm41.marker_counts.get("landmarks", 0)) >= 6 and mm_letters.has("F") and mm_letters.has("H") and mm_letters.has("C") and mm_letters.has("S") and mm_letters.has("M") and mm_letters.has("A") and mm_letters.has("L")
+	var ph41 = main.phone
+	var travel_grid_ok: bool = ph41 != null and ph41.travel_btns.size() == 10 and ph41.travel_btns.has("fire") and ph41.travel_btns.has("hospital") and ph41.travel_btns.has("city") and ph41.travel_btns.has("mall") and ph41.travel_btns.has("museum") and ph41.travel_btns.has("apartment")
+	var travel_keys41 := ["fire", "hospital", "city", "mall", "museum", "apartment"]
+	var travel_ok41 := 0
+	var travel_detail41 := ""
+	for k41 in travel_keys41:
+		var ok41: bool = main.quick_travel(k41)
+		await _wait(0.72)
+		var want41: Vector3 = main.QUICK_TRAVEL[k41]["pos"]
+		var dd41: float = Vector2(main.player.global_position.x - want41.x, main.player.global_position.z - want41.z).length()
+		var k_ok41: bool = ok41 and main.last_travel_key == k41 and dd41 < 3.0 and absf(main.player.global_position.y - want41.y) < 1.2
+		# destination must not be inside any landmark building
+		var inside41 := false
+		for br41 in main.world.building_rects:
+			if (br41 as Rect2).has_point(Vector2(main.player.global_position.x, main.player.global_position.z)):
+				inside41 = true
+				break
+		if k_ok41 and not inside41:
+			travel_ok41 += 1
+		travel_detail41 += "%s:%.1fm/%s%s " % [k41, dd41, str(k_ok41), (" IN_BUILDING" if inside41 else "")]
+		await _wait(0.25)
+	var t41_ok: bool = mm_mark_ok41 and travel_grid_ok and travel_ok41 == travel_keys41.size()
+	var t41_detail := "minimap_landmarks=%d letters=%s | travel_buttons=%d quick_travel %d/%d: %s" % [int(mm41.marker_counts.get("landmarks", 0)) if mm41 != null else 0, str(mm_letters.keys()), ph41.travel_btns.size() if ph41 != null else 0, travel_ok41, travel_keys41.size(), travel_detail41]
+	_check(t41_ok, "T41 landmark_markers_quick_travel", t41_detail)
+
+	# T42 — night emissive & sign backlight (day 0 → night > 0) + render budget guard
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var w42 = main.world
+	var sign_day42 := 0.0
+	var signs_loaded42 := 0
+	for sr42 in w42.sign_mats:
+		var sm42: StandardMaterial3D = (sr42 as Dictionary)["mat"]
+		sign_day42 = maxf(sign_day42, sm42.emission_energy_multiplier)
+		if bool((sr42 as Dictionary).get("tex_ok", false)):
+			signs_loaded42 += 1
+	var em_day42 := 0.0
+	for em42 in w42.emissive_mats:
+		em_day42 = maxf(em_day42, ((em42 as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	main.env_ctrl.select("night")
+	await _wait(1.8)
+	var sign_night42 := 0.0
+	for sr43 in w42.sign_mats:
+		sign_night42 = maxf(sign_night42, ((sr43 as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	var em_night42 := 0.0
+	for em43 in w42.emissive_mats:
+		em_night42 = maxf(em_night42, ((em43 as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var mesh_inst42 := 0
+	var tris42 := 0
+	for mi42 in main.find_children("*", "MeshInstance3D", true, false):
+		var m42: Mesh = mi42.mesh
+		if m42 == null:
+			continue
+		mesh_inst42 += 1
+		tris42 += _mesh_tris(m42)
+	var mm_tris42 := 0
+	for mmi42 in main.find_children("*", "MultiMeshInstance3D", true, false):
+		var mm42: MultiMeshInstance3D = mmi42
+		if mm42.multimesh != null and mm42.multimesh.mesh != null:
+			mm_tris42 += _mesh_tris(mm42.multimesh.mesh) * mm42.multimesh.instance_count
+	var total_tris42 := tris42 + mm_tris42
+	var budget_ok42: bool = total_tris42 <= 5200000 and mesh_inst42 <= 3200 and mm_tris42 <= 1900000
+	var sign_stack_ok42: bool = int(w42.sign_count) >= 28 and w42.sign_mats.size() > 0 and signs_loaded42 == w42.sign_mats.size()
+	var t42_ok: bool = sign_day42 == 0.0 and em_day42 == 0.0 and sign_night42 >= 0.9 and em_night42 > 0.2 and sign_stack_ok42 and budget_ok42
+	var t42_detail := "signs=%d loaded=%d/%d energy day=%.2f→night=%.2f | tevy emissive mats=%d energy day=%.2f→night=%.2f | budget: mesh_instances=%d triangles=%d multimesh_triangles=%d total=%d (limit 5.2M / 3200 / 1.9M)" % [int(w42.sign_count), signs_loaded42, w42.sign_mats.size(), sign_day42, sign_night42, w42.emissive_mats.size(), em_day42, em_night42, mesh_inst42, tris42, mm_tris42, total_tris42]
+	_check(t42_ok, "T42 signs_night_emissive_render_budget", t42_detail)
+
+	# T43 — overpass deck & T-piers share ONE centerline (straight over the median z=0): every pier has deck above
+	# (physics ray), piers + 10.4 m caps stay inside the median (|z|<=6), deck never overhangs the carriageways,
+	# and the ring lamps are charcoal poles (no white needles).
+	var w43 = main.world
+	var pil_n43 := 0
+	var pil_bad43 := 0
+	var lane_block43 := 0
+	var deck_above43 := 0
+	var space43: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	for pp43 in w43.pillar_positions:
+		pil_n43 += 1
+		var pv43: Vector3 = pp43
+		if absf(pv43.z - w43._ov_z(pv43.x)) > 0.01:
+			pil_bad43 += 1
+		if absf(pv43.z) + 5.2 > 6.0 + 0.01:
+			lane_block43 += 1
+		var q43 := PhysicsRayQueryParameters3D.create(Vector3(pv43.x, 25.0, pv43.z), Vector3(pv43.x, 0.3, pv43.z), 1)
+		var h43: Dictionary = space43.intersect_ray(q43)
+		if not h43.is_empty():
+			var hy43: float = (h43["position"] as Vector3).y
+			var expect43: float = w43._ov_h(pv43.x) + 0.05
+			if hy43 >= expect43 - 0.95 and hy43 <= expect43 + 0.15:
+				deck_above43 += 1
+	var deck_overhang43 := 0
+	for target_x43 in [-250.0, -150.0, -60.0, 0.0, 60.0, 150.0, 250.0]:
+		for mi43 in w43.overpass_root.find_children("*", "MeshInstance3D", true, false):
+			var mm43: Mesh = (mi43 as MeshInstance3D).mesh
+			if mm43 == null:
+				continue
+			for si43 in mm43.get_surface_count():
+				var arrs43 = mm43.surface_get_arrays(si43)
+				if arrs43.size() <= Mesh.ARRAY_VERTEX or arrs43[Mesh.ARRAY_VERTEX] == null:
+					continue
+				for v43 in (arrs43[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+					var gv43: Vector3 = (mi43 as MeshInstance3D).transform * v43
+					if absf(gv43.x - target_x43) < 1.3 and gv43.y > 3.0 and absf(gv43.z) > 6.02:
+						deck_overhang43 += 1
+	var pillars_ok43: bool = pil_n43 >= 30 and pil_bad43 == 0 and lane_block43 == 0 and deck_above43 == pil_n43 and deck_overhang43 == 0
+	var lamps_ok43: bool = int(w43.lamp_multimesh_count) >= 60 and w43.lamp_points.size() >= 120
+	var t43_ok: bool = pillars_ok43 and lamps_ok43
+	var t43_detail := "pillars=%d deck_above_pier=%d off_center=%d lane_blocking_caps=%d deck_overhang_verts=%d | lamps mm=%d anchors=%d poles=charcoal(%s)" % [pil_n43, deck_above43, pil_bad43, lane_block43, deck_overhang43, int(w43.lamp_multimesh_count), w43.lamp_points.size(), str(w43.LAMP_POLE_DARK)]
+	_check(t43_ok, "T43 overpass_deck_pier_alignment", t43_detail)
+
+	# T44 — vehicle lens boxes flush inside the model AABB (no protruding tail/head lamps) + HUD pill separation +
+	# street-detail pass coverage (bus stops, planter/bench/tree lines, curbs/hedges/bays)
+	var lens_n44 := 0
+	var lens_bad44 := 0
+	for v44 in main.vehicles:
+		for arr44 in [v44.head_lenses, v44.tail_lenses]:
+			for l44 in arr44:
+				lens_n44 += 1
+				var lm44: MeshInstance3D = l44
+				var lp44: Vector3 = lm44.position
+				var hb44: Vector3 = (lm44.mesh as BoxMesh).size
+				var outer44: float = absf(lp44.x) + hb44.x * 0.5
+				if outer44 > v44.width * 0.38 or absf(lp44.z) + hb44.z * 0.5 > v44.length * 0.5 + 0.001 or hb44.x > v44.width * 0.14 or hb44.y > v44.height * 0.07 or lp44.y < 0.0 or lp44.y + hb44.y * 0.5 > v44.height:
+					lens_bad44 += 1
+	for t44 in main.traffic:
+		for c44 in t44.get_children():
+			if not (c44 is MeshInstance3D):
+				continue
+			var tm44: MeshInstance3D = c44
+			if tm44.material_override != t44.head_mat and tm44.material_override != t44.tail_mat:
+				continue
+			lens_n44 += 1
+			var tp44: Vector3 = tm44.position
+			var th44: Vector3 = (tm44.mesh as BoxMesh).size
+			var touter44: float = absf(tp44.x) + th44.x * 0.5
+			if touter44 > t44.width * 0.38 or absf(tp44.z) + th44.z * 0.5 > t44.length * 0.5 + 0.001 or th44.x > t44.width * 0.14 or th44.y > t44.height * 0.07 or tp44.y < 0.0 or tp44.y + th44.y * 0.5 > t44.height:
+				lens_bad44 += 1
+	main.set_process(false)   # freeze main._process so its HUD push (set_speed(-1) on foot) cannot overwrite the probe
+	main.hud.set_interact("하차 · E")
+	main.hud.set_speed(23.0)
+	await _wait(0.15)
+	var sr44: Rect2 = main.hud.speed_label.get_global_rect()
+	var pr44: Rect2 = main.hud.prompt_label.get_global_rect()
+	var sb_s44: StyleBox = main.hud.speed_label.get_theme_stylebox("normal")
+	var sb_p44: StyleBox = main.hud.prompt_label.get_theme_stylebox("normal")
+	var hud_pill_ok44: bool = main.hud.speed_label.visible and main.hud.prompt_label.visible and main.hud.speed_label.text == "23 km/h" and sb_s44 is StyleBoxFlat and sb_p44 is StyleBoxFlat and (sb_s44 as StyleBoxFlat).bg_color.a >= 0.8 and pr44.end.y <= sr44.position.y - 4.0 and sr44.size.x <= 200.0
+	main.hud.set_interact("")
+	main.hud.set_speed(-1.0)
+	await _wait(0.1)
+	var hud_hide_ok44: bool = not main.hud.speed_label.visible and not main.hud.prompt_label.visible
+	main.set_process(true)
+	var detail_ok44: bool = int(w43.detail_tree_count) >= 20 and int(w43.bus_stop_count) == 5 and w43.lamp_points.size() >= 120
+	var t44_ok: bool = lens_bad44 == 0 and lens_n44 >= 60 and hud_pill_ok44 and hud_hide_ok44 and detail_ok44
+	var t44_detail := "lenses=%d outside_aabb=%d | hud prompt_rect=%s speed_rect=%s gap=%.1f styled=%s hide_when_empty=%s | detail: extra_trees=%d bus_stops=%d" % [lens_n44, lens_bad44, str(pr44), str(sr44), sr44.position.y - pr44.end.y, str(hud_pill_ok44), str(hud_hide_ok44), int(w43.detail_tree_count), int(w43.bus_stop_count)]
+	_check(t44_ok, "T44 lens_flush_hud_pills_street_detail", t44_detail)
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0

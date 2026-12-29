@@ -312,30 +312,48 @@ func _build_top_right() -> void:
 
 
 func _build_center_bottom() -> void:
-	speed_label = _mk_label("", 30, Color(1, 1, 1, 0.95), f_bold, true)
+	# v0.5.0 layout fix (real-device screenshots): the speed readout and the interact prompt are now two
+	# separate, opaque dark pill chips with a 14 px gap — world tail-lights can no longer bleed through
+	# the digits and the "하차 · E" prompt no longer crowds "23 km/h". The speed chip hides when on foot.
+	speed_label = _mk_label("", 26, Color(1, 1, 1, 0.97), f_bold, true)
 	speed_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	speed_label.offset_left = -160.0
-	speed_label.offset_right = 160.0
-	speed_label.offset_top = -80.0
-	speed_label.offset_bottom = -34.0
+	speed_label.offset_left = -92.0
+	speed_label.offset_right = 92.0
+	speed_label.offset_top = -92.0
+	speed_label.offset_bottom = -42.0
 	speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	speed_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	speed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = Color(0.03, 0.06, 0.12, 0.84)
+	ssb.set_corner_radius_all(20)
+	ssb.border_color = Color(1.0, 1.0, 1.0, 0.16)
+	ssb.set_border_width_all(1)
+	ssb.content_margin_left = 14
+	ssb.content_margin_right = 14
+	ssb.content_margin_top = 4
+	ssb.content_margin_bottom = 5
+	speed_label.add_theme_stylebox_override("normal", ssb)
+	speed_label.visible = false
 	game_ui.add_child(speed_label)
 
-	prompt_label = _mk_label("", 17, Color(1, 1, 1, 0.95), f_med)
+	prompt_label = _mk_label("", 16, Color(1, 1, 1, 0.96), f_med)
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	prompt_label.offset_left = -220.0
-	prompt_label.offset_right = 220.0
-	prompt_label.offset_top = -128.0
-	prompt_label.offset_bottom = -92.0
+	prompt_label.offset_left = -150.0
+	prompt_label.offset_right = 150.0
+	prompt_label.offset_top = -148.0
+	prompt_label.offset_bottom = -106.0
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	prompt_label.visible = false
 	prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.05, 0.08, 0.14, 0.62)
-	psb.set_corner_radius_all(16)
-	psb.content_margin_left = 14
-	psb.content_margin_right = 14
+	psb.bg_color = Color(0.03, 0.06, 0.12, 0.84)
+	psb.set_corner_radius_all(20)
+	psb.border_color = Color(1.0, 1.0, 1.0, 0.16)
+	psb.set_border_width_all(1)
+	psb.content_margin_left = 16
+	psb.content_margin_right = 16
 	psb.content_margin_top = 4
 	psb.content_margin_bottom = 4
 	prompt_label.add_theme_stylebox_override("normal", psb)
@@ -528,7 +546,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.4.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v0.5.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -552,7 +570,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v0.4.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v0.5.0", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()
@@ -624,8 +642,10 @@ func set_health(hp: float, max_hp: float) -> void:
 func set_speed(kmh: float) -> void:
 	if kmh < 0.0:
 		speed_label.text = ""
+		speed_label.visible = false
 	else:
 		speed_label.text = "%d km/h" % int(round(kmh))
+		speed_label.visible = true
 
 
 func set_interact(text: String) -> void:

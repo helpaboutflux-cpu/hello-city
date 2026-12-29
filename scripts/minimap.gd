@@ -24,7 +24,8 @@ var player_px: Vector2 = Vector2.ZERO
 var player_angle: float = 0.0
 var heli_px: Array = []
 var station_px: Vector2 = Vector2.ZERO
-var marker_counts: Dictionary = {"player": 0, "heli": 0, "police": 0}
+var landmark_px: Array = []          # v0.5.0: [{key, letter, color, pos: Vector2}]
+var marker_counts: Dictionary = {"player": 0, "heli": 0, "police": 0, "landmarks": 0}
 var _acc: float = 0.0
 var _pulse: float = 0.0
 var _labels: Array = []
@@ -72,6 +73,13 @@ func _build_base() -> void:
 	_img_rect(-3.0, -293.0, 3.0, -178.0, Color(0.43, 0.49, 0.42))
 	_img_rect(-153.0, -293.0, -147.0, -178.0, Color(0.43, 0.49, 0.42))
 	_img_rect(147.0, -293.0, 153.0, -178.0, Color(0.43, 0.49, 0.42))
+	# v0.5.0 — Korean apartment complex (동쪽, 진입로·중앙 정원·놀이터 구역)
+	if w.district_rects.has("apartment"):
+		var ar: Rect2 = w.district_rects["apartment"]
+		_img_rect(ar.position.x, ar.position.y, ar.end.x, ar.end.y, Color(0.17, 0.35, 0.22))
+		_img_rect(313.5, -243.0, 354.5, -131.0, Color(0.22, 0.48, 0.28))     # central park lawn
+		_img_rect(380.8, -220.2, 397.2, -207.8, Color(0.66, 0.42, 0.30))    # playground rubber tiles
+		_img_rect(358.4, -289.5, 365.6, -84.0, Color(0.46, 0.50, 0.56))     # through drive
 	_img_rect(-420.0, 178.0, 420.0, 307.0, Color(0.21, 0.25, 0.32))       # waterfront blocks
 	_img_rect(-420.0, 307.0, 420.0, 318.0, Color(0.52, 0.39, 0.24))       # boardwalk
 	_img_rect(-420.0, 318.0, 420.0, 360.0, Color(0.76, 0.67, 0.46))       # beach sand
@@ -117,11 +125,13 @@ func _build_labels() -> void:
 	_add_label("HILLS", 0.0, -386.0, 8, Color(1, 1, 1, 0.60))
 	_add_label("BEACH", 280.0, 339.0, 8, Color(0.26, 0.20, 0.10, 0.95))
 	_add_label("OCEAN", 0.0, 452.0, 9, Color(0.84, 0.95, 1.0, 0.85))
+	_add_label("APT", 362.0, -160.0, 8, Color(0.82, 1.0, 0.84, 0.95))
 
 
 func _update_markers() -> void:
 	heli_px.clear()
-	marker_counts = {"player": 0, "heli": 0, "police": 0}
+	landmark_px.clear()
+	marker_counts = {"player": 0, "heli": 0, "police": 0, "landmarks": 0}
 	if main == null:
 		return
 	var pl = main.player
@@ -145,6 +155,15 @@ func _update_markers() -> void:
 	marker_counts["heli"] = heli_px.size()
 	station_px = world_to_map(0.0, 52.0)
 	marker_counts["police"] = 1
+	# v0.5.0 landmark markers (P is drawn separately below; F/H/C/S/M/L/A from world.landmark_markers)
+	if main.world != null:
+		for lm in main.world.landmark_markers:
+			if String(lm.get("key", "")) == "police":
+				continue
+			var lp: Vector2 = lm["pos"]
+			var mp := world_to_map(lp.x, lp.y)
+			landmark_px.append({"key": lm["key"], "letter": lm["letter"], "color": lm["color"], "pos": mp})
+	marker_counts["landmarks"] = landmark_px.size()
 	markers_updated = true
 
 
@@ -165,6 +184,14 @@ func _draw() -> void:
 	draw_rect(Rect2(0.0, 0.0, VIEW_SIZE, VIEW_SIZE), Color(1, 1, 1, 0.24), false, 1.5)
 	if base_texture != null:
 		draw_texture_rect(base_texture, Rect2(VIEW_INSET, VIEW_INSET, VIEW_INNER, VIEW_INNER), false)
+	# v0.5.0 landmark markers: F 소방서 · H 병원 · C 시청 · S 쇼핑몰 · M 박물관 · L 도서관 · A 아파트 단지
+	for lm in landmark_px:
+		var lmv: Dictionary = lm
+		var lpos: Vector2 = lmv["pos"]
+		draw_circle(lpos, 4.2, Color(0.04, 0.07, 0.12, 0.92))
+		draw_circle(lpos, 3.2, lmv["color"])
+		if f_bold != null:
+			draw_string(f_bold, lpos + Vector2(-2.4, 3.0), String(lmv["letter"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 1))
 	# police station (blue dot + P)
 	draw_circle(station_px, 4.0, Color(0.08, 0.16, 0.32, 0.9))
 	draw_circle(station_px, 3.0, Color(0.36, 0.64, 1.0, 1.0))

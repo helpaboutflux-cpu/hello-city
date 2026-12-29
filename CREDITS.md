@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.4.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.5.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -59,6 +59,73 @@ Colour variants are made in-engine by tinting each model's `paint` material (the
 
 All ten models are CC0 1.0 (no attribution required; credited here for clarity).
 
+
+### tevy.dev — CC0 1.0 · v0.5.0 real landmark buildings & street-detail props (https://tevy.dev/models)
+Downloaded as `https://tevy.dev/models/<slug>/v1/lod1.glb` (hero landmarks) and `/lod2.glb` (outer districts,
+skyline, street props), normalized with the same pipeline (`copy` → `ktxdecompress` → `dequantize` → textures ≤ 1024 px).
+All CC0 1.0 (no attribution required; credited for clarity).
+
+| In-game file | Source slug | LOD | Tris | Native size W×H×D (m) |
+|---|---|---|---|---|
+| `buildings/tevy_hospital.glb` | `hospital-building` | LOD1 | 16,790 | 54 × 32.3 × 38.5 (rooftop helipad lights) |
+| `buildings/tevy_fire_station.glb` | `fire-station` | LOD1 | 6,304 | 30.8 × 18.4 × 32 (16 m hose tower) |
+| `buildings/tevy_town_hall.glb` | `town-hall` | LOD1 | 13,678 | 36 × 31.2 × 34 (30 m clock tower, copper dome) |
+| `buildings/tevy_korean_apartment_tower.glb` | `korean-apartment-tower` | LOD1 | 24,452 | 42.2 × 63.2 × 17.2 (20 floors) |
+| `buildings/tevy_apartment_block.glb` | `apartment-block` | LOD1 | 20,050 | 30.2 × 22.3 × 17.3 |
+| `buildings/tevy_korean_villa_block.glb` | `korean-villa-block` | LOD1 | 11,966 | 12.6 × 15.7 × 11.9 |
+| `buildings/tevy_mixed_tenant_block.glb` | `mixed-tenant-block` | LOD1 | 9,337 | 12.3 × 25.5 × 11.6 |
+| `buildings/tevy_pencil_building.glb` | `pencil-building` | LOD1 | 11,964 | 8.2 × 36.4 × 13.8 |
+| `buildings/tevy_corner_shop_block.glb` | `corner-shop-block` | LOD1 | 8,261 | 20 × 14.8 × 20 |
+| `buildings/tevy_supermarket_shell.glb` | `supermarket-shell` | LOD1 | 9,360 | 30.5 × 5.2 × 21.9 |
+| `buildings/tevy_village_shop.glb` | `village-shop` | LOD1 | 1,668 | 15.1 × 5.6 × 13.9 (community center) |
+| `buildings/tevy_storefront_module.glb` | `storefront-module` | LOD1 | 1,128 | 12 × 6 × 2.7 |
+| `buildings/tevy_office_tower.glb` | `office-tower` | LOD1 | 18,696 | 46.6 × 70.9 × 28.3 |
+| `buildings/tevy_harbour_office.glb` | `harbour-office` | LOD2 | 7,492 | 18.8 × 23.7 × 12.3 |
+| `buildings/tevy_fire_engine.glb` | `fire-engine` | LOD2 | 6,628 | 3.2 × 3.7 × 10.5 (parked in fire-station bays) |
+| `buildings/tevy_korean_apartment_tower_l2.glb` | `korean-apartment-tower` | LOD2 | 1,928 | outer / skyline MultiMesh |
+| `buildings/tevy_apartment_block_l2.glb` | `apartment-block` | LOD2 | 4,614 | outer / skyline MultiMesh |
+| `buildings/tevy_korean_villa_block_l2.glb` | `korean-villa-block` | LOD2 | 860 | outer MultiMesh |
+| `buildings/tevy_mixed_tenant_block_l2.glb` | `mixed-tenant-block` | LOD2 | 976 | outer / skyline MultiMesh |
+| `buildings/tevy_pencil_building_l2.glb` | `pencil-building` | LOD2 | 2,337 | outer / skyline MultiMesh |
+| `buildings/tevy_corner_shop_block_l2.glb` | `corner-shop-block` | LOD2 | 3,121 | outer / skyline MultiMesh |
+| `buildings/tevy_supermarket_shell_l2.glb` | `supermarket-shell` | LOD2 | 2,796 | outer MultiMesh |
+| `buildings/tevy_village_shop_l2.glb` | `village-shop` | LOD2 | 954 | outer MultiMesh |
+| `buildings/tevy_storefront_module_l2.glb` | `storefront-module` | LOD2 | 350 | outer MultiMesh |
+| `buildings/tevy_office_tower_l2.glb` | `office-tower` | LOD2 | 8,705 | outer MultiMesh |
+| `buildings/tevy_school_building_l2.glb` | `school-building` | LOD2 | 568 | 42 × 9.2 × 24 — outer MultiMesh |
+| `buildings/tevy_playground_rubber_floor.glb` | `playground-rubber-floor` | LOD1 | 236 | 8.2 × 6.2 × 0.1 (×4 safety tiles) |
+| `buildings/tevy_playground_slide_tower.glb` | `playground-slide-tower` | LOD1 | 1,906 | 3.4 × 3.6 × 4.9 |
+| `buildings/tevy_playground_swing.glb` | `playground-swing` | LOD1 | 480 | 3.9 × 2.5 × 2.1 |
+| `buildings/tevy_playground_seesaw.glb` | `playground-seesaw` | LOD1 | 536 | 3.1 × 1.2 × 0.5 |
+| `buildings/tevy_playground_leg_swing.glb` | `playground-leg-swing` | LOD1 | 788 | 1.5 × 1.7 × 0.8 |
+| `buildings/tevy_park_bench.glb` | `park-bench` | LOD1 | 1,880 | 1.8 × 0.9 × 0.7 |
+| `buildings/tevy_clipped_hedge.glb` | `clipped-hedge` | LOD1 | 622 | 2 × 1.7 × 1.1 |
+| `buildings/tevy_concrete_planter.glb` | `concrete-planter` | LOD1 | 2,206 | 2 × 1.2 × 1.0 |
+
+### Mint (mint.gg) — CC0 1.0 · v0.5.0 landmark buildings
+Single-mesh PBR GLBs (`https://mint.gg/free-3d-models/download/<slug>.glb`), normalised in-engine to a
+real height (h = 8–30 m) with 1024 px textures. All CC0 1.0.
+
+| In-game file | Source slug | Tris | Placed as | Height |
+|---|---|---|---|---|
+| `buildings/mint_shopping_mall.glb` | `modern-shopping-mall` | 19,466 | Shopping Mall (core) | 15 m |
+| `buildings/mint_museum.glb` | `natural-history-museum` | 19,308 | Natural History Museum | 14 m |
+| `buildings/mint_library.glb` | `modern-library-building` | 19,494 | Modern Library | 11 m |
+| `buildings/mint_hotel.glb` | `hotel-building` | 19,330 | Hotel | 30 m |
+| `buildings/mint_school.glb` | `modern-school-building` | 18,934 | Modern School | 12 m |
+| `buildings/mint_cinema.glb` | `movie-theater-building` | 19,474 | Movie Theater | 22 m |
+| `buildings/mint_convenience_store.glb` | `convenience-store-building` | 19,448 | 아파트 정문 편의점 | 5.2 m |
+| `buildings/mint_corner_cafe.glb` | `corner-cafe-building` | 18,598 | 아파트 정문 카페 · downtown cafe | 9 m |
+| `buildings/mint_supermarket.glb` | `supermarket-building` | 19,690 | 아파트 후문 마트 · downtown mart | 8 m |
+| `buildings/mint_restaurant.glb` | `restaurant-building` | 19,406 | 아파트 후문 레스토랑 · downtown restaurant | 9 m |
+| `buildings/mint_small_retail.glb` | `small-retail-shop-building` | 19,936 | 아파트 정문 상가 | 6.2 m |
+
+(Existing `mint_glass_skyscraper`, `mint_modern_office`, `mint_japanese_building` from v0.1 are kept.)
+
+### Korean sign textures — original work (this project)
+`assets/textures/signs/*.png` (22 files, 768 px wide, Pretendard Bold, original Korean/English lettering) are
+generated by `tools/gen_signs.py` for Hello City — no third-party artwork.
+
 ### Grab3D — CC0 1.0 (https://grab3d.com/models/nature/)
 | In-game file | Source | Notes |
 |---|---|---|
@@ -71,7 +138,7 @@ All ten models are CC0 1.0 (no attribution required; credited here for clarity).
 
 ### Kenney (kenney.nl) — CC0 1.0
 Re-used from the earlier Vice Open World build (embeds Kenney colormap texture):
-- `buildings/kenney_*.glb` — City Kit (Commercial) low-detail buildings & skyscrapers (skyline filler)
+- ~~`buildings/kenney_*.glb` — City Kit (Commercial) low-detail buildings & skyscrapers~~ — **REMOVED in v0.5.0** (all 12 boxy filler buildings + colormap textures deleted from the repo and replaced by real CC0 architecture)
 - `props/street_light_curved.glb`, `traffic_light.glb`, `road_sign_stop.glb`, `road_sign_street.glb`, `dumpster.glb`, `construction_barrier.glb` — City Kit / Roads
 - `props/tree_palm.glb`, `tree_palm_tall.glb`, `tree_palm_short.glb`, `plant_bush.glb`, `rock_large_a.glb` — Nature Kit
 
@@ -128,3 +195,9 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   `KHR_texture_basisu`/`KHR_mesh_quantization` to plain glTF 2.0; the ambulance keeps its 3 small
   embedded PNGs (~150 KB), the other nine carry only a normal-map PNG each. Total ~1.8 MB before
   Godot import.
+
+- **v0.5.0 building GLBs**: downloaded from tevy.dev (`/v1/lod1.glb` or `/v1/lod2.glb`) and mint.gg (single GLB),
+  normalized offline with `gltf-transform` (`copy` → `ktxdecompress` → `dequantize` → `resize --width 1024 --height 1024`)
+  so Godot 4.3 imports them without meshopt/KTX2 extensions. Metric tevy models are placed at native scale;
+  mint unit models are scaled to a target real height per landmark. All tevy buildings keep their self-emissive
+  window/lamp materials (day energy 0 → night ×1.15); mint buildings use the procedural facade window quads.
