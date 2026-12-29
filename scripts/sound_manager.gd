@@ -1,13 +1,13 @@
 extends Node
 # Hello City v0.4.0 — procedural sound manager.
 # Every clip is a self-generated 16-bit PCM WAV under res://assets/audio/ (see _tools/gen_audio.py):
-#   footstep · gunshot · shutter · engine_loop · heli_loop · city_ambient · ui_tap
+#   footstep · gunshot · shutter · engine_loop · heli_loop · city_ambient · ui_tap · siren (v0.9.0)
 # AudioStreamPlayers only (no 3D panning) so mobile + headless stay cheap and deterministic.
 # `muted` is the single user-facing switch (phone 설정 app + pause overlay).
 
 const AUDIO := "res://assets/audio/"
-const TRACKS := ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]
-const LOOP_TRACKS := ["engine_loop", "heli_loop", "city_ambient"]
+const TRACKS := ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion", "siren"]
+const LOOP_TRACKS := ["engine_loop", "heli_loop", "city_ambient", "siren"]
 const ONE_SHOT_TRACKS := ["footstep", "gunshot", "shutter", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]
 
 var muted: bool = false
@@ -21,6 +21,8 @@ var play_count: Dictionary = {}     # name -> int (counts triggers even while mu
 var _rr: Dictionary = {}            # name -> next player index
 var engine_active: bool = false
 var heli_active: bool = false
+var siren_active: bool = false
+var siren_level: float = 0.0
 var ambient_started: bool = false
 var footstep_count: int = 0
 var last_footstep_running: bool = false
@@ -192,6 +194,22 @@ func set_heli(active: bool, speed01: float = 0.0) -> void:
 		p.stop()
 
 
+func set_siren(active: bool, level01: float = 0.5) -> void:
+	# v0.9.0 — police chase siren wail loop (volume follows the nearest chasing patrol car)
+	siren_active = active
+	siren_level = clampf(level01, 0.0, 1.0)
+	if not loops.has("siren"):
+		return
+	var p: AudioStreamPlayer = loops["siren"]
+	if active:
+		if not p.playing:
+			p.play()
+		p.pitch_scale = 1.0
+		p.volume_db = lerpf(-28.0, -7.0, siren_level)
+	elif p.playing:
+		p.stop()
+
+
 func set_ambient(beach01: float) -> void:
 	if not loops.has("city_ambient"):
 		return
@@ -221,6 +239,10 @@ func update_from_game(main_ref) -> void:
 	set_engine(eng_on, eng_s01)
 	set_heli(heli_on, heli_s01)
 	set_ambient(beach01)
+	# v0.9.0 — siren loop only while the player IS wanted and a chase unit is active (distance drives volume)
+	var chase = main_ref.get("chase") if main_ref != null else null
+	var siren_on: bool = chase != null and is_instance_valid(chase) and chase.has_method("chase_running") and chase.chase_running() and int(main_ref.get("wanted")) > 0
+	set_siren(siren_on, chase.siren_level() if siren_on else 0.0)
 
 
 func reset_counters() -> void:

@@ -14,6 +14,7 @@ const HudScript = preload("res://scripts/hud.gd")
 const SelfTestScript = preload("res://scripts/selftest.gd")
 const SoundManagerScript = preload("res://scripts/sound_manager.gd")
 const TrafficLightScript = preload("res://scripts/traffic_light.gd")
+const PoliceChaseScript = preload("res://scripts/police_chase.gd")
 const MDL := "res://assets/models/"
 
 # v0.6.0 vehicle catalog — 30 garage entries (5 pages × 6) over 16 distinct CC0 tevy.dev GLB models.
@@ -103,6 +104,8 @@ var last_travel_key: String = ""
 var summon_count: int = 0
 var wanted: int = 0
 var heat: float = 0.0
+# v0.9.0 — wanted-star-scaled police pursuit director (patrol cars / SUV / roadblocks / officers / heli)
+var chase = null
 var selftest_running: bool = false
 var elevator_uses: int = 0
 var ground_respawn_point: Vector3 = Vector3.ZERO
@@ -156,6 +159,10 @@ func _ready() -> void:
 	_spawn_pedestrians()
 	_spawn_traffic()
 	_spawn_player()
+	# v0.9.0 — police pursuit director (★1–2 patrol cars + officers, ★3–4 roadblocks + SUV swarm, ★5 helicopter)
+	chase = PoliceChaseScript.new()
+	add_child(chase)
+	chase.setup(self)
 	_setup_vehicle_fx()
 	if not world.ground_heli_pad.is_zero_approx():
 		ground_respawn_point = world.ground_heli_pad + Vector3(0.0, 0.35, 5.5)
@@ -845,6 +852,8 @@ func _process(delta: float) -> void:
 			heat = 16.0 if wanted > 0 else 0.0
 			if hud != null:
 				hud.set_wanted(wanted)
+			if chase != null:
+				chase.on_wanted_changed()
 	# HUD speed & prompts
 	if hud != null and player != null:
 		if player.piloting != null:
@@ -926,6 +935,8 @@ func clear_wanted() -> void:
 	for o in officers:
 		if is_instance_valid(o):
 			o.reset_to_home()
+	if chase != null:
+		chase.cleanup_all()
 
 
 func quick_travel(key: String) -> bool:
@@ -1118,6 +1129,8 @@ func add_wanted(n: int) -> void:
 	heat = 28.0
 	if hud != null:
 		hud.set_wanted(wanted)
+	if chase != null:
+		chase.on_wanted_changed()
 
 
 func get_nearest_vehicle(pos: Vector3, max_dist: float):
@@ -1155,6 +1168,8 @@ func on_player_died() -> void:
 	for o in officers:
 		if is_instance_valid(o):
 			o.reset_to_home()
+	if chase != null:
+		chase.cleanup_all()
 
 
 func spawn_tracer(from: Vector3, to: Vector3, color: Color = Color(1, 0.85, 0.5)) -> void:

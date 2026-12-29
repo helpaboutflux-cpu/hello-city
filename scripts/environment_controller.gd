@@ -16,6 +16,9 @@ extends Node3D
 #    tools/hdr_tool.py (day: elevation 49° az 35.5°; sunset: 3° az 3.7° -> light clamped to 8°; night: 11.5° az 35.8°).
 #  - The old procedural sky shader (scripts/sky_shader.gdshader) is kept only as an automatic fallback if an
 #    HDRI texture fails to load.
+# v0.9.0 — day preset is now a golden-hour afternoon: low warm sun (pitch -24°, colour (1.0, 0.84, 0.62),
+# energy 1.42) + opposite shadowless cool sky fill (46, 64, 100 % blue at 0.34) + softer, calmer depth fog.
+# The day HDRI panorama (light sky-blue, dark_navy 0 %) is NOT changed.
 # Cycles with T or the HUD toggle: day -> sunset -> night (sky texture swaps instantly, light/grade/fog blend 1.4 s).
 
 signal time_changed(preset: String)
@@ -44,22 +47,27 @@ const SHADOW_NORMAL_BIAS := 0.8
 #  glow / glow_threshold : only the sun disc / lamps bloom; whites (walls, signs) never do (threshold >= 1.15)
 const PRESETS := {
 	"day": {
-		"sun_pitch": -49.0, "sun_yaw": 144.5,
-		"sun_color": Color(1.0, 0.965, 0.91), "sun_energy": 1.15,
+		# v0.9.0 — GOLDEN HOUR afternoon light: low warm sun (~24° elevation) vs cool sky-blue fill in the
+		# shaded faces (reference photo 6071). The HDRI day sky itself is untouched (light sky-blue, no navy)
+		# so sky_energy / exposure stay at the v0.8.0 values proven by T53.
+		"sun_pitch": -24.0, "sun_yaw": 150.0,
+		"sun_color": Color(1.0, 0.84, 0.62), "sun_energy": 1.42,
+		"fill_color": Color(0.46, 0.64, 1.0), "fill_energy": 0.34,
 		"sky_top": Color(0.13, 0.42, 0.84), "sky_horizon": Color(0.70, 0.86, 0.97),
 		"ground_horizon": Color(0.58, 0.68, 0.78), "ground_bottom": Color(0.22, 0.26, 0.30),
-		"ambient_color": Color(0.56, 0.68, 0.88), "ambient_energy": 0.78,
-		"fog_color": Color(0.64, 0.80, 0.95), "fog_density": 0.32, "fog_begin": 120.0, "fog_end": 780.0,
+		"ambient_color": Color(0.52, 0.66, 0.92), "ambient_energy": 0.64,
+		"fog_color": Color(0.80, 0.86, 0.94), "fog_density": 0.24, "fog_begin": 95.0, "fog_end": 860.0,
 		"exposure": 0.80, "contrast": 1.10, "saturation": 1.18,
 		"night": 0.0, "sky_energy": 1.05, "sky_haze_affect": 0.04,
 		"cloud_color": Color(1.0, 0.99, 0.97), "cloud_shadow": Color(0.60, 0.67, 0.79),
 		"cloud_cover": 0.46, "cloud_scale": 0.85, "cloud_speed": 0.012,
 		"sun_disc": 1.0, "star_intensity": 0.0, "haze": 0.35,
-		"glow": 0.10, "glow_threshold": 1.30, "glow_bloom": 0.0,
+		"glow": 0.12, "glow_threshold": 1.30, "glow_bloom": 0.0,
 	},
 	"sunset": {
 		"sun_pitch": -8.0, "sun_yaw": 176.4,
 		"sun_color": Color(1.0, 0.62, 0.40), "sun_energy": 1.02,
+		"fill_color": Color(0.66, 0.58, 0.86), "fill_energy": 0.14,
 		"sky_top": Color(0.14, 0.22, 0.50), "sky_horizon": Color(1.0, 0.62, 0.52),
 		"ground_horizon": Color(0.90, 0.62, 0.50), "ground_bottom": Color(0.17, 0.17, 0.27),
 		"ambient_color": Color(0.76, 0.62, 0.64), "ambient_energy": 1.05,
@@ -74,6 +82,7 @@ const PRESETS := {
 	"night": {
 		"sun_pitch": -11.5, "sun_yaw": 144.3,
 		"sun_color": Color(0.58, 0.70, 1.0), "sun_energy": 0.34,
+		"fill_color": Color(0.40, 0.52, 0.86), "fill_energy": 0.0,
 		"sky_top": Color(0.018, 0.032, 0.085), "sky_horizon": Color(0.07, 0.11, 0.22),
 		"ground_horizon": Color(0.06, 0.09, 0.16), "ground_bottom": Color(0.02, 0.03, 0.05),
 		"ambient_color": Color(0.30, 0.40, 0.64), "ambient_energy": 2.1,
@@ -89,6 +98,9 @@ const PRESETS := {
 
 var current: String = "day"
 var sun: DirectionalLight3D
+# v0.9.0 — cool sky-blue fill light (no shadows): the shaded side of every car / wall / road picks up a
+# cool blue-violet bounce against the warm golden key, giving the warm-vs-cool colour temperature split.
+var fill: DirectionalLight3D
 var env: Environment
 var sky: Sky
 var sky_mat                 # PanoramaSkyMaterial (v0.7.0 HDRI) or ShaderMaterial (fallback)
@@ -197,6 +209,13 @@ func setup(lights: Array, world_node: Node = null) -> void:
 	sun.shadow_normal_bias = SHADOW_NORMAL_BIAS
 	sun.shadow_blur = 1.0
 	add_child(sun)
+	# v0.9.0 — opposite-side cool sky fill (shadowless): cool blue shaded faces vs warm golden sunlit faces
+	fill = DirectionalLight3D.new()
+	fill.name = "SkyFill"
+	fill.shadow_enabled = false
+	fill.light_specular = 0.15
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(fill)
 	var day: Dictionary = PRESETS["day"]
 	_apply_state(day)
 	_apply_sky("day", day)
@@ -279,6 +298,13 @@ func _apply_state(s: Dictionary) -> void:
 	sun.rotation_degrees = Vector3(float(s["sun_pitch"]), float(s["sun_yaw"]), 0.0)
 	sun.light_color = s["sun_color"]
 	sun.light_energy = float(s["sun_energy"])
+	if fill != null:
+		# cool bounce from the sky on the side opposite the sun (elevation ~58°, no shadows)
+		var fe: float = float(s.get("fill_energy", 0.0))
+		fill.visible = fe > 0.005
+		fill.light_color = s.get("fill_color", Color(0.46, 0.64, 1.0))
+		fill.light_energy = fe
+		fill.rotation_degrees = Vector3(-58.0, float(s["sun_yaw"]) + 178.0, 0.0)
 	env.ambient_light_color = s["ambient_color"]
 	env.ambient_light_energy = float(s["ambient_energy"])
 	env.fog_light_color = s["fog_color"]

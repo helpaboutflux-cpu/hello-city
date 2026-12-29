@@ -6,6 +6,8 @@ extends Node
 var main
 var _passed := 0
 var _total := 0
+var _t74_base_veh: int = -1
+var _t74_base_off: int = -1
 
 
 func _ready() -> void:
@@ -148,9 +150,10 @@ func _run() -> void:
 	await _wait(0.6)
 	print("[SELFTEST] buildings=", main.world.building_count, " props=", main.world.prop_count, " vehicles=", main.vehicles.size(), " officers=", main.officers.size(), " peds=", main.pedestrians.size(), " traffic=", main.traffic.size(), " pillars=", main.world.pillar_positions.size(), " pillars_skipped=", main.world.pillar_skipped, " building_rects=", main.world.building_rects.size())
 	if OS.get_cmdline_user_args().has("--only-new"):
-		# local shortcut: run only the v0.8.0 checks (T64–T70) — CI always runs the full suite
+		# local shortcut: run only the v0.8.0 + v0.9.0 checks (T64–T75) — CI always runs the full suite
 		main.player.revive_full()
 		await _run_v08()
+		await _run_v09()
 		print("[SELFTEST] RESULT ", _passed, "/", _total)
 		await _wait(0.1)
 		get_tree().quit(0 if _passed == _total else 1)
@@ -1274,9 +1277,9 @@ func _run() -> void:
 	var t38_detail := "sound missing"
 	if sm != null:
 		var lens := []
-		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion"]:
+		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close", "crash", "glass_break", "explosion", "siren"]:
 			lens.append("%s=%.2fs" % [n38, sm.streams[n38].get_length() if sm.streams.has(n38) else 0.0])
-		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 12 and sm.missing.is_empty() and sm.one_shots.size() == 9 and sm.loops.size() == 3 and sm.ambient_started
+		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 13 and sm.missing.is_empty() and sm.one_shots.size() == 9 and sm.loops.size() == 4 and sm.ambient_started
 		var bus_i: int = AudioServer.get_bus_index("Master")
 		var before38: bool = sm.muted
 		sm.set_muted(true)
@@ -1295,15 +1298,20 @@ func _run() -> void:
 		var trig_ok38: bool = int(sm.play_count.get("gunshot", 0)) == c0_38 + 1 and int(sm.play_count.get("footstep", 0)) == f0_38 + 1 and int(sm.play_count.get("ui_tap", 0)) == u0_38 + 1 and int(sm.play_count.get("door_open", 0)) == d0_38 + 1 and int(sm.play_count.get("door_close", 0)) == d1_38 + 1
 		sm.set_muted(before38)
 		var unmuted_ok38: bool = (sm.muted == before38) and bus_i >= 0 and (AudioServer.is_bus_mute(bus_i) == before38)
-		var loops_ok38: bool = sm.loops.has("engine_loop") and sm.loops.has("heli_loop") and sm.loops.has("city_ambient")
+		var loops_ok38: bool = sm.loops.has("engine_loop") and sm.loops.has("heli_loop") and sm.loops.has("city_ambient") and sm.loops.has("siren")
+		# v0.9.0 — police siren wail loop: toggles on/off and reports its active flag
+		sm.set_siren(true, 0.8)
+		var siren_on38: bool = sm.siren_active == true and absf(sm.siren_level - 0.8) < 0.01
+		sm.set_siren(false, 0.0)
+		var siren_off38: bool = sm.siren_active == false
 		var end_ok38: bool = sm.set_engine(true, 0.5) == null and sm.engine_active == true
 		sm.set_engine(false, 0.0)
 		var heli_ok38: bool = true
 		sm.set_heli(true, 0.5)
 		heli_ok38 = sm.heli_active == true
 		sm.set_heli(false, 0.0)
-		t38_ok = all_ok38 and muted_ok38 and trig_ok38 and unmuted_ok38 and loops_ok38 and end_ok38 and heli_ok38
-		t38_detail = "loaded=%d/12 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), " ".join(lens)]
+		t38_ok = all_ok38 and muted_ok38 and trig_ok38 and unmuted_ok38 and loops_ok38 and end_ok38 and heli_ok38 and siren_on38 and siren_off38
+		t38_detail = "loaded=%d/13 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s siren_on=%s siren_off=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), str(siren_on38), str(siren_off38), " ".join(lens)]
 	_check(t38_ok, "T38 sound_manager_wavs", t38_detail)
 
 	# T39 traffic signals: green→yellow→red cycle + NPC cars brake at the stop line on red and leave on green
@@ -2641,6 +2649,7 @@ func _run() -> void:
 	_check(t63_ok, "T63 night_signs_multiply_no_dup_mall_hud_pills", t63_detail)
 
 	await _run_v08()
+	await _run_v09()
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0
@@ -3070,3 +3079,328 @@ func _run_v08() -> void:
 		part_detail70 = "veh_smoke=smoke_puff.png heli_plume=smoke_puff.png"
 	var t70_ok: bool = tex_ok70 and corner_ok70 and part_total70 >= 40 and part_ok70 == part_total70
 	_check(t70_ok, "T70 smoke_fire_explosion_particles_soft_textures", "smoke_puff=%s fx_glow=%s 128x128=%s corner_alpha0=%s | textured_particle_materials=%d/%d | %s" % [str(smoke_tex70 != null), str(glow_tex70 != null), str(tex_ok70), str(corner_ok70), part_ok70, part_total70, part_detail70])
+
+
+func _run_v09() -> void:
+	# ================= v0.9.0 tests (T71–T75) =================
+
+	# T71 — Forward Mobile (Vulkan) renderer switch: project.godot selects the "mobile" rendering method for
+	# desktop + mobile, the "Mobile" feature tag replaces "GL Compatibility"; every custom shader and the
+	# interior-mapping ShaderMaterial + HDRI panorama sky + FX StandardMaterial3D pipeline load/parse cleanly.
+	# (Headless Godot parses shader source only — GPU driver compilation / Vulkan first boot / 60 fps on the
+	# Galaxy S26 are NOT measurable in CI.)
+	var method71: String = String(ProjectSettings.get_setting("rendering/renderer/rendering_method", ""))
+	var method_m71: String = String(ProjectSettings.get_setting("rendering/renderer/rendering_method.mobile", ""))
+	var feats71: PackedStringArray = ProjectSettings.get_setting("application/config/features", PackedStringArray())
+	var feat_mobile71 := false
+	var feat_gl71 := false
+	for f71 in feats71:
+		if String(f71) == "Mobile":
+			feat_mobile71 = true
+		if String(f71).to_lower().contains("compat"):
+			feat_gl71 = true
+	var shaders71 := ["res://scripts/interior_mapping.gdshader", "res://scripts/tree_wind.gdshader", "res://scripts/sky_shader.gdshader"]
+	var sh_ok71 := 0
+	var sh_bad71 := ""
+	for sp71 in shaders71:
+		var sh71 = load(sp71) if ResourceLoader.exists(sp71) else null
+		if sh71 is Shader and (sh71 as Shader).code.length() > 80:
+			sh_ok71 += 1
+		else:
+			sh_bad71 += String(sp71).get_file() + " "
+	var im71: Dictionary = main.world.interior_mapping
+	var mat71: ShaderMaterial = im71.get("mat", null)
+	var mmi71: MultiMeshInstance3D = im71.get("mmi", null)
+	var im_ok71: bool = mat71 != null and mat71.shader != null and mmi71 != null and is_instance_valid(mmi71) and int(im71.get("panels", 0)) == 96 and mmi71.multimesh != null and mmi71.multimesh.instance_count == 96
+	var sky71: bool = main.env_ctrl.hdri_ok and main.env_ctrl.sky_mat is PanoramaSkyMaterial and (main.env_ctrl.sky_mat as PanoramaSkyMaterial).panorama != null
+	var fx71_ok: bool = ResourceLoader.exists("res://assets/textures/fx/smoke_puff.png") and ResourceLoader.exists("res://scripts/fx_materials.gd") and main.env_ctrl.sun != null and main.env_ctrl.fill != null
+	var t71_ok: bool = method71 == "mobile" and method_m71 == "mobile" and feat_mobile71 and not feat_gl71 and sh_ok71 == shaders71.size() and im_ok71 and sky71 and fx71_ok
+	var t71_detail := "rendering_method=%s .mobile=%s features=%s (Mobile=%s GL_Compatibility=%s) | custom shaders parsed=%d/%d [%s] | interior_mapping 96-panel ShaderMaterial=%s | HDRI PanoramaSkyMaterial=%s | FX + sun/fill lights=%s" % [method71, method_m71, str(feats71), str(feat_mobile71), str(feat_gl71), sh_ok71, shaders71.size(), sh_bad71, str(im_ok71), str(sky71), str(fx71_ok)]
+	_check(t71_ok, "T71 forward_mobile_vulkan_renderer_shaders_parse", t71_detail)
+
+	# T72 — golden-hour day lighting: LOW warm sun (pitch -18..-32°, warm ivory-gold colour, energy >= 1.25) against
+	# a shadowless COOL sky-blue fill (b >= r + 0.3), softer depth fog, calmer desaturated asphalt — and the light
+	# sky-blue HDRI day sky is UNTOUCHED (sky_energy 1.05 / exposure 0.80; T53 still enforces dark_navy < 2 %).
+	var en72 = main.env_ctrl
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var dp72: Dictionary = en72.PRESETS["day"]
+	var sun_pitch72: float = float(dp72["sun_pitch"])
+	var sc72: Color = dp72["sun_color"]
+	var fc72: Color = en72.fill.light_color
+	var fill_e72: float = en72.fill.light_energy
+	var warm_ok72: bool = sun_pitch72 <= -18.0 and sun_pitch72 >= -32.0 and sc72.r > sc72.g and sc72.g > sc72.b and (sc72.r - sc72.b) >= 0.25 and float(dp72["sun_energy"]) >= 1.25
+	var cool_ok72: bool = en72.fill != null and en72.fill.visible and not en72.fill.shadow_enabled and fc72.b > fc72.r + 0.3 and fill_e72 >= 0.2 and fill_e72 < float(dp72["sun_energy"])
+	var split_ok72: bool = float(dp72["sun_energy"]) / maxf(fill_e72, 0.001) >= 3.0
+	var fogc72: Color = dp72["fog_color"]
+	var fog_ok72: bool = float(dp72["fog_begin"]) >= 70.0 and float(dp72["fog_begin"]) <= 120.0 and float(dp72["fog_end"]) >= 700.0 and float(dp72["fog_density"]) <= 0.30 and fogc72.b >= fogc72.r
+	var sky_keep72: bool = absf(float(dp72["sky_energy"]) - 1.05) < 0.001 and absf(float(dp72["exposure"]) - 0.80) < 0.001 and en72.sky_mat is PanoramaSkyMaterial and (en72.sky_mat as PanoramaSkyMaterial).panorama == en72.hdri_textures["day"]
+	var asp72: Color = main.world.mat_asphalt.albedo_color
+	var asp_max72: float = maxf(asp72.r, maxf(asp72.g, asp72.b))
+	var asp_min72: float = minf(asp72.r, minf(asp72.g, asp72.b))
+	var sat72: float = (asp_max72 - asp_min72) / maxf(asp_max72, 0.001)   # HSV saturation (calm, near-neutral grey)
+	var asphalt_ok72: bool = sat72 <= 0.08 and asp_max72 >= 0.60 and asp_max72 <= 0.75 and asp72.b >= asp72.r
+	var sun_rot72: Vector3 = en72.sun.rotation_degrees
+	var state_ok72: bool = absf(sun_rot72.x - sun_pitch72) < 0.1 and absf(en72.sun.light_energy - float(dp72["sun_energy"])) < 0.01 and absf(en72.env.fog_depth_begin - float(dp72["fog_begin"])) < 0.1 and absf(en72.fill.light_energy - fill_e72) < 0.01
+	var t72_ok: bool = warm_ok72 and cool_ok72 and split_ok72 and fog_ok72 and sky_keep72 and asphalt_ok72 and state_ok72
+	var t72_detail := "day sun: pitch=%.0f° colour=(%.2f,%.2f,%.2f) energy=%.2f (warm=%s) | cool fill: visible=%s shadow=%s colour=(%.2f,%.2f,%.2f) energy=%.2f ratio=%.1f:1 (cool=%s) | fog begin=%.0f end=%.0f density=%.2f colour=%s (ok=%s) | asphalt HSV s=%.3f v=%.2f (ok=%s) | day sky untouched: sky_energy=%.2f exposure=%.2f dark_navy(T53)<2%%=%s | live state applied=%s" % [sun_pitch72, sc72.r, sc72.g, sc72.b, float(dp72["sun_energy"]), str(warm_ok72), str(en72.fill.visible), str(en72.fill.shadow_enabled), fc72.r, fc72.g, fc72.b, fill_e72, float(dp72["sun_energy"]) / maxf(fill_e72, 0.001), str(cool_ok72), float(dp72["fog_begin"]), float(dp72["fog_end"]), float(dp72["fog_density"]), str(fogc72), str(fog_ok72), sat72, asp_max72, str(asphalt_ok72), float(dp72["sky_energy"]), float(dp72["exposure"]), str(sky_keep72), str(state_ok72)]
+	_check(t72_ok, "T72 golden_hour_warm_sun_cool_fill_soft_fog_calm_asphalt", t72_detail)
+
+	# T73 — automotive CLEAR-COAT on every vehicle paint surface (clearcoat_enabled, clearcoat 0.85–1.00,
+	# clearcoat_roughness 0.06–0.12, roughness 0.24–0.42, metallic <= 0.50) + 2–4 box-projected UPDATE_ONCE
+	# ReflectionProbes placed over the downtown plaza / HELLO MALL front / beach road.
+	var paints73 := 0
+	var paint_cc_ok73 := 0
+	var paint_bad73 := 0
+	var cc_min73 := 9.0
+	var ccr_max73 := 0.0
+	var cc_sample73 := ""
+	for v73 in main.vehicles:
+		if not is_instance_valid(v73):
+			continue
+		for m73 in v73.find_children("*", "MeshInstance3D", true, false):
+			var mi73: MeshInstance3D = m73
+			if mi73.mesh == null:
+				continue
+			for si73 in mi73.mesh.get_surface_count():
+				var mat73: Material = mi73.get_surface_override_material(si73)
+				if mat73 == null:
+					mat73 = mi73.mesh.surface_get_material(si73)
+				if not (mat73 is StandardMaterial3D):
+					continue
+				var sm73: StandardMaterial3D = mat73
+				var nm73: String = String(sm73.resource_name).to_lower()
+				if nm73.contains("paint") and not nm73.contains("rim"):
+					paints73 += 1
+					if sm73.clearcoat_enabled and sm73.clearcoat >= 0.85 and sm73.clearcoat <= 1.0 and sm73.clearcoat_roughness >= 0.06 and sm73.clearcoat_roughness <= 0.12 and sm73.roughness >= 0.24 and sm73.roughness <= 0.42 and sm73.metallic <= 0.50:
+						paint_cc_ok73 += 1
+					else:
+						paint_bad73 += 1
+					cc_min73 = minf(cc_min73, sm73.clearcoat)
+					ccr_max73 = maxf(ccr_max73, sm73.clearcoat_roughness)
+					if cc_sample73 == "":
+						cc_sample73 = "%s cc=%.2f ccr=%.2f rough=%.2f metal=%.2f" % [nm73, sm73.clearcoat, sm73.clearcoat_roughness, sm73.roughness, sm73.metallic]
+	var probes73: Array = main.world.reflection_probes
+	var probe_node73: Node = main.world.get_node_or_null("ReflectionProbes")
+	var probes_ok73 := 0
+	var probe_children73: Array = probe_node73.get_children() if probe_node73 != null else []
+	var probe_detail73 := ""
+	var kinds73 := {}
+	for pr73 in probes73:
+		var rp73: ReflectionProbe = pr73
+		var ok73: bool = is_instance_valid(rp73) and rp73.box_projection and rp73.update_mode == ReflectionProbe.UPDATE_ONCE and not rp73.enable_shadows and rp73.size.x >= 60.0 and rp73.size.z >= 60.0 and probe_children73.has(rp73) and rp73.intensity > 0.0
+		if ok73:
+			probes_ok73 += 1
+		kinds73[String(rp73.get_meta("probe_kind", ""))] = rp73.position
+		probe_detail73 += "%s@%s " % [String(rp73.get_meta("probe_kind", "?")), str(rp73.position.snapped(Vector3.ONE * 1.0))]
+	var near_ok73: bool = kinds73.has("downtown_plaza") and (kinds73["downtown_plaza"] as Vector3).distance_to(Vector3(0.0, 10.0, -26.0)) < 30.0 and kinds73.has("hello_mall_front") and (kinds73["hello_mall_front"] as Vector3).distance_to(Vector3(-70.0, 10.0, -22.0)) < 30.0 and kinds73.has("beach_road") and (kinds73["beach_road"] as Vector3).z > 250.0
+	var t73_ok: bool = paints73 >= 40 and paint_cc_ok73 == paints73 and paint_bad73 == 0 and probes73.size() >= 2 and probes73.size() <= 4 and probes_ok73 == probes73.size() and near_ok73
+	var t73_detail := "paint materials=%d clearcoat_ok=%d bad=%d clearcoat_min=%.2f clearcoat_rough_max=%.2f [%s] | reflection probes=%d ok=%d box_projection+UPDATE_ONCE+no_shadow+size>=60m [%s] near downtown/mall/beach=%s" % [paints73, paint_cc_ok73, paint_bad73, cc_min73, ccr_max73, cc_sample73, probes73.size(), probes_ok73, probe_detail73, str(near_ok73)]
+	_check(t73_ok, "T73 car_clearcoat_paint_reflection_probes", t73_detail)
+
+	# T74 — wanted-star chase escalation (GTA style): ★2 = 1–2 patrol cars + 2–3 officers (chasing, light bar ON);
+	# ★4 = 4–6 cars incl. police SUV + 4–6 officers + roadblock across the road AHEAD on a real road;
+	# ★5 = 6–8 cars + police HELICOPTER orbiting overhead with searchlight (police layer -> shootable).
+	var ch74 = main.chase
+	main.player.revive_full()
+	main.player.hp = main.player.max_hp
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	main.chase.cleanup_all()
+	ch74.test_active = true
+	await _wait(0.3)
+	_t74_base_veh = main.vehicles.size()
+	_t74_base_off = main.officers.size()
+	main.player.revive_full()
+	main.player.hp = main.player.max_hp
+	main.player.global_position = Vector3(0.0, 0.8, 10.5)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.25)
+	var tgt_ok74: bool = int(ch74.wanted_targets(1)["cars"]) == 1 and int(ch74.wanted_targets(1)["officers"]) == 2 and int(ch74.wanted_targets(2)["cars"]) == 2 and int(ch74.wanted_targets(2)["officers"]) == 3 and int(ch74.wanted_targets(2)["roadblocks"]) == 0 and not bool(ch74.wanted_targets(2)["heli"]) and int(ch74.wanted_targets(3)["cars"]) == 4 and int(ch74.wanted_targets(4)["cars"]) == 6 and int(ch74.wanted_targets(4)["officers"]) == 6 and int(ch74.wanted_targets(4)["roadblocks"]) == 2 and int(ch74.wanted_targets(5)["cars"]) == 8 and bool(ch74.wanted_targets(5)["heli"])
+
+	# ---- ★2 : patrol car(s) + officers ----
+	main.wanted = 2
+	main.heat = 28.0
+	main.hud.set_wanted(2)
+	ch74.on_wanted_changed()
+	ch74.force_sync(30)
+	var cars2: int = ch74.count_alive_cars()
+	var off2: int = ch74.count_officers()
+	var rb2: int = ch74.count_roadblocks()
+	var heli2: bool = ch74.has_heli()
+	var drive_ok74 := true
+	var lightbar_ok74 := true
+	var first_car74 = null
+	for c74 in ch74.cars:
+		if not is_instance_valid(c74) or bool(c74.get("destroyed")):
+			continue
+		if first_car74 == null:
+			first_car74 = c74
+		if c74.driver == null or not c74.driver.has_method("get_vehicle_input") or not bool(c74.driver.chasing) or not bool(c74.is_police):
+			drive_ok74 = false
+		if c74.lightbar_red_mat == null or c74.lightbar_blue_mat == null:
+			lightbar_ok74 = false
+	var lb_e74: Array = [0.0, 0.0]
+	if first_car74 != null:
+		first_car74.set_lightbar_time(0.10)
+		lb_e74 = first_car74.lightbar_energies()
+	var lb_on74: bool = maxf(float(lb_e74[0]), float(lb_e74[1])) >= 2.5
+	var nearest_before74 := 9999.0
+	var nearest_after74 := 9999.0
+	if first_car74 != null and is_instance_valid(first_car74):
+		nearest_before74 = Vector2(first_car74.global_position.x - main.player.global_position.x, first_car74.global_position.z - main.player.global_position.z).length()
+		for i in 9:
+			await _wait(0.2)
+			main.player.hp = main.player.max_hp
+		if is_instance_valid(first_car74):
+			nearest_after74 = Vector2(first_car74.global_position.x - main.player.global_position.x, first_car74.global_position.z - main.player.global_position.z).length()
+	var moved74: bool = first_car74 != null and is_instance_valid(first_car74) and (nearest_after74 < nearest_before74 - 8.0 or absf(float(first_car74.vel_fwd)) > 5.0)
+	var s2_ok: bool = cars2 >= 1 and cars2 <= 2 and off2 >= 2 and off2 <= 3 and rb2 == 0 and not heli2 and drive_ok74 and lightbar_ok74 and lb_on74 and moved74
+
+	# ---- ★4 : car swarm incl. SUV + officers + roadblock across the road ahead ----
+	main.wanted = 4
+	main.heat = 28.0
+	main.hud.set_wanted(4)
+	ch74.on_wanted_changed()
+	ch74.force_sync(40)
+	var cars4: int = ch74.count_alive_cars()
+	var off4: int = ch74.count_officers()
+	var rb4: int = ch74.count_roadblocks()
+	var heli4: bool = ch74.has_heli()
+	var suv4 := 0
+	for c74b in ch74.cars:
+		if is_instance_valid(c74b) and String(c74b.get_meta("chase_kind", "")) == "suv":
+			suv4 += 1
+	var rb_ahead_ok74 := false
+	var rb_road_ok74 := false
+	var rb_cars_ok74 := 0
+	var rb_detail74 := ""
+	if ch74.roadblocks.size() > 0:
+		var rbrec74: Dictionary = ch74.roadblocks[0]
+		var rbc74: Vector3 = rbrec74["center"]
+		var py74: float = float(main.player.yaw)
+		var fwd74 := Vector3(-sin(py74), 0.0, -cos(py74))
+		var rel74: Vector3 = rbc74 - main.player.global_position
+		rel74.y = 0.0
+		rb_ahead_ok74 = rel74.dot(fwd74) >= 20.0 and rel74.length() <= 140.0
+		for rr74 in main.world.road_rects:
+			var r74: Rect2 = rr74
+			if r74.grow(6.0).has_point(Vector2(rbc74.x, rbc74.z)):
+				rb_road_ok74 = true
+		for rbv74 in rbrec74["cars"]:
+			if is_instance_valid(rbv74) and String(rbv74.get_meta("chase_role", "")) == "roadblock":
+				rb_cars_ok74 += 1
+		var barrier74 = rbrec74.get("barrier")
+		rb_detail74 = "rb=%d center=(%.0f,%.0f) ahead=%.0f m on_road=%s blocker_cars=%d barrier=%d | " % [rb4, rbc74.x, rbc74.z, rel74.dot(fwd74), str(rb_road_ok74), rb_cars_ok74, barrier74.get_child_count() if is_instance_valid(barrier74) else 0]
+	var s4_ok: bool = cars4 >= 4 and cars4 <= 6 and off4 >= 4 and off4 <= 6 and rb4 >= 1 and rb4 <= 2 and rb_ahead_ok74 and rb_road_ok74 and rb_cars_ok74 >= 3 and not heli4
+
+	# ---- ★5 : 8 cars + airborne police helicopter (orbit + searchlight + shootable) ----
+	main.wanted = 5
+	main.heat = 28.0
+	main.hud.set_wanted(5)
+	ch74.on_wanted_changed()
+	ch74.force_sync(40)
+	var cars5: int = ch74.count_alive_cars()
+	var heli5: bool = ch74.has_heli()
+	var h74 = ch74.chase_heli if heli5 else null
+	var heli_cfg_ok74: bool = heli5 and int(h74.state) == 1 and bool(h74.ai_chase) and h74.ai_search_light != null and h74.ai_search_light.visible and (int(h74.collision_layer) & 4) != 0 and h74.has_method("take_damage") and h74.has_method("enable_ai_chase")
+	var heli_air_ok74 := false
+	var heli_detail74 := "none"
+	if heli5:
+		for i in 8:
+			await _wait(0.2)
+			main.player.hp = main.player.max_hp
+		if is_instance_valid(h74):
+			var hrel74: Vector3 = h74.global_position - main.player.global_position
+			var hdist74: float = Vector2(hrel74.x, hrel74.z).length()
+			heli_air_ok74 = int(h74.state) == 1 and hrel74.y >= 15.0 and hdist74 <= 95.0 and h74.ai_search_light.visible
+			heli_detail74 = "heli state=%d y=+%.0f m orbit=%.0f m searchlight=%s layer=%d hp=%.0f" % [int(h74.state), hrel74.y, hdist74, str(h74.ai_search_light.visible), int(h74.collision_layer), float(h74.ai_hp)]
+	var s5_ok: bool = cars5 >= 6 and cars5 <= 8 and heli5 and heli_cfg_ok74 and heli_air_ok74
+	var t74_ok: bool = tgt_ok74 and s2_ok and s4_ok and s5_ok
+	var t74_detail := "★2: cars=%d(1-2) officers=%d(2-3) rb=%d heli=%s driver_chase=%s lightbar_on=%s(%.1f) | moved %.0f->%.0f m -> %s || ★4: cars=%d(4-6) suv=%d officers=%d(4-6) heli=%s %s -> %s || ★5: cars=%d(6-8) %s -> %s || targets=%s" % [cars2, off2, rb2, str(heli2), str(drive_ok74), str(lb_on74), maxf(float(lb_e74[0]), float(lb_e74[1])), nearest_before74, nearest_after74, str(s2_ok), cars4, suv4, off4, str(heli4), rb_detail74, str(s4_ok), cars5, heli_detail74, str(s5_ok), str(tgt_ok74)]
+	_check(t74_ok, "T74 wanted_star_chase_cars_officers_roadblock_heli", t74_detail)
+
+	# T75 — `v0.7.0 destruction reuse on chase cars (damage -> fuse -> explosion) + helicopter shoot-down
+	# (take_damage -> engine fail -> crash explosion) + siren ON while wanted → wanted 0 stand-down:
+	# drivers pull over (chasing=false), far spawned units are freed immediately, siren stops, baseline restored.
+	var ch75 = main.chase
+	var ev0_75: int = main.vehicle_explosion_events
+	await _wait(0.2)
+	main.player.hp = main.player.max_hp
+	var siren_on75: bool = main.sound.siren_active and main.sound.streams.has("siren") and main.sound.loops.has("siren") and main.sound.streams["siren"].get_length() > 3.0
+	# ---- helicopter shoot-down ----
+	main.wanted = 5
+	main.heat = 28.0
+	main.hud.set_wanted(5)
+	ch75.on_wanted_changed()
+	ch75.force_sync(30)
+	var down0_75: int = ch75.heli_down_count
+	var h75 = ch75.chase_heli if ch75.has_heli() else null
+	var heli_dmg_ok75 := false
+	var heli_fall75 := false
+	var heli_down75 := false
+	if h75 != null and is_instance_valid(h75):
+		h75.take_damage(34.0)
+		var hp_a1: float = h75.ai_hp
+		h75.take_damage(34.0)
+		h75.take_damage(34.0)
+		heli_dmg_ok75 = hp_a1 < 100.0 and h75.ai_hp <= 0.0 and h75.ai_damage_taken >= 100.0
+		heli_fall75 = int(h75.state) == 2   # ENGINE_FAIL (falling)
+		if is_instance_valid(h75) and h75.state == 2:
+			var hp_now: Vector3 = h75.global_position
+			h75.global_position = Vector3(hp_now.x, minf(hp_now.y, 8.0), hp_now.z)   # fast-forward the fall for the test
+		for i in 45:
+			await _wait(0.15)
+			main.player.hp = main.player.max_hp
+			if ch75.heli_down_count > down0_75:
+				heli_down75 = true
+				break
+	# ---- chase car destroyed by the existing v0.7.0 damage -> fuse -> explosion pipeline ----
+	ch75.force_sync(30)
+	var target_car75 = null
+	for c75 in ch75.cars:
+		if is_instance_valid(c75) and not bool(c75.get("destroyed")):
+			target_car75 = c75
+			break
+	var car_exploded75 := false
+	var car_expl_ok75 := false
+	if target_car75 != null:
+		main.player.hp = main.player.max_hp
+		target_car75.damage(250.0)
+		for i in 34:
+			await _wait(0.15)
+			main.player.hp = main.player.max_hp
+			if target_car75.destroyed:
+				car_exploded75 = true
+				break
+		car_expl_ok75 = car_exploded75 and int(target_car75.explosion_count) >= 1 and main.vehicle_explosion_events > ev0_75
+	var wrecks75: int = ch75.total_wrecks
+	# ---- wanted 0 -> stand-down ----
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	ch75.on_wanted_changed()
+	main.player.hp = main.player.max_hp
+	await _wait(0.3)
+	main.player.hp = main.player.max_hp
+	var near_still75: int = ch75.cars.size()
+	var stopped75 := near_still75 > 0
+	for c75b in ch75.cars:
+		if is_instance_valid(c75b) and c75b.driver != null and bool(c75b.driver.chasing):
+			stopped75 = false
+	# teleport far away: every remaining spawned unit is far -> reaped on the next ticks
+	main.player.global_position = Vector3(300.0, 0.8, -250.0)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.7)
+	main.player.hp = main.player.max_hp
+	var units_after75: int = ch75.cars.size() + ch75.officers.size() + ch75.roadblocks.size() + (1 if ch75.has_heli() else 0)
+	var siren_off75: bool = not main.sound.siren_active
+	var base_ok75: bool = main.vehicles.size() == _t74_base_veh and main.officers.size() == _t74_base_off and not ch75.chase_running() and units_after75 == 0
+	var t75_ok: bool = siren_on75 and heli_dmg_ok75 and heli_fall75 and heli_down75 and car_expl_ok75 and wrecks75 >= 1 and stopped75 and near_still75 > 0 and siren_off75 and base_ok75
+	var t75_detail := "siren_on=%s | heli shootdown: dmg_ok=%s → ENGINE_FAIL=%s → crashed(down %d→%d)=%s | car explosion reuse: destroyed=%s expl=%s events %d→%d wrecks_stat=%d | wanted0: near_cars=%d drivers_stopped=%s | far cleanup: units_after=%d running=%s siren_off=%s | baseline vehicles=%d→%d officers=%d→%d -> %s" % [str(siren_on75), str(heli_dmg_ok75), str(heli_fall75), down0_75, ch75.heli_down_count, str(heli_down75), str(car_exploded75), str(car_expl_ok75), ev0_75, main.vehicle_explosion_events, wrecks75, near_still75, str(stopped75), units_after75, str(ch75.chase_running()), str(siren_off75), _t74_base_veh, main.vehicles.size(), _t74_base_off, main.officers.size(), str(base_ok75)]
+	_check(t75_ok, "T75 wanted_clear_standdown_cleanup_siren_chase_car_heli_destroy", t75_detail)
+	ch75.test_active = false
+	ch75.cleanup_all()
+	main.player.revive_full()
+

@@ -78,6 +78,21 @@ var total_explosions: int = 0
 var _fail_requested: bool = false
 var last_impact_speed: float = 0.0
 
+# v0.9.0 — ★5 wanted-chase POLICE helicopter AI (no pilot): orbits above the player with a searchlight and
+# blinking red/blue beacon, can be shot down (take_damage -> engine fail -> crash explosion) or escaped.
+var ai_chase: bool = false
+var ai_hp: float = 100.0
+var ai_angle: float = 0.0
+var ai_leave: bool = false
+var ai_search_light: SpotLight3D = null
+var ai_beacon_red: StandardMaterial3D = null
+var ai_beacon_blue: StandardMaterial3D = null
+var ai_beacon_t: float = 0.0
+var ai_damage_taken: float = 0.0
+const AI_ORBIT_R := 30.0
+const AI_ALT := 40.0
+const AI_MAX_ORBIT_SPEED := 22.5
+
 const MAX_FWD_SPEED := 17.0
 const MAX_REV_SPEED := 8.0
 const CLIMB_SPEED := 8.5
@@ -511,10 +526,33 @@ func _flight_input() -> Dictionary:
 	return {"fwd": clampf(fwd, -1.0, 1.0), "yaw": clampf(yaw_in, -1.0, 1.0), "up": up, "down": down}
 
 
+func _ai_chase_input(delta: float) -> Dictionary:
+	# ★5 police helicopter: circle 30 m around the player at ~40 m altitude; searchlight follows the player
+	var target := global_position
+	if main != null and main.player != null and not main.player.dead:
+		target = main.player.global_position
+	ai_angle += delta * 0.50
+	var orbit := target + Vector3(cos(ai_angle) * AI_ORBIT_R, 0.0, sin(ai_angle) * AI_ORBIT_R)
+	var want_y: float = target.y + AI_ALT
+	if ai_leave:
+		orbit = global_position + Vector3(sin(yaw) * 70.0, 0.0, cos(yaw) * 70.0)
+		want_y = minf(global_position.y + 24.0, MAX_ALT - 8.0)
+	var to := orbit - global_position
+	var dist_h := Vector2(to.x, to.z).length()
+	var desired_yaw := atan2(to.x, to.z)
+	var yaw_err := wrapf(desired_yaw - yaw, -PI, PI)
+	var yaw_in := clampf(yaw_err * 1.5, -1.0, 1.0)
+	var fwd_in := clampf(dist_h / 16.0, 0.15, AI_MAX_ORBIT_SPEED / MAX_FWD_SPEED) if dist_h > 5.0 else 0.2
+	if ai_leave:
+		fwd_in = AI_MAX_ORBIT_SPEED / MAX_FWD_SPEED
+	var y_err := want_y - global_position.y
+	return {"fwd": fwd_in, "yaw": yaw_in, "up": y_err > 1.5 or ai_leave, "down": (not ai_leave) and y_err < -1.5}
+
+
 func _physics_process(delta: float) -> void:
 	if state != State.FLYING and state != State.ENGINE_FAIL:
 		return
-	if pilot == null and state == State.FLYING:
+	if pilot == null and state == State.FLYING and not ai_chase:
 		return
 
 	# ground probe (altitude + landing detection)
@@ -530,7 +568,7 @@ func _physics_process(delta: float) -> void:
 		if global_position.y > MAX_ALT or absf(global_position.x) > BOUND_XZ or absf(global_position.z) > BOUND_XZ:
 			trigger_engine_fail()
 			return
-		var inp := _flight_input()
+		var inp := _ai_chase_input(delta) if (ai_chase and pilot == null) else _flight_input()
 		# Yaw: left input (+) increases heading -> +Z forward turns toward +X (driver's left)
 		yaw += float(inp["yaw"]) * TURN_RATE * delta
 		rotation.y = yaw
@@ -610,6 +648,8 @@ func explode() -> void:
 	if state == State.WRECK:
 		return
 	state = State.WRECK
+	if ai_search_light != null:
+		ai_search_light.visible = false
 	explosion_count += 1
 	total_explosions += 1
 	var ex_pos := global_position
@@ -662,6 +702,91 @@ func _set_charred(on: bool) -> void:
 	for m in model.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = m
 		mi.material_override = charred_mat if on else null
+
+
+func enable_ai_chase(spawn_pos: Vector3, p_yaw: float) -> void:
+	# v0.9.0 — turn this helicopter into an airborne police pursuer (used by police_chase.gd at wanted ★5)
+	state = State.FLYING
+	pilot = null
+	global_position = spawn_pos
+	yaw = p_yaw
+	rotation.y = p_yaw
+	velocity = Vector3.ZERO
+	fwd_speed = 0.0
+	vertical_vel = 0.0
+	on_ground = false
+	ground_dist = 0.0
+	ai_chase = true
+	ai_leave = false
+	ai_hp = 100.0
+	ai_damage_taken = 0.0
+	ai_angle = randf() * TAU
+	collision_layer = 4   # police layer: the player's aiming raycast (WORLD|POLICE|CITIZEN) can hit it
+	if ai_search_light == null:
+		_build_ai_searchlight()
+	ai_search_light.visible = true
+	# spin the rotors up immediately so it reads as airborne right away
+	rotor_speed = 1.0
+
+
+func _build_ai_searchlight() -> void:
+	ai_search_light = SpotLight3D.new()
+	ai_search_light.name = "PoliceSearchLight"
+	ai_search_light.light_color = Color(0.80, 0.90, 1.0)
+	ai_search_light.light_energy = 7.5
+	ai_search_light.spot_range = 85.0
+	ai_search_light.spot_angle = 19.0
+	ai_search_light.spot_angle_attenuation = 1.1
+	ai_search_light.spot_attenuation = 0.85
+	ai_search_light.shadow_enabled = false
+	ai_search_light.position = Vector3(0.0, 1.9, 0.0)
+	add_child(ai_search_light)
+	# blinking red / blue police belly beacons (emissive boxes, no lights)
+	ai_beacon_red = StandardMaterial3D.new()
+	ai_beacon_red.albedo_color = Color(0.42, 0.05, 0.05)
+	ai_beacon_red.emission_enabled = true
+	ai_beacon_red.emission = Color(1.0, 0.10, 0.08)
+	ai_beacon_red.emission_energy_multiplier = 0.08
+	ai_beacon_blue = StandardMaterial3D.new()
+	ai_beacon_blue.albedo_color = Color(0.05, 0.10, 0.44)
+	ai_beacon_blue.emission_enabled = true
+	ai_beacon_blue.emission = Color(0.14, 0.34, 1.0)
+	ai_beacon_blue.emission_energy_multiplier = 0.08
+	var holder := Node3D.new()
+	holder.name = "PoliceBeacons"
+	tilt_node.add_child(holder)
+	for sx in [-1.0, 1.0]:
+		var b := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.34, 0.12, 0.52)
+		b.mesh = bm
+		b.material_override = ai_beacon_red if sx < 0.0 else ai_beacon_blue
+		b.position = Vector3(sx * 0.55, 0.45, 1.0)
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(b)
+
+
+func take_damage(amount: float, _pos: Vector3 = Vector3.ZERO, _from = null) -> void:
+	# v0.9.0 — the chase helicopter can be shot down (player bullets deal 34)
+	if not ai_chase or state == State.WRECK or state == State.ENGINE_FAIL:
+		return
+	ai_damage_taken += amount
+	ai_hp -= amount
+	if ai_hp <= 0.0:
+		ai_hp = 0.0
+		if ai_search_light != null:
+			ai_search_light.visible = false
+		trigger_engine_fail()
+		if main != null and main.hud != null:
+			main.hud.show_toast("경찰 헬기 격추! 추락 중", 2.2)
+
+
+func ai_aim_searchlight(target_pos: Vector3) -> void:
+	if ai_search_light == null or not ai_search_light.visible:
+		return
+	var from: Vector3 = ai_search_light.global_position
+	if from.distance_to(target_pos) > 0.5:
+		ai_search_light.look_at(target_pos, Vector3.UP)
 
 
 func reset_to_pad() -> void:
@@ -717,6 +842,15 @@ func _process(delta: float) -> void:
 		tilt_node.rotation.x = tilt_pitch
 		tilt_node.rotation.z = tilt_roll
 
+	# v0.9.0 — police chase heli: searchlight tracks the player, red / blue belly beacons alternate
+	if ai_chase:
+		ai_beacon_t += delta
+		var red_on: bool = fposmod(ai_beacon_t / 0.55, 1.0) < 0.5
+		if ai_beacon_red != null and ai_beacon_blue != null:
+			ai_beacon_red.emission_energy_multiplier = 3.4 if red_on else 0.08
+			ai_beacon_blue.emission_energy_multiplier = 0.08 if red_on else 3.4
+		if ai_search_light != null and ai_search_light.visible and state == State.FLYING and main != null and main.player != null:
+			ai_aim_searchlight(main.player.global_position + Vector3(0.0, 0.8, 0.0))
 	# explosion flash decay
 	if flash_energy > 0.0:
 		flash_energy = maxf(0.0, flash_energy - delta * 18.0)

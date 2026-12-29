@@ -1,6 +1,7 @@
 extends RefCounted
 # Shared realistic-PBR gloss tuning for imported car GLBs (GL Compatibility friendly).
-#  - paint: glossy clear-coat feel — v0.7.0: softened metallic (0.42) + roughness 0.26-0.40 and a guaranteed
+#  - paint: v0.9.0 REAL clear-coat layer (clearcoat_enabled, clearcoat 0.92, clearcoat_roughness 0.08) over
+#    softened metallic (0.42) + roughness 0.28-0.38 and a guaranteed
 #    minimum body brightness so dark-navy / black cars read as painted metal with HDRI sky reflections instead of
 #    a #000000 silhouette (real-device 6058 / 6061)
 #  - glass: dark & glossy (roughness 0.06, metallic 0.6)
@@ -44,8 +45,13 @@ static func apply(inst: Node3D, tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void
 					mat.roughness = 0.18
 					mat.metallic = 0.80
 				elif nm.contains("paint"):
-					mat.roughness = clampf(mat.roughness, 0.26, 0.40)
+					mat.roughness = clampf(mat.roughness, 0.28, 0.38)
 					mat.metallic = 0.42
+					# v0.9.0 — automotive clear-coat: a glossy lacquer layer over the base paint makes the
+					# sky, golden-hour sun and city / reflection-probe surroundings glint like glass.
+					mat.clearcoat_enabled = true
+					mat.clearcoat = 0.92
+					mat.clearcoat_roughness = 0.08
 					if tint.a > 0.0 and (nm == "paint" or nm == "paint_body"):
 						mat.albedo_color = _lift_dark(tint)   # v0.7.0 realistic palette swap
 					else:
@@ -53,13 +59,22 @@ static func apply(inst: Node3D, tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void
 				elif nm.contains("trim_gloss"):
 					mat.roughness = 0.14
 					mat.metallic = 0.30
+					mat.clearcoat_enabled = true
+					mat.clearcoat = 0.60
+					mat.clearcoat_roughness = 0.10
 				elif sm.albedo_texture != null:
-					# single-textured body (ambulance / truck / motorhome …): moderate gloss
+					# single-textured body (ambulance / truck / motorhome …): moderate gloss + light clear-coat
 					mat.roughness = 0.34
 					mat.metallic = 0.30
+					mat.clearcoat_enabled = true
+					mat.clearcoat = 0.55
+					mat.clearcoat_roughness = 0.12
 				else:
 					mat.roughness = 0.34
 					mat.metallic = 0.30
 					mat.albedo_color = _lift_dark(mat.albedo_color)
+					mat.clearcoat_enabled = true
+					mat.clearcoat = 0.55
+					mat.clearcoat_roughness = 0.12
 				mat.metallic_specular = 0.55
 				mi.set_surface_override_material(s, mat)

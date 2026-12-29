@@ -260,6 +260,8 @@ var lights_root: Node3D
 var world_body: StaticBody3D
 
 var mat_asphalt: StandardMaterial3D
+# v0.9.0 — light ReflectionProbes (downtown plaza / HELLO MALL front / beach road) for clear-coat & glass reflections
+var reflection_probes: Array = []
 var mat_pavers: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
 var mat_grass: StandardMaterial3D
@@ -378,6 +380,10 @@ func build() -> void:
 	_build_occluders()
 	_build_blob_shadows()
 	_post_optimize_culling()
+	# v0.9.0 — 3 light box-projected ReflectionProbes (UPDATE_ONCE) over the downtown plaza, HELLO MALL front and
+	# the beach road: car clear-coat / glass pick up nearby buildings + sky. Placed AFTER culling so the cull
+	# pass never removes the probe node itself.
+	_build_reflection_probes()
 
 
 # ---------------------------------------------------------------------------
@@ -420,7 +426,8 @@ func _build_materials() -> void:
 	#   * normal_scale 1.1-1.25 -> 0.40-0.45 (far-distance normal shimmer on motion was the 6058 jaggies)
 	#   * tile scale relaxed (5 m asphalt -> 6.2 m, pavers 3.2 m -> 4.2 m, grass 4.5 m -> 5.5 m)
 	#   * grass-albedo.jpg is the hue-shifted fresh emerald turf (tools/make_grass_green.py, mean sRGB 74/164/50)
-	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.72, 0.73, 0.76), 0.16, "asphalt-normal.jpg", 0.95, 0.0, "asphalt-rough.jpg", 0.42)
+	# v0.9.0 — calmer, less saturated asphalt (neutral cool-grey) so the golden-hour light reads cleanly
+	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.66, 0.672, 0.69), 0.16, "asphalt-normal.jpg", 0.95, 0.0, "asphalt-rough.jpg", 0.42)
 	mat_asphalt.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	mat_asphalt.metallic_specular = 0.55
 	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.84, 0.83, 0.80), 0.24, "pavers-normal.jpg", 0.95, 0.0, "pavers-rough.jpg", 0.42)
@@ -4090,6 +4097,45 @@ func _build_v060_street_details() -> void:
 # ===========================================================================
 # v0.7.0 — occlusion culling, contact blob shadows, distance/shadow culling
 # ===========================================================================
+
+
+# ---------------------------------------------------------------------------
+# v0.9.0 — ReflectionProbes (Forward Mobile / Vulkan)
+# ---------------------------------------------------------------------------
+# Three lightweight box-projected probes rendered ONCE (UPDATE_ONCE, shadows off) at load. They sit over
+# the three places the user drives most: the downtown fountain plaza before the glass tower, the HELLO MALL
+# front plaza, and the beach road / boardwalk. Any clear-coat car body, glass window or glossy trim inside
+# a probe box reflects the nearby buildings + golden-hour sky in real time (the HDRI sky stays the fallback
+# outside the boxes). No per-frame cost: 3 probes × 6 faces rendered a single time.
+const PROBE_DEFS := [
+	{"name": "ProbeDowntownPlaza", "kind": "downtown_plaza", "pos": Vector3(0.0, 10.0, -26.0), "size": Vector3(92.0, 40.0, 78.0)},
+	{"name": "ProbeHelloMallFront", "kind": "hello_mall_front", "pos": Vector3(-70.0, 10.0, -22.0), "size": Vector3(86.0, 38.0, 72.0)},
+	{"name": "ProbeBeachRoad", "kind": "beach_road", "pos": Vector3(0.0, 9.0, 296.0), "size": Vector3(260.0, 34.0, 104.0)},
+]
+
+
+func _build_reflection_probes() -> void:
+	reflection_probes.clear()
+	var root := Node3D.new()
+	root.name = "ReflectionProbes"
+	add_child(root)
+	for d in PROBE_DEFS:
+		var probe := ReflectionProbe.new()
+		probe.name = String(d["name"])
+		probe.position = d["pos"]
+		probe.size = d["size"]
+		probe.origin_offset = Vector3(0.0, 1.5, 0.0)
+		probe.box_projection = true
+		probe.interior = false
+		probe.enable_shadows = false
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.intensity = 1.0
+		probe.max_distance = 120.0
+		probe.cull_mask = 0xFFFFF
+		probe.set_meta("probe_kind", String(d["kind"]))
+		root.add_child(probe)
+		reflection_probes.append(probe)
+
 
 func _build_occluders() -> void:
 	# BoxOccluder3D behind every sizeable building (core landmarks, HELLO MALL, outer districts, skyline ring).

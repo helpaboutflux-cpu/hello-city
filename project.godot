@@ -6,9 +6,9 @@ config_version=5
 [application]
 
 config/name="Hello City"
-config/description="Hello City v0.8.0 — 840 m open-world city sandbox. Walk-in building interiors with transparent glass fronts: hospital emergency lobby (reception, waiting chairs, info desk, red cross), HELLO MALL 2-storey atrium (mezzanine, twin escalators, food court, clothing racks, kiosk, warm ceiling lights), museum exhibition hall (dinosaur skeleton display, modern art, frames, rope stanchions, spotlights), apartment 101 lobby (elevators, mailboxes, intercom) and a 101 model house (living room, kitchen island, bedroom, floor-to-ceiling balcony glass over the city + HDRI sky). Walk straight through the open automatic door or press E (들어가기 / 나가기); indoor camera arm, 12 interior lamps, minimap/big-map interior icons, enterable buildings occluders pulled back. Interior-mapping GLES3 shader on 96 facade windows of the 4 apartment towers, 84 tall outer buildings and 3 downtown icons (parallax rooms, warm lit at night). Light sky-blue day sky (no deep navy zenith) with untouched clouds, overpass low-ramp pier hazard-band fix (no yellow/black sheet over the road), soft fBm smoke puffs and round glow textures for every vehicle/helicopter smoke, fire and explosion particle, 51 low-poly citizens with 105 m visibility culling spread through every district and interior. A Tomorrow Games production."
+config/description="Hello City v0.9.0 — 840 m open-world city sandbox on the Godot 4.3 Forward Mobile (Vulkan) renderer. Golden-hour day lighting: low warm ivory-gold sun (pitch -24 deg) against a shadowless cool sky-blue fill light, softer depth fog, calm desaturated asphalt, light sky-blue HDRI day sky kept from v0.8.0 (no navy). Automotive clear-coat paint (clearcoat 0.92 / roughness 0.08) on every vehicle plus 3 box-projected UPDATE_ONCE ReflectionProbes (downtown plaza, HELLO MALL front, beach road). Wanted-star-scaled police pursuit: 1-2 patrol cars + 2-3 officers at 1-2 stars, 4-6 patrol cars/SUVs + 4-6 officers + roadblocks across the road ahead at 3-4 stars, 8 cars + a shootable searchlight police helicopter circling overhead at 5 stars; siren wail loop, v0.7.0 destruction/explosion reuse, natural stand-down and cleanup at wanted 0. Walk-in interiors, interior-mapping windows (96 panels), soft smoke particles, 51 citizens, HDRI sky cycle and 75-check headless selftest. A Tomorrow Games production."
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.3", "GL Compatibility")
+config/features=PackedStringArray("4.3", "Mobile")
 boot_splash/bg_color=Color(0.0705882, 0.101961, 0.168627, 1)
 config/icon="res://icon.svg"
 
@@ -33,8 +33,8 @@ common/physics_ticks_per_second=60
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
 textures/default_filters/anisotropic_filtering_level=4
 textures/default_filters/use_nearest_mipmap_filter=false

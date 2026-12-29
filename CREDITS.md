@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.8.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.9.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -193,6 +193,20 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   mint unit models are scaled to a target real height per landmark. All tevy buildings keep their self-emissive
   window/lamp materials (day energy 0 → night ×1.15); mint buildings use the procedural facade window quads.
 
+
+## v0.9.0 additions
+
+### Original procedural assets (made in-repo, no external downloads)
+- `assets/audio/siren.wav` — 3.60 s phase-locked police siren wail loop (640 ↔ 1320 Hz, two 1.8 s wails),
+  synthesised by `tools/gen_audio.py` (`siren()`), 16-bit mono 22,050 Hz, 158,804 bytes. No samples used.
+- `scripts/police_chase.gd` (wanted-star pursuit director, procedural roadblock barrier boxes, original) and the
+  AI-chase mode / searchlight / belly beacons / `take_damage` added to `scripts/helicopter.gd` (original).
+- ReflectionProbe nodes and the clear-coat StandardMaterial3D properties are engine settings — no assets.
+
+### Third-party
+- No new third-party models, textures or audio were downloaded for v0.9.0. The police SUVs / patrol sedans used by
+  the chase reuse the existing CC0 tevy.dev GLBs already listed above (`tevy_offroad_4x4.glb`, `tevy_sedan.glb`,
+  `police_patrol_tevy.glb`, `helicopter_light.glb`).
 
 ## v0.8.0 additions
 

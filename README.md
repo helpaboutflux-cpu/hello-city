@@ -1,4 +1,4 @@
-# Hello City — v0.8.0
+# Hello City — v0.9.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,47 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.8.0` → `HelloCity-v0.8.0.apk` (versionCode 9)
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.9.0` → `HelloCity-v0.9.0.apk` (versionCode 10)
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.8.0 — 실내 진입 · 투명 창문 · 인테리어 매핑 · 맑은 하늘색 · 6068 수정 · 부드러운 연기 · 51 시민
+## What's new in v0.9.0 — Forward Mobile (Vulkan) · 골든아워 조명 · 클리어코트·반사 프로브 · 수배 별 단계별 경찰 추격전
+
+> User request: **"🚨 Hello City v0.9.0 Vulkan·골든아워·경찰추격전"** — ① `Godot Mobile (Vulkan)` 렌더러 시험 전환 ② 골든아워 조명(레퍼런스 6071)·차체 클리어코트 광택·`ReflectionProbe`·차분한 원거리 공기감 ③ *"수배가 되면 경찰차나 경찰이나 막 엄청많이 따라와될거같아"* — 수배 ★1–2 / ★3–4 / ★5 단계별 대규모 경찰 추격전.
+
+### 1) Forward Mobile (Vulkan) renderer (`project.godot`)
+- `rendering/renderer/rendering_method = "mobile"` and `rendering_method.mobile = "mobile"`, feature tag **`"Mobile"`** (was `gl_compatibility` / `"GL Compatibility"`). The Android arm64 export uses the Godot 4.3 mobile renderer (Vulkan) — same export template, same CI steps.
+- All custom shaders (`interior_mapping.gdshader` — 96-panel facade MultiMesh, `tree_wind.gdshader`, `sky_shader.gdshader` fallback), the HDRI `PanoramaSkyMaterial` sky and every `StandardMaterial3D` FX material parse/load cleanly with the mobile renderer selected. Headless `--import`, the 75-check self-test and the signed export succeed (CI run `<RUN_ID>`).
+- **Honest limit**: headless Godot only parses shader source; real Vulkan GPU driver compilation, first boot and 60 fps on the Galaxy S26 are **not** measurable in CI and still need a device check.
+
+### 2) Golden-hour lighting + clear-coat + ReflectionProbes (reference 6071)
+- **Low warm sun vs cool sky fill** (`scripts/environment_controller.gd`, day preset): sun pitch −49° → **−24°**, azimuth 150°, sun colour `(1.00, 0.84, 0.62)` (warm ivory-gold), energy 1.15 → **1.42**. New shadowless cool fill `DirectionalLight3D` `"SkyFill"` from the opposite side: colour `(0.46, 0.64, 1.00)`, energy **0.34** (~4.2 : 1 key/fill) → warm sunlit faces, cool blue shaded faces. Sunset gets a faint violet fill (0.14), night 0.
+- **Day sky kept**: the v0.8.0 light sky-blue HDRI (`sky_day.hdr`, `dark_navy 0 %`) and `sky_energy 1.05` / `exposure 0.80` are untouched (T53 still enforces `dark_navy < 2 %`). Ambient energy 0.78 → 0.64 so the warm key reads.
+- **Softer distance air · calmer asphalt**: day fog colour `(0.80, 0.86, 0.94)`, density 0.32 → **0.24**, begin 120 → **95 m**, end 780 → **860 m**; asphalt albedo `(0.72, 0.73, 0.76)` → **`(0.66, 0.672, 0.69)`** (HSV saturation ≈ 4.3 %, neutral cool grey).
+- **Clear-coat car paint** (`scripts/car_materials.gd`): every `paint` / `paint_body` surface now has `clearcoat_enabled = true`, `clearcoat = 0.92`, `clearcoat_roughness = 0.08` over roughness 0.28–0.38 and metallic 0.42 (gloss trim 0.60 / textured bodies 0.55). **155 / 155 paint surfaces** pass in T73.
+- **3 ReflectionProbes** (`world_builder.gd` → `ReflectionProbes`): downtown fountain plaza `(0, 10, −26)` 92×40×78 m · HELLO MALL front `(−70, 10, −22)` 86×38×72 m · beach road `(0, 9, 296)` 260×34×104 m. `box_projection = true`, `update_mode = UPDATE_ONCE`, shadows OFF, `intensity 1.0`, `max_distance 120 m` — rendered once at load, no per-frame cost. Clear-coat bodies, glass and glossy trim reflect nearby buildings + the golden-hour sky inside each box; the HDRI sky stays the fallback outside.
+
+### 3) Wanted-star police pursuit — GTA style (`scripts/police_chase.gd`, new)
+| Wanted | Patrol cars / SUV | Foot officers | Roadblock | Helicopter |
+|---|---|---|---|---|
+| ★1 | 1 patrol | 2 | — | — |
+| ★2 | 2 patrol | 3 | — | — |
+| ★3 | 4 (patrol + SUV mix) | 4 | 1 | — |
+| ★4 | 6 (patrol + SUV mix) | 6 | 2 | — |
+| ★5 | 8 (patrol + SUV mix) | 6 | 2 | 1 police helicopter |
+
+- **Chase cars** are ordinary `Vehicle` instances driven by a small `ChaseDriver` (throttle + steer AI, 1.1 s stuck-reverse recovery, max ~22.5 m/s). They use the existing SAT OBB vehicle collisions, knock-back, rollover, glass shatter, smoke → fire → fuse → explosion pipeline and hitting people adds wanted; destroyed chase cars count as wrecks and are replaced while still wanted. ★3+ mixes in white police SUVs (`tevy_offroad_4x4.glb`) and patrol sedans (`tevy_sedan.glb`) — all with the pulsing red/blue roof light bar.
+- **Siren**: new procedural 3.6 s siren wail loop (`assets/audio/siren.wav`, 640 ↔ 1320 Hz, phase-locked, `tools/gen_audio.py`) — plays only while wanted > 0 and scales −28 → −7 dB with the nearest unit's distance (sound manager 13 WAVs / 4 loops; T38).
+- **Roadblocks (★3+)**: placed on the nearest real road ~58–142 m ahead of the player's travel direction — **3 parked patrol cars** side by side across the carriageway (solid SAT OBB obstacle for the player's car) + **10 striped yellow/black barricade slats**. Removed when passed (> 210 m) or when below ★3. The second roadblock keeps ≥ 26 m from the first.
+- **★5 helicopter** (`helicopter.gd` → `enable_ai_chase()`): orbits 30 m around the player at +40 m altitude, blue-white searchlight tracking the player, alternating red/blue belly beacons, on the police collision layer (4) so the player's aiming ray hits it — 3 bullets (34 dmg each) → engine fail → crash explosion (a replacement can be dispatched while still ★5). `take_damage()`, `ai_hp`, `ai_chase` added without touching the two parked helicopters.
+- **Stand-down & cleanup**: wanted 0 → drivers pull over (`handbrake`), officers go back to PATROL, roadblocks are removed at 2 s, the helicopter flies away and is freed at 4 s, any unit farther than 70 m is freed on the next tick and the remaining cars after a 10 s grace. Hard caps (8 chase cars, 6 roadblock cars, 6 officers, 1 heli) and far-straggler reaping (260 m cars / 110 m officers / 210 m roadblocks) keep the frame budget at the baseline. Player death or `clear_wanted()` wipes every spawned unit at once (T75: vehicles 32 → 32, officers 4 → 4).
+- The director is paused during the selftest except T74/T75 (`chase.test_active = true`) so the T1–T70 checks stay deterministic.
+
+### Self-test (v0.9.0)
+- Headless: **75 checks** T1–T75 — new **T71** Forward Mobile renderer + shader parse, **T72** golden-hour warm sun / cool fill / soft fog / calm asphalt with the day sky untouched, **T73** 155/155 clear-coat paints + 3 ReflectionProbes, **T74** ★2 → ★4 → ★5 escalation (cars, SUV, officers, roadblock ahead on road, helicopter airborne with searchlight on the police layer), **T75** siren, helicopter shoot-down (damage → ENGINE_FAIL → crash), chase-car damage → explosion reuse, wanted-0 stand-down + far cleanup + baseline restored. T38 now checks 13 WAVs / 4 loops including siren.
+- Render budget: unchanged baseline (ReflectionProbes add no MeshInstances; chase units exist only while wanted > 0).
+- **Not measurable headless**: Galaxy S26 Vulkan first boot, real-GPU shader compile, 60 fps with a ★5 chase, actual clear-coat / reflection-probe visuals, siren volume.
+
+## What was new in v0.8.0 — 실내 진입 · 투명 창문 · 인테리어 매핑 · 맑은 하늘색 · 6068 수정 · 부드러운 연기 · 51 시민
 
 > User request: **"🏢 실내 진입 · 투명 창문 · 인테리어 매핑(병원·쇼핑몰·박물관·아파트)"** + real-device Galaxy S26 feedback 6068:
 > *"하늘에 진한 남색은 빼줘 그냥 하늘색으로만"*, *"화면 중앙을 가로막은 검은/노란 거대 구조물 + 차량/카메라 끼임 버그"*, *"연기가 사각형이네"*, *"Npc를 좀 곳곳에 배치해줘"*.

@@ -316,6 +316,35 @@ def explosion():
 
 
 
+def siren():
+    """v0.9.0 — police siren wail loop (3.6 s = 2 x 1.8 s wails, 620 <-> 1320 Hz, phase-locked for a seamless loop)."""
+    dur = 3.6
+    n = int(SR * dur)
+    wail = 1.8
+
+    def render(scale):
+        out = []
+        phase = 0.0
+        for i in range(n):
+            t = i / SR
+            u = (t % wail) / wail
+            sweep = u * 2.0 if u < 0.5 else (1.0 - u) * 2.0
+            sweep = sweep * sweep * (3.0 - 2.0 * sweep)
+            f = (640.0 + 680.0 * sweep) * scale
+            phase += 2.0 * math.pi * f / SR
+            y = math.sin(phase) + 0.42 * math.sin(2.0 * phase) + 0.20 * math.sin(3.0 * phase)
+            env = 0.62 + 0.38 * math.sin(math.pi * u)
+            out.append(y * env)
+        return out, phase
+
+    # lock the accumulated phase to a whole number of cycles -> no click at the loop seam
+    out, total_phase = render(1.0)
+    cycles = max(1.0, round(total_phase / (2.0 * math.pi)))
+    scale = cycles * 2.0 * math.pi / total_phase
+    out, _ = render(scale)
+    return out
+
+
 def main():
     write_wav("footstep", footstep())
     write_wav("gunshot", gunshot())
@@ -330,6 +359,7 @@ def main():
     write_wav("crash", crash())
     write_wav("glass_break", glass_break())
     write_wav("explosion", explosion())
+    write_wav("siren", siren())
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith(".wav"))
     print(f"TOTAL {total:,} bytes ({total / 1024:.1f} KiB)")
 
