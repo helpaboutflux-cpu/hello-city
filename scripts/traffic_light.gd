@@ -28,58 +28,98 @@ var heads: Array = []             # [{axis, mats: {red/yellow/green: StandardMat
 var state_x: String = "green"
 var state_z: String = "red"
 var name_label: String = ""
+var lamp_mat: StandardMaterial3D
 
 
 func setup(p_center: Vector2, x_min: float, x_max: float, z_min: float, z_max: float, masts: Array) -> void:
 	center = p_center
 	box = Rect2(x_min, z_min, x_max - x_min, z_max - z_min)
 	name = "TrafficSignal_%d_%d" % [int(round(center.x)), int(round(center.y))]
-	# masts: [{pos: Vector3, axis: "x"|"z"}]
+	if lamp_mat == null:
+		lamp_mat = StandardMaterial3D.new()
+		lamp_mat.albedo_color = Color(0.93, 0.92, 0.86)
+		lamp_mat.emission_enabled = true
+		lamp_mat.emission = Color(1.0, 0.87, 0.66)
+		lamp_mat.emission_energy_multiplier = 0.0
+		lamp_mat.roughness = 0.35
+	# masts: [{pos: Vector3 (pole base on sidewalk), axis: "x"|"z", arm: Vector3 (horizontal, toward the road), face: Vector3 (which way the lamps look)}]
 	for m in masts:
-		_build_mast(m["pos"], String(m["axis"]))
+		_build_mast(m["pos"], String(m["axis"]), m.get("arm", Vector3(0.0, 0.0, 1.0)), m.get("face", Vector3(0.0, 0.0, 1.0)))
 	_apply_lamps(true)
 
 
-func _build_mast(pos: Vector3, axis: String) -> void:
+func set_night(f: float) -> void:
+	# integrated LED street lamp on the same pole: off by day, warm at sunset / night
+	if lamp_mat != null:
+		lamp_mat.emission_energy_multiplier = 3.0 * clampf((f - 0.08) / 0.92, 0.0, 1.0)
+
+
+func _build_mast(pos: Vector3, axis: String, arm: Vector3, face: Vector3) -> void:
+	# v0.6.0 Korean integrated signal + street-light pole:
+	#   sidewalk pole (6.4 m) -> horizontal cantilever arm over the carriageway (5.4 m) ->
+	#   horizontal black housing with RED · YELLOW · GREEN lenses (visors) facing approaching traffic ->
+	#   shorter street-lamp arm at 7.5 m with a warm LED head (night-linked).
+	var A: Vector3 = arm.normalized()
+	var zaxis: Vector3 = A.cross(Vector3.UP).normalized()
+	var fsign: float = 1.0 if face.normalized().dot(zaxis) >= 0.0 else -1.0
 	var root := Node3D.new()
-	root.position = pos
+	root.name = "Mast_" + axis
+	root.transform = Transform3D(Basis(A, Vector3.UP, zaxis), pos)
 	add_child(root)
-	var pole := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.09
-	cyl.bottom_radius = 0.12
-	cyl.height = 3.3
-	cyl.radial_segments = 10
-	pole.mesh = cyl
 	var pole_mat := StandardMaterial3D.new()
-	pole_mat.albedo_color = Color(0.11, 0.13, 0.16)
+	pole_mat.albedo_color = Color(0.13, 0.15, 0.18)
 	pole_mat.roughness = 0.55
-	pole_mat.metallic = 0.5
-	pole.material_override = pole_mat
-	pole.position = Vector3(0.0, 1.65, 0.0)
-	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(pole)
-
-	var housing := MeshInstance3D.new()
+	pole_mat.metallic = 0.45
+	var housing_mat := StandardMaterial3D.new()
+	housing_mat.albedo_color = Color(0.08, 0.09, 0.11)
+	housing_mat.roughness = 0.6
+	var ARM_LEN := 5.4
+	# v0.6.0 perf: all rigid dark parts of one mast are merged into 2 ArrayMesh surfaces (body + housing)
+	var st_body := SurfaceTool.new()
+	st_body.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_house := SurfaceTool.new()
+	st_house.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# --- vertical pole + base collar (stands on the sidewalk) ---
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.11
+	cyl.bottom_radius = 0.16
+	cyl.height = 6.4
+	cyl.radial_segments = 12
+	st_body.append_from(cyl, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 3.2, 0.0)))
+	var ccyl := CylinderMesh.new()
+	ccyl.top_radius = 0.21
+	ccyl.bottom_radius = 0.26
+	ccyl.height = 0.30
+	ccyl.radial_segments = 12
+	st_body.append_from(ccyl, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.15, 0.0)))
+	# --- horizontal cantilever arm over the road at 5.5 m + brace ---
+	var abox := BoxMesh.new()
+	abox.size = Vector3(ARM_LEN, 0.15, 0.15)
+	st_body.append_from(abox, 0, Transform3D(Basis.IDENTITY, Vector3(ARM_LEN * 0.5, 5.5, 0.0)))
+	var bbox := BoxMesh.new()
+	bbox.size = Vector3(2.3, 0.08, 0.08)
+	st_body.append_from(bbox, 0, Transform3D(Basis(Vector3(0, 0, 1), deg_to_rad(27.0)), Vector3(0.95, 6.03, 0.0)))
+	# --- horizontal 3-lamp housing hanging at the arm tip ---
+	var hx: float = ARM_LEN - 0.35
+	var hy := 5.02
+	var gb := BoxMesh.new()
+	gb.size = Vector3(0.14, 0.46, 0.14)
+	st_house.append_from(gb, 0, Transform3D(Basis.IDENTITY, Vector3(hx, 5.28, 0.0)))
 	var hb := BoxMesh.new()
-	hb.size = Vector3(0.46, 1.12, 0.18)
-	housing.mesh = hb
-	var hmat := StandardMaterial3D.new()
-	hmat.albedo_color = Color(0.10, 0.11, 0.13)
-	hmat.roughness = 0.6
-	housing.material_override = hmat
-	housing.position = Vector3(0.0, 3.55, 0.0)
-	housing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(housing)
-
+	hb.size = Vector3(1.56, 0.48, 0.26)
+	st_house.append_from(hb, 0, Transform3D(Basis.IDENTITY, Vector3(hx, hy, 0.0)))
 	var mats := {}
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.135
-	sphere.height = 0.27
-	sphere.radial_segments = 10
-	sphere.rings = 5
-	var ys := {"red": 0.36, "yellow": 0.0, "green": -0.36}
-	for cname in ["red", "yellow", "green"]:
+	var lens := CylinderMesh.new()
+	lens.top_radius = 0.165
+	lens.bottom_radius = 0.165
+	lens.height = 0.05
+	lens.radial_segments = 14
+	var visor := BoxMesh.new()
+	visor.size = Vector3(0.38, 0.035, 0.24)
+	var order := [["red", -0.50], ["yellow", 0.0], ["green", 0.50]]
+	for pair in order:
+		var cname: String = String(pair[0])
+		var lx: float = hx + float(pair[1])
 		var km: StandardMaterial3D = StandardMaterial3D.new()
 		km.albedo_color = LAMP_COLORS[cname].darkened(0.25)
 		km.emission_enabled = true
@@ -87,13 +127,42 @@ func _build_mast(pos: Vector3, axis: String) -> void:
 		km.emission_energy_multiplier = DIM_ENERGY
 		km.roughness = 0.35
 		var mi := MeshInstance3D.new()
-		mi.mesh = sphere
+		mi.mesh = lens
 		mi.material_override = km
-		mi.position = Vector3(0.0, 3.55 + float(ys[cname]), 0.0)
+		mi.position = Vector3(lx, hy, fsign * 0.135)
+		mi.rotation.x = PI * 0.5
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
+		st_house.append_from(visor, 0, Transform3D(Basis.IDENTITY, Vector3(lx, hy + 0.205, fsign * 0.175)))
 		mats[cname] = km
 	heads.append({"axis": axis, "mats": mats})
+	# --- integrated street-lamp arm ---
+	var lbox := BoxMesh.new()
+	lbox.size = Vector3(2.6, 0.11, 0.11)
+	st_body.append_from(lbox, 0, Transform3D(Basis.IDENTITY, Vector3(1.3, 7.5, 0.0)))
+	# vertical finial
+	var tcyl := CylinderMesh.new()
+	tcyl.top_radius = 0.02
+	tcyl.bottom_radius = 0.11
+	tcyl.height = 0.55
+	tcyl.radial_segments = 8
+	st_body.append_from(tcyl, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 6.75, 0.0)))
+	var body_mi := MeshInstance3D.new()
+	body_mi.mesh = st_body.commit()
+	body_mi.material_override = pole_mat
+	root.add_child(body_mi)
+	var house_mi := MeshInstance3D.new()
+	house_mi.mesh = st_house.commit()
+	house_mi.material_override = housing_mat
+	root.add_child(house_mi)
+	# --- warm LED head at 7.5 m ---
+	var head := MeshInstance3D.new()
+	var hdbox := BoxMesh.new()
+	hdbox.size = Vector3(0.95, 0.11, 0.36)
+	head.mesh = hdbox
+	head.material_override = lamp_mat
+	head.position = Vector3(2.5, 7.47, 0.0)
+	root.add_child(head)
 
 
 func _process(delta: float) -> void:

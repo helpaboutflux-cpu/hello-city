@@ -6,9 +6,9 @@ extends Node
 # `muted` is the single user-facing switch (phone 설정 app + pause overlay).
 
 const AUDIO := "res://assets/audio/"
-const TRACKS := ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap"]
+const TRACKS := ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close"]
 const LOOP_TRACKS := ["engine_loop", "heli_loop", "city_ambient"]
-const ONE_SHOT_TRACKS := ["footstep", "gunshot", "shutter", "ui_tap"]
+const ONE_SHOT_TRACKS := ["footstep", "gunshot", "shutter", "ui_tap", "door_open", "door_close"]
 
 var muted: bool = false
 var streams: Dictionary = {}        # name -> AudioStream
@@ -139,6 +139,14 @@ func play_shutter() -> void:
 
 func play_ui() -> void:
 	play("ui_tap", -12.0, 1.0)
+
+
+func play_door_open() -> void:
+	play("door_open", -5.0, 1.0)
+
+
+func play_door_close() -> void:
+	play("door_close", -3.0, 1.0)
 
 
 func set_engine(active: bool, speed01: float = 0.0) -> void:

@@ -8,6 +8,7 @@ const RigScript = preload("res://scripts/rig_character.gd")
 const LAYER_WORLD := 1
 const LAYER_POLICE := 4
 const LAYER_PLAYER := 8
+const LAYER_CITIZEN := 16
 
 var main
 var rig
@@ -21,6 +22,14 @@ var mouse_aim: bool = false
 var aiming: bool = false
 var driving = null
 var piloting = null
+var enter_pending = null
+var exit_pending: bool = false
+var _enter_seq: int = 0
+var _exit_seq: int = 0
+var _heli_seq: int = 0
+var last_shot_target: Vector3 = Vector3.ZERO
+var last_shot_dir: Vector3 = Vector3.ZERO
+var last_shot_collider: String = ""
 var sprinting: bool = false
 
 var hp: float = 100.0
@@ -106,10 +115,15 @@ func setup(main_node) -> void:
 
 	# Skyfall wind streaks (world-space vertical streaks rushing upward while falling fast)
 	wind_streaks = _make_wind_streaks()
+	# v0.6.0 fix — the mystery white rod at screen centre: the streak particle node lives on cam_pivot
+	# and stayed visible (Godot CPUParticles3D still draws a rest quad) even with emitting=false.
+	# Keep the whole node hidden unless the player is actually falling fast.
+	wind_streaks.visible = false
 	cam_pivot.add_child(wind_streaks)
 
 	# Landing dust puff (one-shot, pre-created — no runtime allocation on landing)
 	landing_dust = _make_dust_puff()
+	landing_dust.visible = false
 	add_child(landing_dust)
 
 
@@ -265,7 +279,7 @@ func _physics_process(delta: float) -> void:
 	var want_interact: bool = Input.is_action_just_pressed("interact")
 	if hud != null and hud.consume_interact():
 		want_interact = true
-	if want_interact and in_vehicle_cooldown <= 0.0 and main != null:
+	if want_interact and in_vehicle_cooldown <= 0.0 and main != null and enter_pending == null and not exit_pending:
 		main.handle_interact(self)
 
 	if piloting != null:
@@ -381,6 +395,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_fall_fov_target = 0.0
 	if wind_streaks != null:
+		wind_streaks.visible = falling
 		wind_streaks.emitting = falling
 
 	# --- Animation ---
@@ -432,6 +447,7 @@ func _on_landed(impact_speed: float) -> void:
 		shake_camera(maxf(0.35, strength * 1.1))
 		if landing_dust != null:
 			landing_dust.global_position = global_position + Vector3(0.0, 0.12, 0.0)
+			landing_dust.visible = true
 			landing_dust.restart()
 			landing_dust.emitting = true
 	if impact_speed > 15.0:
@@ -471,38 +487,94 @@ func _try_step(dir: Vector3) -> void:
 
 
 func _fire() -> void:
+	# v0.6.0 proper third-person shooting:
+	#  1) camera-centre raycast (120 m) → what the crosshair points at = target_point
+	#  2) body snaps to face target_point (never fires sideways/backwards)
+	#  3) muzzle → target_point ballistic raycast (walls block; never shoots through cover)
+	#  4) tracer from the muzzle to the impact point
 	fire_cd = 0.17
 	fire_aim_t = 0.55
 	shots_fired += 1
 	if main != null and main.sound != null:
 		main.sound.play_gunshot()
 	rig.fire()
-	var dir: Vector3
-	if aiming:
-		dir = -cam.global_transform.basis.z
-	else:
-		dir = -global_transform.basis.z
-		dir = (dir + Vector3(0.0, 0.015, 0.0)).normalized()
-	var origin: Vector3 = global_position + Vector3(0.0, 1.42, 0.0) + dir * 0.4
-	var to: Vector3 = origin + dir * 95.0
-	var q := PhysicsRayQueryParameters3D.create(origin, to, LAYER_WORLD | LAYER_POLICE, [get_rid()])
 	var space := get_world_3d().direct_space_state
-	var hit := space.intersect_ray(q)
-	var end := to
+	var cam_origin: Vector3 = cam.global_position
+	var cam_dir: Vector3 = -cam.global_transform.basis.z
+	var cam_q := PhysicsRayQueryParameters3D.create(cam_origin, cam_origin + cam_dir * 120.0, LAYER_WORLD | LAYER_POLICE | LAYER_CITIZEN, [get_rid()])
+	var cam_hit: Dictionary = space.intersect_ray(cam_q)
+	var target_point: Vector3 = (cam_hit["position"] as Vector3) if not cam_hit.is_empty() else (cam_origin + cam_dir * 120.0)
+	last_shot_target = target_point
+	# --- 2) face the target (horizontal) ---
+	var flat: Vector3 = target_point - global_position
+	flat.y = 0.0
+	if flat.length() > 0.25:
+		var face_yaw: float = atan2(-flat.x, -flat.z)
+		rotation.y = face_yaw
+		if not aiming:
+			yaw = face_yaw
+	# --- 3) muzzle → target ballistic ray ---
+	var muzzle: Vector3 = rig.muzzle_world()
+	# when the camera-centre target is very close to the shoulder line, aim slightly past it
+	var aim_dir: Vector3 = (target_point - muzzle)
+	if aim_dir.length() < 0.3:
+		aim_dir = cam_dir
+	aim_dir = aim_dir.normalized()
+	last_shot_dir = aim_dir
+	var far: Vector3 = muzzle + aim_dir * 130.0
+	var q := PhysicsRayQueryParameters3D.create(muzzle, far, LAYER_WORLD | LAYER_POLICE | LAYER_CITIZEN, [get_rid()])
+	var hit: Dictionary = space.intersect_ray(q)
+	var end: Vector3 = far
+	last_shot_collider = ""
 	if not hit.is_empty():
 		end = hit["position"]
 		var col = hit["collider"]
 		if col != null:
+			last_shot_collider = String(col.name)
 			if col.has_method("take_damage"):
 				col.take_damage(34.0, end, self)
 				hits_landed += 1
-			if col.is_in_group("police"):
-				main.add_wanted(1)
-	if main != null:
-		main.spawn_tracer(rig.muzzle_world(), end, Color(1.0, 0.85, 0.5))
+				if main != null and main.hud != null and main.hud.has_method("show_hitmarker"):
+					main.hud.show_hitmarker(false)
+			elif col.has_meta("pedestrian"):
+				var ped = col.get_meta("pedestrian")
+				if ped != null and is_instance_valid(ped) and ped.has_method("take_damage"):
+					ped.take_damage(34.0, end, self)
+					hits_landed += 1
+					if main != null:
+						main.add_wanted(1)
+						if main.hud != null and main.hud.has_method("show_hitmarker"):
+							main.hud.show_hitmarker(true)
+		if main != null:
+			main.spawn_tracer(muzzle, end, Color(1.0, 0.85, 0.5))
 
 
 func _enter_vehicle(veh) -> void:
+	# v0.6.0 — driver door swings open → character hops in → door slams shut
+	if veh == null or driving != null or piloting != null or enter_pending != null:
+		return
+	_enter_seq += 1
+	var seq: int = _enter_seq
+	enter_pending = veh
+	var has_door: bool = veh.has_method("has_driver_door") and veh.has_driver_door()
+	if has_door:
+		veh.open_driver_door()
+		if main != null and main.sound != null:
+			main.sound.play_door_open()
+		await get_tree().create_timer(veh.DOOR_OPEN_SEC * 0.85).timeout
+		if seq != _enter_seq or enter_pending != veh or not is_instance_valid(veh) or dead or driving != null:
+			if enter_pending == veh:
+				enter_pending = null
+			return
+	enter_pending = null
+	_enter_vehicle_commit(veh)
+	if has_door:
+		veh.close_driver_door()
+		if main != null and main.sound != null:
+			main.sound.play_door_close()
+
+
+func _enter_vehicle_commit(veh) -> void:
 	driving = veh
 	_step_t = 0.0
 	veh.set_driver(self)
@@ -519,10 +591,31 @@ func _enter_vehicle(veh) -> void:
 		main.on_player_entered_vehicle(veh)
 
 
-func _exit_vehicle() -> void:
+func _exit_vehicle(instant: bool = false) -> void:
+	# v0.6.0 — door opens → character steps out → door shuts (instant=true for teleports / death)
 	var veh = driving
-	if veh == null:
+	if veh == null or exit_pending:
 		return
+	if instant or dead or not (veh.has_method("has_driver_door") and veh.has_driver_door()):
+		_exit_vehicle_commit(veh)
+		return
+	_exit_seq += 1
+	var seq: int = _exit_seq
+	exit_pending = true
+	veh.open_driver_door()
+	if main != null and main.sound != null:
+		main.sound.play_door_open()
+	await get_tree().create_timer(veh.DOOR_OPEN_SEC * 0.85).timeout
+	exit_pending = false
+	if seq != _exit_seq or driving != veh or not is_instance_valid(veh):
+		return
+	_exit_vehicle_commit(veh)
+	veh.close_driver_door()
+	if main != null and main.sound != null:
+		main.sound.play_door_close()
+
+
+func _exit_vehicle_commit(veh) -> void:
 	var exit_pos: Vector3 = veh.get_exit_position()
 	driving = null
 	veh.clear_driver()
@@ -540,6 +633,30 @@ func _exit_vehicle() -> void:
 
 
 func _enter_helicopter(heli) -> void:
+	if heli == null or piloting != null or driving != null or enter_pending != null:
+		return
+	_heli_seq += 1
+	var seq: int = _heli_seq
+	enter_pending = heli
+	var has_door: bool = heli.has_method("has_driver_door") and heli.has_driver_door()
+	if has_door:
+		heli.open_driver_door()
+		if main != null and main.sound != null:
+			main.sound.play_door_open()
+		await get_tree().create_timer(0.26).timeout
+		if seq != _heli_seq or enter_pending != heli or not is_instance_valid(heli) or dead or piloting != null:
+			if enter_pending == heli:
+				enter_pending = null
+			return
+	enter_pending = null
+	_enter_helicopter_commit(heli)
+	if has_door:
+		heli.close_driver_door()
+		if main != null and main.sound != null:
+			main.sound.play_door_close()
+
+
+func _enter_helicopter_commit(heli) -> void:
 	piloting = heli
 	rig.visible = false
 	rig.aim_target = false
@@ -556,9 +673,30 @@ func _enter_helicopter(heli) -> void:
 		main.on_player_entered_helicopter(heli)
 
 
-func _exit_helicopter(heli) -> void:
-	if heli == null:
+func _exit_helicopter(heli, instant: bool = false) -> void:
+	if heli == null or not piloting:
 		return
+	if not instant:
+		_heli_seq += 1
+		var seq: int = _heli_seq
+		var has_door: bool = heli.has_method("has_driver_door") and heli.has_driver_door()
+		if has_door:
+			heli.open_driver_door()
+			if main != null and main.sound != null:
+				main.sound.play_door_open()
+			await get_tree().create_timer(0.26).timeout
+			if seq != _heli_seq or piloting != heli or not is_instance_valid(heli):
+				return
+		_exit_helicopter_commit(heli)
+		if has_door:
+			heli.close_driver_door()
+			if main != null and main.sound != null:
+				main.sound.play_door_close()
+		return
+	_exit_helicopter_commit(heli)
+
+
+func _exit_helicopter_commit(heli) -> void:
 	var exit_pos: Vector3 = heli.get_exit_position()
 	piloting = null
 	heli.clear_pilot()
@@ -641,8 +779,12 @@ func _die() -> void:
 	dead = true
 	respawn_timer = 1.8
 	hp = 0.0
+	_enter_seq += 1
+	_heli_seq += 1
+	enter_pending = null
+	exit_pending = false
 	if driving != null:
-		_exit_vehicle()
+		_exit_vehicle(true)
 	rig.visible = false
 	collision_layer = 0
 	collision_mask = 0
@@ -677,10 +819,14 @@ func _respawn() -> void:
 func revive_full() -> void:
 	dead = false
 	hp = max_hp
+	_enter_seq += 1
+	_heli_seq += 1
+	enter_pending = null
+	exit_pending = false
 	if piloting != null:
 		return
 	if driving != null:
-		_exit_vehicle()
+		_exit_vehicle(true)
 	global_position = spawn_pos
 	velocity = Vector3.ZERO
 	rotation.y = spawn_yaw

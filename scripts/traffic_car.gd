@@ -25,9 +25,14 @@ var height: float = 1.2
 var overlap_count: int = 0
 
 # v0.4.0: night head/tail lens emission + brake-light brightening (headlight beam pool lives in main)
-var head_mat: StandardMaterial3D
-var tail_mat: StandardMaterial3D
+# v0.6.0: uses the GLB's OWN lamp materials (no added lens boxes) + records the door pivot
+var head_mats: Array = []
+var tail_mats: Array = []
+var door_pivot: Node3D = null
+var door_name: String = ""
 var night_level: float = 0.0
+var model_path_s: String = ""
+var tint_c: Color = Color(0.0, 0.0, 0.0, 0.0)
 var braking: bool = false
 const HEAD_BASE_ENERGY := 2.2
 const TAIL_BASE_ENERGY := 1.25
@@ -37,6 +42,8 @@ const BRAKE_TAIL_ENERGY := 2.0
 func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: float, p_speed: float, start_t: float = 0.0, p_index: int = 0, p_limit_lo: float = 0.0, p_limit_hi: float = 0.0, p_tint: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	main = main_node
 	car_index = p_index
+	model_path_s = model_path
+	tint_c = p_tint
 	axis = p_axis
 	lane = p_lane
 	direction = p_dir
@@ -51,7 +58,7 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 	# Normalize only tiny/huge unit models to 4.6 m; metric tevy.dev models keep their real size
 	# (sedan 4.9 m, van 5.9 m, ambulance 7.3 m, bus 12.4 m).
 	var s: float = 1.0
-	if ab.size.z < 3.0 or ab.size.z > 16.0:
+	if ab.size.z < 3.0 or ab.size.z > 22.0:
 		s = 4.6 / ab.size.z
 	inst.scale = Vector3(s, s, s)
 	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s, -ab.get_center().z * s)
@@ -67,35 +74,9 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		if spin_names.has(String(n.name).to_lower()):
 			wheels.append({"node": n, "base": (n as Node3D).quaternion})
 
-	# head / tail lamp glows — day off, sunset/night on (main pushes night_factor every frame)
-	head_mat = StandardMaterial3D.new()
-	head_mat.albedo_color = Color(0.80, 0.78, 0.70)
-	head_mat.emission_enabled = true
-	head_mat.emission = Color(1.0, 0.92, 0.75)
-	head_mat.emission_energy_multiplier = 0.0
-	tail_mat = StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(0.32, 0.05, 0.04)
-	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(0.95, 0.08, 0.05)
-	tail_mat.emission_energy_multiplier = 0.06
-	# v0.5.0 lens fix: thin small lenses flush INSIDE the AABB bumpers (see vehicle.gd)
-	for sx in [-1.0, 1.0]:
-		var hl := MeshInstance3D.new()
-		var hb := BoxMesh.new()
-		hb.size = Vector3(width * 0.12, height * 0.055, 0.03)
-		hl.mesh = hb
-		hl.material_override = head_mat
-		hl.position = Vector3(sx * width * 0.30, height * 0.36, length * 0.5 - 0.022)
-		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(hl)
-		var tl := MeshInstance3D.new()
-		var tb := BoxMesh.new()
-		tb.size = Vector3(width * 0.12, height * 0.05, 0.03)
-		tl.mesh = tb
-		tl.material_override = tail_mat
-		tl.position = Vector3(sx * width * 0.30, height * 0.42, -length * 0.5 + 0.022)
-		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(tl)
+	# head / tail lamp glows from the model's own lamp materials (day off, sunset/night on)
+	_setup_lamps(inst)
+	_find_door_pivot(inst)
 
 	# orientation: model forward is +Z
 	if axis == "x":
@@ -118,6 +99,67 @@ func setup(main_node, model_path: String, p_axis: String, p_lane: float, p_dir: 
 		global_position = Vector3(lane, 0.05, z)
 
 
+func _setup_lamps(inst: Node3D) -> void:
+	head_mats.clear()
+	tail_mats.clear()
+	var seen := {}
+	var head_keys := ["light_front", "headlamp", "head_lamp", "headlight", "head_light", "fog_lamp", "lens_clear", "lamp_white"]
+	var tail_keys := ["light_rear", "tail_lamp", "taillight", "tail_light", "lamp_red", "rear_light", "brake_lamp", "brake_light", "lens_red", "stop_lamp"]
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if not (mat is StandardMaterial3D):
+				continue
+			var id: int = mat.get_instance_id()
+			if seen.has(id):
+				continue
+			var nm: String = String((mat as StandardMaterial3D).resource_name).to_lower()
+			var is_head := false
+			var is_tail := false
+			for k in head_keys:
+				if nm.contains(k):
+					is_head = true
+			for k in tail_keys:
+				if nm.contains(k):
+					is_tail = true
+			if not is_head and not is_tail and (nm == "lamp" or nm.begins_with("lamp_")) and not nm.contains("housing") and not nm.contains("amber") and not nm.contains("beacon") and not nm.contains("red") and not nm.contains("disc") and not nm.contains("reverse"):
+				is_head = true
+			if not is_head and not is_tail:
+				continue
+			seen[id] = true
+			var sm: StandardMaterial3D = mat as StandardMaterial3D
+			sm.emission_enabled = true
+			if is_head:
+				sm.emission = Color(1.0, 0.93, 0.78)
+				sm.emission_energy_multiplier = 0.0
+				head_mats.append({"mat": sm, "base": 1.0})
+			else:
+				sm.emission = Color(0.95, 0.10, 0.06)
+				sm.emission_energy_multiplier = 0.05
+				tail_mats.append({"mat": sm, "base": 1.0})
+
+
+func _find_door_pivot(inst: Node3D) -> void:
+	door_pivot = null
+	door_name = ""
+	var cands := ["door_fl", "door_l", "door_cab", "door"]
+	var all_nodes: Array = inst.find_children("*", "Node3D", true, false)
+	for want in cands:
+		for n in all_nodes:
+			var nn: Node3D = n
+			if String(nn.name).to_lower() == want and nn.get_child_count() > 0:
+				door_pivot = nn
+				door_name = String(nn.name)
+				break
+		if door_pivot != null:
+			break
+
+
 func _fwd() -> Vector3:
 	return global_transform.basis.z.normalized()
 
@@ -135,22 +177,29 @@ func set_light_night(level: float) -> void:
 
 
 func _update_lamp_emission() -> void:
-	if head_mat == null or tail_mat == null:
-		return
 	var on: float = clampf((night_level - 0.08) / 0.92, 0.0, 1.0)
-	head_mat.emission_energy_multiplier = HEAD_BASE_ENERGY * on
-	var te: float = 0.06 + TAIL_BASE_ENERGY * on
+	var he: float = HEAD_BASE_ENERGY * on
+	var te: float = 0.05 + TAIL_BASE_ENERGY * on
 	if braking:
 		te = maxf(te, BRAKE_TAIL_ENERGY)
-	tail_mat.emission_energy_multiplier = te
+	for r in head_mats:
+		((r as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier = he
+	for r in tail_mats:
+		((r as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier = te
 
 
 func head_emission() -> float:
-	return head_mat.emission_energy_multiplier if head_mat != null else 0.0
+	var e := 0.0
+	for r in head_mats:
+		e = maxf(e, ((r as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	return e
 
 
 func tail_emission() -> float:
-	return tail_mat.emission_energy_multiplier if tail_mat != null else 0.0
+	var e := 0.0
+	for r in tail_mats:
+		e = maxf(e, ((r as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	return e
 
 
 func headlight_local_xform(side: float) -> Transform3D:

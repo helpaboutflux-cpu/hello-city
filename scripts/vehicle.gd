@@ -27,11 +27,24 @@ var model_root: Node3D
 # v0.4.0 lighting: lens emission follows day 0 -> sunset/night on, tail brightens when braking,
 # police light bars alternate red/blue. Headlight SpotLight3D beams live in main's shared 8-light pool.
 var model_path: String = ""
-var head_mat: StandardMaterial3D
-var tail_mat: StandardMaterial3D
-var head_lenses: Array = []
-var tail_lenses: Array = []
+# v0.6.0: NO added lens boxes — the GLB's own lamp materials (head / tail / brake) are driven directly.
+var head_mats: Array = []      # [{mat, base}]
+var tail_mats: Array = []      # [{mat, base}]
+var lamp_mat_names: Array = []
 var night_level: float = 0.0
+# v0.6.0 driver-door (GLB door_* pivot): smooth hinge open/close tween + sound hooks
+var door_driver: Node3D = null
+var door_name: String = ""
+var door_rest_quat: Quaternion = Quaternion.IDENTITY
+var door_angle_sign: float = 1.0
+var door_angle_deg: float = 0.0
+var door_max_angle_deg: float = 0.0
+var door_open_count: int = 0
+var door_close_count: int = 0
+var _door_tween: Tween
+const DOOR_OPEN_DEG := 58.0
+const DOOR_OPEN_SEC := 0.30
+const DOOR_CLOSE_SEC := 0.28
 var braking: bool = false
 var is_police: bool = false
 var lightbar_red_mat: StandardMaterial3D
@@ -66,15 +79,12 @@ func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 	# Tiny unit models (Mint ~1.9 units long) get normalized to 4.7 m. Metric tevy.dev models
 	# (sedan 4.9 m … city bus 12.4 m) keep their real-world size so the city has genuine variety.
 	var s: float = 1.0
-	if ab.size.z < 3.0 or ab.size.z > 16.0:
+	if ab.size.z < 3.0 or ab.size.z > 22.0:
 		s = 4.7 / ab.size.z
 	if s != 1.0:
 		inst.scale = Vector3(s, s, s)
-	# Tire-contact lift: keeps the lowest tire rim cleanly ON TOP of the pavement (no clipping);
-	# the Mint Police SUV sits noticeably low so it gets a slightly larger bump.
-	var contact_lift := 0.02
-	if model_path_in.contains("police_suv"):
-		contact_lift = 0.05
+	# Tire-contact lift: keeps the lowest tire rim cleanly ON TOP of the pavement (no clipping).
+	var contact_lift := 0.04
 	inst.position = Vector3(-ab.get_center().x * s, -ab.position.y * s + contact_lift, -ab.get_center().z * s)
 	CarMaterials.apply(inst, tint)
 	model_root = Node3D.new()
@@ -94,45 +104,151 @@ func setup(main_node, model_path_in: String, opts: Dictionary = {}) -> void:
 		elif nm.begins_with("steer_"):
 			steers.append({"node": n, "base": (n as Node3D).quaternion})
 
-	# Emissive head / tail lenses — day: off (0), sunset/night: on (main pushes night_factor each frame)
-	head_mat = StandardMaterial3D.new()
-	head_mat.albedo_color = Color(0.82, 0.80, 0.72)
-	head_mat.emission_enabled = true
-	head_mat.emission = Color(1.0, 0.92, 0.75)
-	head_mat.emission_energy_multiplier = 0.0
-	tail_mat = StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(0.34, 0.05, 0.04)
-	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(0.95, 0.08, 0.05)
-	tail_mat.emission_energy_multiplier = 0.06
-	# v0.5.0 lens fix: small thin lamps tucked INSIDE the model AABB (outer edge at 0.36·width = 72 % of the
-	# half-width, flush with the bumper plane z = ±length/2). The old 0.2·width boxes at 0.3·width stuck
-	# out past the tapered bumpers / mirrors (real-device screenshots s02·s04·s06).
-	for sx in [-1.0, 1.0]:
-		var hl := MeshInstance3D.new()
-		var hb := BoxMesh.new()
-		hb.size = Vector3(width * 0.12, height * 0.055, 0.03)
-		hl.mesh = hb
-		hl.material_override = head_mat
-		hl.position = Vector3(sx * width * 0.30, height * 0.36, length * 0.5 - 0.022)
-		hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		model_root.add_child(hl)
-		head_lenses.append(hl)
-		var tl := MeshInstance3D.new()
-		var tb := BoxMesh.new()
-		tb.size = Vector3(width * 0.12, height * 0.05, 0.03)
-		tl.mesh = tb
-		tl.material_override = tail_mat
-		tl.position = Vector3(sx * width * 0.30, height * 0.42, -length * 0.5 + 0.022)
-		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		model_root.add_child(tl)
-		tail_lenses.append(tl)
+	# v0.6.0: drive the vehicle's OWN headlight / tail / brake lamp materials (no added fake lens boxes)
+	_setup_lamps(inst)
+	# v0.6.0: find the driver-door pivot node (door_FL / door_L / door_cab / door) for the open-close animation
+	_find_driver_door(inst)
 
 	# Police light bar (alternating red / blue emissive bars on the roof)
 	if is_police:
 		_build_lightbar()
 
 	set_meta("model_path", model_path_in)
+
+
+func _setup_lamps(inst: Node3D) -> void:
+	head_mats.clear()
+	tail_mats.clear()
+	lamp_mat_names.clear()
+	var seen := {}
+	var head_keys := ["light_front", "headlamp", "head_lamp", "headlight", "head_light", "fog_lamp", "lens_clear", "lamp_white"]
+	var tail_keys := ["light_rear", "tail_lamp", "taillight", "tail_light", "lamp_red", "rear_light", "brake_lamp", "brake_light", "lens_red", "stop_lamp"]
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_surface_override_material(si)
+			if mat == null:
+				mat = mi.mesh.surface_get_material(si)
+			if not (mat is StandardMaterial3D):
+				continue
+			var id: int = mat.get_instance_id()
+			if seen.has(id):
+				continue
+			var nm: String = String((mat as StandardMaterial3D).resource_name).to_lower()
+			var is_head := false
+			var is_tail := false
+			for k in head_keys:
+				if nm.contains(k):
+					is_head = true
+			for k in tail_keys:
+				if nm.contains(k):
+					is_tail = true
+			# heavy trucks / vans carry one generic "lamp" lens material (headlamp cluster)
+			if not is_head and not is_tail and (nm == "lamp" or nm.begins_with("lamp_")) and not nm.contains("housing") and not nm.contains("amber") and not nm.contains("beacon") and not nm.contains("red") and not nm.contains("disc") and not nm.contains("reverse"):
+				is_head = true
+			if not is_head and not is_tail:
+				continue
+			seen[id] = true
+			var sm: StandardMaterial3D = mat as StandardMaterial3D
+			sm.emission_enabled = true
+			if is_head:
+				sm.emission = Color(1.0, 0.93, 0.78)
+				sm.emission_energy_multiplier = 0.0
+				head_mats.append({"mat": sm, "base": 1.0})
+			else:
+				sm.emission = Color(0.95, 0.10, 0.06)
+				sm.emission_energy_multiplier = 0.05
+				tail_mats.append({"mat": sm, "base": 1.0})
+			lamp_mat_names.append(nm + ("(H)" if is_head else "(T)"))
+
+
+func _rel_xf(node: Node3D, root: Node3D) -> Transform3D:
+	var xf := Transform3D()
+	var cur: Node = node
+	while cur != null and cur != root:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+func _find_driver_door(inst: Node3D) -> void:
+	door_driver = null
+	door_name = ""
+	var cands := ["door_fl", "door_l", "door_cab", "door"]
+	var all_nodes: Array = inst.find_children("*", "Node3D", true, false)
+	for want in cands:
+		for n in all_nodes:
+			var nn: Node3D = n
+			if String(nn.name).to_lower() == want and nn.get_child_count() > 0:
+				door_driver = nn
+				door_name = String(nn.name)
+				break
+		if door_driver != null:
+			break
+	if door_driver == null:
+		return
+	door_rest_quat = door_driver.quaternion
+	# hinge side: +X (left, driver side) or -X (right)
+	var hinge: Vector3 = _rel_xf(door_driver, inst).origin
+	var side: float = 1.0 if hinge.x >= 0.0 else -1.0
+	# where does the door panel extend from the hinge? (z<0 → front-hinged, z>0 → rear-hinged)
+	var z_sum := 0.0
+	var cnt := 0
+	for m in door_driver.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var ab: AABB = mi.get_aabb()
+		var xf: Transform3D = _rel_xf(mi, door_driver)
+		var c: Vector3 = (xf * ab).get_center()
+		z_sum += c.z
+		cnt += 1
+	var cz: float = z_sum / float(maxi(cnt, 1))
+	# front-hinged door (panel extends -Z): left door opens with a NEGATIVE yaw; rear-hinged the opposite
+	door_angle_sign = -side if cz < 0.0 else side
+	door_angle_deg = 0.0
+	door_max_angle_deg = 0.0
+
+
+func has_driver_door() -> bool:
+	return door_driver != null
+
+
+func _set_door_angle(deg: float) -> void:
+	door_angle_deg = deg
+	if door_driver == null or not is_instance_valid(door_driver):
+		return
+	door_driver.quaternion = door_rest_quat * Quaternion(Vector3.UP, deg_to_rad(deg * door_angle_sign))
+	door_max_angle_deg = maxf(door_max_angle_deg, absf(deg))
+
+
+func open_driver_door(duration: float = -1.0) -> void:
+	if door_driver == null:
+		return
+	var dur: float = duration if duration > 0.0 else DOOR_OPEN_SEC
+	if _door_tween != null and _door_tween.is_valid():
+		_door_tween.kill()
+	door_open_count += 1
+	_door_tween = create_tween()
+	_door_tween.tween_method(_set_door_angle, door_angle_deg, DOOR_OPEN_DEG, maxf(0.02, dur))
+
+
+func close_driver_door(duration: float = -1.0) -> void:
+	if door_driver == null:
+		return
+	var dur: float = duration if duration > 0.0 else DOOR_CLOSE_SEC
+	if _door_tween != null and _door_tween.is_valid():
+		_door_tween.kill()
+	door_close_count += 1
+	_door_tween = create_tween()
+	_door_tween.tween_method(_set_door_angle, door_angle_deg, 0.0, maxf(0.02, dur))
+
+
+func door_open_ratio() -> float:
+	return clampf(absf(door_angle_deg) / DOOR_OPEN_DEG, 0.0, 1.0)
 
 
 func _build_lightbar() -> void:
@@ -187,11 +303,17 @@ func lightbar_energies() -> Array:
 
 
 func head_emission() -> float:
-	return head_mat.emission_energy_multiplier if head_mat != null else 0.0
+	var e := 0.0
+	for r in head_mats:
+		e = maxf(e, ((r as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	return e
 
 
 func tail_emission() -> float:
-	return tail_mat.emission_energy_multiplier if tail_mat != null else 0.0
+	var e := 0.0
+	for r in tail_mats:
+		e = maxf(e, ((r as Dictionary)["mat"] as StandardMaterial3D).emission_energy_multiplier)
+	return e
 
 
 func set_light_night(level: float) -> void:
@@ -203,14 +325,17 @@ func set_light_night(level: float) -> void:
 
 
 func _update_lamp_emission() -> void:
-	if head_mat == null or tail_mat == null:
-		return
 	var on: float = clampf((night_level - 0.08) / 0.92, 0.0, 1.0)
-	head_mat.emission_energy_multiplier = HEAD_BASE_ENERGY * on
-	var te: float = 0.06 + TAIL_BASE_ENERGY * on
+	var he: float = HEAD_BASE_ENERGY * on
+	var te: float = 0.05 + TAIL_BASE_ENERGY * on
 	if braking:
 		te = maxf(te, BRAKE_TAIL_ENERGY)
-	tail_mat.emission_energy_multiplier = te
+	for r in head_mats:
+		var hm: StandardMaterial3D = (r as Dictionary)["mat"]
+		hm.emission_energy_multiplier = he * float((r as Dictionary).get("base", 1.0))
+	for r in tail_mats:
+		var tm: StandardMaterial3D = (r as Dictionary)["mat"]
+		tm.emission_energy_multiplier = te * float((r as Dictionary).get("base", 1.0))
 
 
 func _model_aabb(inst: Node3D) -> AABB:

@@ -35,6 +35,16 @@ var tilt_node: Node3D
 var model: Node3D
 var main_rotor: Node3D
 var tail_rotor: Node3D
+# v0.6.0 — pilot door (door_FL) open/close tween
+var door_driver: Node3D = null
+var door_name: String = ""
+var door_rest_quat: Quaternion = Quaternion.IDENTITY
+var door_angle_sign: float = 1.0
+var door_angle_deg: float = 0.0
+var _door_tween: Tween
+const DOOR_OPEN_DEG := 55.0
+const DOOR_OPEN_SEC := 0.26
+const DOOR_CLOSE_SEC := 0.26
 var _main_rotor_base: Quaternion = Quaternion.IDENTITY
 var _tail_rotor_base: Quaternion = Quaternion.IDENTITY
 var main_rotor_angle: float = 0.0
@@ -117,6 +127,7 @@ func setup(main_node, model_path: String, pad_pos: Vector3, p_yaw: float) -> voi
 			tail_rotor = n
 			_tail_rotor_base = (n as Node3D).quaternion
 	_tune_model_materials()
+	_find_driver_door(model)
 
 	_build_vfx()
 	_build_camera()
@@ -176,6 +187,71 @@ func _tune_model_materials() -> void:
 				elif nm.contains("metal"):
 					mat.roughness = minf(mat.roughness, 0.28)
 				mi.set_surface_override_material(s, mat)
+
+
+func _find_driver_door(inst: Node3D) -> void:
+	door_driver = null
+	door_name = ""
+	var cands := ["door_fl", "door_l", "door_cab", "door"]
+	var all_nodes: Array = inst.find_children("*", "Node3D", true, false)
+	for want in cands:
+		for n in all_nodes:
+			var nn: Node3D = n
+			if String(nn.name).to_lower() == want and nn.get_child_count() > 0:
+				door_driver = nn
+				door_name = String(nn.name)
+				break
+		if door_driver != null:
+			break
+	if door_driver == null:
+		return
+	door_rest_quat = door_driver.quaternion
+	var xf := Transform3D()
+	var cur: Node = door_driver
+	while cur != null and cur != inst:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	var side: float = 1.0 if xf.origin.x >= 0.0 else -1.0
+	var z_sum := 0.0
+	var cnt := 0
+	for m in door_driver.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		z_sum += (mi.get_aabb().get_center()).z
+		cnt += 1
+	var cz: float = z_sum / float(maxi(cnt, 1))
+	door_angle_sign = -side if cz < 0.0 else side
+
+
+func has_driver_door() -> bool:
+	return door_driver != null
+
+
+func _set_door_angle(deg: float) -> void:
+	door_angle_deg = deg
+	if door_driver == null or not is_instance_valid(door_driver):
+		return
+	door_driver.quaternion = door_rest_quat * Quaternion(Vector3.UP, deg_to_rad(deg * door_angle_sign))
+
+
+func open_driver_door(duration: float = -1.0) -> void:
+	if door_driver == null:
+		return
+	if _door_tween != null and _door_tween.is_valid():
+		_door_tween.kill()
+	_door_tween = create_tween()
+	_door_tween.tween_method(_set_door_angle, door_angle_deg, DOOR_OPEN_DEG, duration if duration > 0.0 else DOOR_OPEN_SEC)
+
+
+func close_driver_door(duration: float = -1.0) -> void:
+	if door_driver == null:
+		return
+	if _door_tween != null and _door_tween.is_valid():
+		_door_tween.kill()
+	_door_tween = create_tween()
+	_door_tween.tween_method(_set_door_angle, door_angle_deg, 0.0, duration if duration > 0.0 else DOOR_CLOSE_SEC)
 
 
 func _billboard_mat(color: Color, additive: bool, lit: bool = false) -> StandardMaterial3D:

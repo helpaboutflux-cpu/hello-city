@@ -6,7 +6,7 @@ config_version=5
 [application]
 
 config/name="Hello City"
-config/description="Hello City v0.5.0 — 840 m open-world city sandbox rebuilt with real CC0 landmark architecture: hospital, fire station, town hall, shopping mall, museum, library, hotel, school, cinema, Korean apartment complex (playground, park, community center, gates, shops), Korean sign panels, minimap landmarks, 10 quick-travel spots. A Tomorrow Games production."
+config/description="Hello City v0.6.0 — 840 m open-world city sandbox. Every ground vehicle and the helicopter has real opening doors (owner-door tween + door_open/door_close WAV); NPC traffic cars can be boarded (door animation, wanted +1, density kept); 30 vehicles / 16 door-equipped CC0 tevy.dev models, 36 pedestrians across downtown, HELLO MALL, park, apartment complex, boardwalk and beach; wider HELLO MALL box store with Pretendard Black posters; tap the mini-map for the large city map with Korean landmark labels and instant quick travel; camera-centre third-person shooting with crosshair + hit markers and citizen/police hit reactions; Korean integrated cantilever signal + street-lamp poles; crisp PBR ground textures, sky shader, 220 m 4-split building shadows; crosswalks, lane arrows, hydrants, mailboxes, pedestrian signals, direction signs, glowing bollards. A Tomorrow Games production."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 boot_splash/bg_color=Color(0.0705882, 0.101961, 0.168627, 1)
@@ -38,5 +38,6 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
 environment/defaults/default_clear_color=Color(0.52, 0.7, 0.88, 1)

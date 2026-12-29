@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.5.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.6.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -13,9 +13,6 @@ Third-party files are kept as-is apart from format normalization (see «Processi
 | `buildings/mint_glass_skyscraper.glb` | https://mint.gg/free-3d-models/glass-skyscraper-tower | 19,172 tris, 3× 1024px textures |
 | `buildings/mint_modern_office.glb` | https://mint.gg/free-3d-models/modern-office-skyscraper | 19,700 tris |
 | `buildings/mint_japanese_building.glb` | https://mint.gg/free-3d-models/japanese-city-building | 19,490 tris |
-| `vehicles/police_bw.glb` | https://mint.gg/free-3d-models/black-and-white-police-car | 19,778 tris |
-| `vehicles/police_suv.glb` | https://mint.gg/free-3d-models/police-suv | 19,160 tris |
-| `vehicles/police_futuristic.glb` | https://mint.gg/free-3d-models/futuristic-police-car | 19,082 tris |
 | `characters/police_officer_mint.glb` | https://mint.gg/free-3d-models/police-officer-character | static mesh, 18,860 tris, 2048px source → 1024px |
 
 `cyberpunk-city-building` (also Mint CC0) was **deliberately left out** — neon/cyberpunk is not the
@@ -47,14 +44,8 @@ Colour variants are made in-engine by tinting each model's `paint` material (the
 | In-game file | Source slug | LOD2 size | Tris | In-game length |
 |---|---|---|---|---|
 | `vehicles/tevy_sedan.glb` | `family-sedan` (Family Sedan) | 122.7 KB | 5,632 | 4.9 m |
-| `vehicles/tevy_hatchback.glb` | `hatchback` (Five-Door Hatchback) | 77.4 KB | 4,086 | 4.1 m |
-| `vehicles/tevy_suv.glb` | `suv` (Mid-Size SUV) | 73.4 KB | 3,581 | 4.65 m |
 | `vehicles/tevy_taxi.glb` | `city-taxi` (City Taxi) | 113.5 KB | 4,215 | 4.7 m |
-| `vehicles/tevy_taxi_yellow.glb` | `yellow-taxi` (Yellow Taxi Cab) | 77.1 KB | 3,408 | 5.05 m |
-| `vehicles/tevy_van.glb` | `delivery-van` (High-Roof Delivery Van) | 66.9 KB | 3,253 | 5.95 m |
-| `vehicles/tevy_pickup.glb` | `pickup-truck` (Crew-Cab Pickup) | 110.6 KB | 3,903 | 5.3 m |
 | `vehicles/tevy_muscle.glb` | `muscle-car` (Muscle Car) | 116.1 KB | 4,939 | 4.9 m |
-| `vehicles/tevy_bus.glb` | `city-bus` (Low-Floor City Bus) | 95.6 KB | 4,036 | 12.4 m |
 | `vehicles/tevy_ambulance.glb` | `ambulance` (Ambulance) | 249.5 KB | 5,362 | 7.3 m |
 
 All ten models are CC0 1.0 (no attribution required; credited here for clarity).
@@ -201,3 +192,44 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   so Godot 4.3 imports them without meshopt/KTX2 extensions. Metric tevy models are placed at native scale;
   mint unit models are scaled to a target real height per landmark. All tevy buildings keep their self-emissive
   window/lamp materials (day energy 0 → night ×1.15); mint buildings use the procedural facade window quads.
+
+## v0.6.0 additions
+
+### tevy.dev — CC0 1.0 · new door-equipped LOD2 vehicles (https://tevy.dev/models)
+Downloaded as `https://tevy.dev/models/<slug>/v1/lod2.glb` (all retain real `door_*` pivots in LOD2),
+normalized with gltf-transform (`copy` → `ktxdecompress` → `dequantize` → texture resize 1024 px).
+
+| In-game file | Source slug | Size (processed) |
+|---|---|---|
+| `vehicles/tevy_fire_engine.glb` | `fire-engine` | 495 KB |
+| `vehicles/tevy_minivan.glb` | `family-minivan` | 439 KB |
+| `vehicles/tevy_supercar.glb` | `supercar` | 196 KB |
+| `vehicles/tevy_classic_coupe.glb` | `classic-coupe` | 191 KB |
+| `vehicles/tevy_offroad_4x4.glb` | `offroad-4x4` | 440 KB |
+| `vehicles/tevy_kei_van.glb` | `kei-van` | 174 KB |
+| `vehicles/tevy_tow_truck.glb` | `tow-truck` | 499 KB |
+| `vehicles/tevy_garbage_truck.glb` | `garbage-truck` | 490 KB |
+| `vehicles/tevy_rally_car.glb` | `rally-car` | 216 KB |
+| `vehicles/tevy_motorhome.glb` | `motorhome` | 346 KB |
+| `vehicles/tevy_semi_truck.glb` | `semi-truck` | 535 KB |
+
+### tevy.dev — CC0 1.0 · street props & greenery (https://tevy.dev/models)
+`buildings/tevy_fire_hydrant.glb` (fire-hydrant) · `buildings/tevy_mailbox.glb` (mailbox LOD2) ·
+`buildings/tevy_walk_signal.glb` (walk-signal) · `buildings/tevy_blue_hydrangea.glb` (blue-hydrangea) ·
+`buildings/tevy_lavender_clump.glb` (lavender-clump) · `buildings/tevy_hazel_shrub.glb` (hazel-shrub) ·
+`buildings/tevy_red_rose_bush.glb` (red-rose-bush LOD2).
+
+### Poly Haven — CC0 1.0 ground textures (https://polyhaven.com/textures)
+1K JPG albedo / normal / roughness: `asphalt-albedo/normal/rough.jpg` (asphalt_02),
+`grass-albedo/normal/rough.jpg` (leafy_grass), `pavers-albedo/normal/rough.jpg` (patterned_paving_02).
+
+### Fonts — SIL Open Font License 1.1
+Pretendard (© Kil Hyung-jin) — `assets/fonts/Pretendard-Black.otf` (900) and `Pretendard-ExtraBold.otf` (800)
+added for sign / banner textures; HUD keeps Pretendard Bold/Medium. See `assets/fonts/LICENSE-Pretendard.txt`.
+
+### Removed in v0.6.0
+15 door-less vehicles deleted (Mint `police_bw`, `police_suv`, `police_futuristic`; zuujis `sports_bluehour`,
+`sports_broadside`, `sports_longnote`, `sports_quickstep`, `sports_skipjack`, `sports_windshift`;
+`tevy_hatchback`, `tevy_suv`, `tevy_pickup`, `tevy_van`, `tevy_bus`, `tevy_taxi_yellow`) and the static
+`buildings/tevy_fire_engine.glb` prop (replaced by two drivable fire engines). No new external audio —
+`door_open.wav` / `door_close.wav` are synthesized by `tools/gen_audio.py` (Python stdlib).

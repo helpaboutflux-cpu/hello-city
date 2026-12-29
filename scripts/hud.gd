@@ -9,6 +9,8 @@ extends CanvasLayer
 const TouchButton := preload("res://scripts/touch_button.gd")
 const TouchJoystick := preload("res://scripts/touch_joystick.gd")
 const MinimapScript := preload("res://scripts/minimap.gd")
+const BigMapScript := preload("res://scripts/big_map.gd")
+const CrosshairScript := preload("res://scripts/crosshair.gd")
 const PhoneUIScript := preload("res://scripts/phone_ui.gd")
 const ACCENT := Color(1.0, 0.80, 0.45)
 
@@ -62,6 +64,10 @@ var heli_fail_btn
 var minimap
 var phone
 var phone_open: bool = false
+var map_open: bool = false
+var big_map
+var crosshair
+var hitmarker_count: int = 0
 var pause_mute_btn: Button
 var btn_heli_up: bool = false
 var btn_heli_down: bool = false
@@ -103,6 +109,15 @@ func setup(main_node) -> void:
 	phone.name = "PhoneUI"
 	game_ui.add_child(phone)
 	phone.setup(self, main)
+	# v0.6.0 — big city map overlay (opens from the mini-map tap) + aiming crosshair at screen centre
+	big_map = BigMapScript.new()
+	big_map.name = "BigMap"
+	game_ui.add_child(big_map)
+	big_map.setup(main, self)
+	crosshair = CrosshairScript.new()
+	crosshair.name = "Crosshair"
+	game_ui.add_child(crosshair)
+	crosshair.size = game_ui.size
 
 
 func _process(delta: float) -> void:
@@ -122,6 +137,7 @@ func _process(delta: float) -> void:
 		move_vec = joystick.value
 	else:
 		move_vec = Vector2.ZERO
+	_apply_crosshair_visibility()
 
 
 func _on_attack_down_changed(down: bool) -> void:
@@ -466,7 +482,7 @@ func _apply_touch_controls_visibility() -> void:
 	# Single source of truth for touch-control visibility: flight mode vs on-foot + phone overlay.
 	if joystick == null:
 		return
-	var show_game: bool = not phone_open
+	var show_game: bool = not phone_open and not map_open
 	joystick.visible = show_game
 	if enter_btn != null:
 		enter_btn.visible = show_game
@@ -491,6 +507,49 @@ func set_phone_open(open: bool) -> void:
 	if open:
 		reset_touch_state()
 	_apply_touch_controls_visibility()
+	_apply_crosshair_visibility()
+
+
+func open_big_map() -> void:
+	if big_map == null or map_open or phone_open or is_paused or main == null:
+		return
+	if main.sound != null:
+		main.sound.play_ui()
+	map_open = true
+	big_map.open_map()
+	reset_touch_state()
+	_apply_touch_controls_visibility()
+	_apply_crosshair_visibility()
+
+
+func on_map_closed() -> void:
+	map_open = false
+	_apply_touch_controls_visibility()
+	_apply_crosshair_visibility()
+
+
+func _apply_crosshair_visibility() -> void:
+	# visible only on foot: hidden in vehicle / helicopter / title / pause / phone / big map / dead
+	if crosshair == null:
+		return
+	var show: bool = not phone_open and not map_open and not is_paused
+	if main != null and main.player != null:
+		var pl = main.player
+		show = show and pl.driving == null and pl.piloting == null and not pl.dead
+	else:
+		show = false
+	if title_box != null and title_box.visible:
+		show = false
+	if crosshair.visible != show:
+		crosshair.visible = show
+	if show and main != null and main.player != null:
+		crosshair.aiming = bool(btn_aim_held or main.player.aiming)
+
+
+func show_hitmarker(is_citizen: bool = false) -> void:
+	hitmarker_count += 1
+	if crosshair != null:
+		crosshair.show_hit(is_citizen)
 
 
 func _mk_touch_button(text: String, hold: bool, off_l: float, off_t: float, sz: float):
@@ -546,7 +605,7 @@ func _build_overlays() -> void:
 	var t1 := _mk_label("HELLO CITY", 76, Color(1, 1, 1, 0.98), f_bold, true)
 	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t1)
-	var t2 := _mk_label("TOMORROW GAMES  ·  v0.5.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
+	var t2 := _mk_label("TOMORROW GAMES  ·  v0.6.0", 20, Color(1.0, 0.86, 0.62, 0.95), f_med, true)
 	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tv.add_child(t2)
 
@@ -570,7 +629,7 @@ func _build_overlays() -> void:
 	var p1 := _mk_label("HELLO CITY", 52, Color(1, 1, 1, 0.98), f_bold)
 	p1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p1)
-	var p2 := _mk_label("TOMORROW GAMES  ·  v0.5.0", 15, Color(1, 1, 1, 0.7), f_med)
+	var p2 := _mk_label("TOMORROW GAMES  ·  v0.6.0", 15, Color(1, 1, 1, 0.7), f_med)
 	p2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pv.add_child(p2)
 	var sp := Control.new()

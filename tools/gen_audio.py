@@ -181,6 +181,58 @@ def ui_tap():
     return out
 
 
+def door_open():
+    """v0.6.0 — car door opens: latch click (clack) + soft hinge creak / air whoosh."""
+    dur = 0.34
+    n = int(SR * dur)
+    rng = random.Random(101)
+    nz = band_noise(rng, n, 0.04, 0.55)
+    low = lowpass_noise(rng, n, 0.05)
+    out = []
+    for i in range(n):
+        t = i / SR
+        s = 0.0
+        # latch release click at t=0 (metallic sharp)
+        s += (nz[i] * 3.0 + math.sin(2 * math.pi * 1900.0 * t) * 1.1) * math.exp(-t * 150.0)
+        # second smaller mechanical tick ~0.07 s (handle travel)
+        t2 = t - 0.07
+        if t2 >= 0.0:
+            s += (nz[i] * 1.8 + math.sin(2 * math.pi * 1250.0 * t2) * 0.7) * math.exp(-t2 * 170.0)
+        # hinge swing: soft low whoosh rising then fading over 0.12..0.32 s
+        t3 = t - 0.09
+        if t3 > 0.0:
+            env = math.exp(-t3 * 9.0) * min(1.0, t3 / 0.03)
+            creak = math.sin(2 * math.pi * (170.0 + 60.0 * t3) * t3) * 0.35
+            s += (low[i] * 5.0 + creak) * env * 0.55
+        out.append(s)
+    return out
+
+
+def door_close():
+    """v0.6.0 — car door slams shut: heavy low thud (철컥) + latch clunk + body rattle."""
+    dur = 0.40
+    n = int(SR * dur)
+    rng = random.Random(131)
+    nz = band_noise(rng, n, 0.02, 0.6)
+    low = lowpass_noise(rng, n, 0.035)
+    out = []
+    for i in range(n):
+        t = i / SR
+        # heavy thud: pitch-dropping low sine + body noise burst
+        thud = math.sin(2 * math.pi * (92.0 - 34.0 * t) * t) * 2.2 * math.exp(-t * 22.0)
+        body = low[i] * 9.0 * math.exp(-t * 26.0)
+        # metallic latch clunk
+        latch = (nz[i] * 1.6 + math.sin(2 * math.pi * 1450.0 * t) * 0.7) * math.exp(-t * 95.0)
+        # small window/panel rattle ~0.05 s after the hit
+        t2 = t - 0.055
+        rattle = 0.0
+        if t2 > 0.0:
+            rattle = (nz[i] * 1.1 + math.sin(2 * math.pi * 280.0 * t2) * 0.6) * math.exp(-t2 * 55.0) * 0.45
+        attack = min(1.0, t / 0.0015)
+        out.append(attack * (thud + body + latch + rattle))
+    return out
+
+
 def main():
     write_wav("footstep", footstep())
     write_wav("gunshot", gunshot())
@@ -190,6 +242,8 @@ def main():
     amb, sr = city_ambient()
     write_wav("city_ambient", amb, sr)
     write_wav("ui_tap", ui_tap())
+    write_wav("door_open", door_open())
+    write_wav("door_close", door_close())
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith(".wav"))
     print(f"TOTAL {total:,} bytes ({total / 1024:.1f} KiB)")
 

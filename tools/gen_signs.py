@@ -17,6 +17,9 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FONT_BOLD = os.path.join(ROOT, "assets", "fonts", "Pretendard-Bold.otf")
+# v0.6.0 — bold display face for all signs & mall banners: Pretendard Black (900) + ExtraBold (800) sub-line
+FONT_BLACK = os.path.join(ROOT, "assets", "fonts", "Pretendard-Black.otf")
+FONT_XBOLD = os.path.join(ROOT, "assets", "fonts", "Pretendard-ExtraBold.otf")
 OUT_DIR = os.path.join(ROOT, "assets", "textures", "signs")
 os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -50,6 +53,23 @@ SIGNS = [
     ("dong103", "103동", "HELLO APT", "#0F4C5C", "#FFFFFF", "#E7C873", "none", 4.2),
     ("dong104", "104동", "HELLO APT", "#0F4C5C", "#FFFFFF", "#E7C873", "none", 4.2),
     ("community", "커뮤니티 센터", "COMMUNITY CENTER", "#5D4037", "#FBF1E3", "#D7A86E", "house", 5.4),
+    # v0.6.0 — Korean street direction signs (thin blue road panels: 시청 → · 병원 → …)
+    ("dir_city", "시청 →", "CITY HALL", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
+    ("dir_hospital", "병원 →", "HOSPITAL", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
+    ("dir_fire", "소방서 →", "FIRE STATION", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
+    ("dir_beach", "해변 →", "BEACH · PIER", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
+    ("dir_apt", "아파트 →", "APARTMENT", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
+    ("dir_police", "경찰서 →", "POLICE", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
+    # v0.6.0 — HELLO MALL main logo (wide) — visible on the front of the new wide box mall
+    ("mall_logo", "HELLO MALL", "SHOPPING · DINING · CINEMA", "#23272E", "#FFFFFF", "#E8B25A", "bag", 5.2),
+]
+
+# v0.6.0 — vertical department-store advertising posters on the mall facade (rendered by render_banner)
+MALL_BANNERS = [
+    ("mall_ad1", ["FASHION", "BEAUTY"], "HELLO MALL", "#1F2937", "#F5F1E8", "#E8B25A"),
+    ("mall_ad2", ["FOOD COURT", "CAFE"], "HELLO MALL", "#7A2E1E", "#FFF4E6", "#F0B45A"),
+    ("mall_ad3", ["CINEMA", "LOUNGE"], "HELLO MALL", "#1E2340", "#F3EFE0", "#D7B46A"),
+    ("mall_ad4", ["HELLO", "GRAND OPEN"], "HELLO MALL · 2026", "#E8B25A", "#1F2329", "#1F2329"),
 ]
 
 
@@ -182,31 +202,31 @@ def render(sign):
 
     icon_w = 0
     if icon != "none":
-        icon_size = H * 0.30
-        cx = H * 0.58
+        icon_size = H * 0.27
+        cx = H * 0.54
         draw_icon(d, icon, cx, H * 0.5, icon_size, fgc, acc, bgc)
-        icon_w = int(H * 1.05)
+        icon_w = int(H * 0.96)
 
-    # fit main text into available width
-    pad = band * 3
+    # fit main text into available width — v0.6.0: Pretendard Black, larger and bolder
+    pad = band * 2
     avail_w = W - pad * 2 - icon_w
-    size = int(H * 0.52)
+    size = int(H * 0.70)
     while size > 12:
-        font = ImageFont.truetype(FONT_BOLD, size)
+        font = ImageFont.truetype(FONT_BLACK, size)
         bb = d.textbbox((0, 0), main, font=font)
         if bb[2] - bb[0] <= avail_w:
             break
         size -= 2
-    font_main = ImageFont.truetype(FONT_BOLD, size)
+    font_main = ImageFont.truetype(FONT_BLACK, size)
     bb = d.textbbox((0, 0), main, font=font_main)
     tw, th = bb[2] - bb[0], bb[3] - bb[1]
     tx = pad + icon_w + (avail_w - tw) * 0.5 - bb[0]
-    ty = (H - th) * 0.5 - bb[1] - (H * 0.045 if sub else 0)
+    ty = (H - th) * 0.5 - bb[1] - (H * 0.05 if sub else 0)
     d.text((tx, ty), main, font=font_main, fill=fgc)
 
     if sub:
-        ssh = max(12, int(H * 0.135))
-        font_sub = ImageFont.truetype(FONT_BOLD, ssh)
+        ssh = max(12, int(H * 0.125))
+        font_sub = ImageFont.truetype(FONT_XBOLD, ssh)
         sbb = d.textbbox((0, 0), sub, font=font_sub)
         sw = sbb[2] - sbb[0]
         sx = pad + icon_w + (avail_w - sw) * 0.5 - sbb[0]
@@ -216,8 +236,49 @@ def render(sign):
     return key, W, H
 
 
+def render_banner(key, lines, foot, bg, fg, accent):
+    """v0.6.0 vertical mall poster: 512 x 896, bold display headline stack + footer brand line."""
+    W, H = 512, 896
+    bgc, fgc, acc = hexcol(bg), hexcol(fg), hexcol(accent)
+    img = Image.new("RGB", (W, H), bgc)
+    d = ImageDraw.Draw(img)
+    # frame
+    d.rectangle([0, 0, W, 20], fill=acc)
+    d.rectangle([0, H - 20, W, H], fill=acc)
+    d.rectangle([22, 42, W - 22, H - 42], outline=acc, width=4)
+    # decorative top circle badge
+    d.ellipse([W // 2 - 46, 78, W // 2 + 46, 170], outline=acc, width=6)
+    d.rectangle([W // 2 - 22, 108, W // 2 + 22, 140], fill=acc)
+    y = 210
+    sizes = [116, 96, 78]
+    for i, line in enumerate(lines):
+        size = sizes[min(i, len(sizes) - 1)]
+        while size > 20:
+            f = ImageFont.truetype(FONT_BLACK if i == 0 else FONT_XBOLD, size)
+            bb = d.textbbox((0, 0), line, font=f)
+            if bb[2] - bb[0] <= W - 90:
+                break
+            size -= 2
+        f = ImageFont.truetype(FONT_BLACK if i == 0 else FONT_XBOLD, size)
+        bb = d.textbbox((0, 0), line, font=f)
+        x = (W - (bb[2] - bb[0])) * 0.5 - bb[0]
+        col = fgc if i == 0 else acc
+        d.text((x, y - bb[1]), line, font=f, fill=col)
+        y += (bb[3] - bb[1]) + int(size * 0.30) + 18
+    # divider + footer
+    d.rectangle([W * 0.25, H - 150, W * 0.75, H - 144], fill=acc)
+    ff = ImageFont.truetype(FONT_XBOLD, 30)
+    fb = d.textbbox((0, 0), foot, font=ff)
+    d.text(((W - (fb[2] - fb[0])) * 0.5 - fb[0], H - 122 - fb[1]), foot, font=ff, fill=fgc)
+    img.save(os.path.join(OUT_DIR, key + ".png"), optimize=True)
+    return key, W, H
+
+
 if __name__ == "__main__":
     for s in SIGNS:
         k, w, h = render(s)
         print(f"sign {k:12s} {w}x{h}")
-    print("total", len(SIGNS), "->", OUT_DIR)
+    for b in MALL_BANNERS:
+        k, w, h = render_banner(*b)
+        print(f"banner {k:11s} {w}x{h}")
+    print("total", len(SIGNS) + len(MALL_BANNERS), "->", OUT_DIR)

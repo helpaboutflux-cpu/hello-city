@@ -1,45 +1,71 @@
 extends Node3D
-# Time-of-day controller: clean daylight / golden sunset / calm night (no neon).
+# Hello City v0.6.0 — time-of-day controller: crisp daylight / clean golden sunset / deep calm night.
 # Cycles with T or the HUD toggle: day -> sunset -> night.
+#  - Sky: custom atmospheric sky shader (scripts/sky_shader.gdshader): gradient + fbm cumulus + sun disc/halo + stars
+#  - Sun: 4-split PSSM directional shadow, 220 m range, low bias / normal bias (real building shadows)
+#  - Grade: ACES tonemap + contrast / saturation adjustments (crisp, non-blown-out colours) + subtle glow
+#  - Fog: depth fog starting far from the camera so buildings keep their colour and stay sharp
 
 signal time_changed(preset: String)
 
 const ORDER := ["day", "sunset", "night"]
+const SKY_SHADER := "res://scripts/sky_shader.gdshader"
+
+# shadow + grade constants (v0.6.0)
+const SHADOW_MAX_DISTANCE := 220.0
+const SHADOW_SPLIT_1 := 0.08
+const SHADOW_SPLIT_2 := 0.22
+const SHADOW_SPLIT_3 := 0.48
+const SHADOW_BIAS := 0.04
+const SHADOW_NORMAL_BIAS := 0.8
 
 const PRESETS := {
 	"day": {
 		"sun_pitch": -52.0, "sun_yaw": 28.0,
-		"sun_color": Color(1.0, 0.965, 0.90), "sun_energy": 1.12,
-		"sky_top": Color(0.13, 0.35, 0.72), "sky_horizon": Color(0.60, 0.77, 0.93),
-		"ground_horizon": Color(0.55, 0.66, 0.76), "ground_bottom": Color(0.22, 0.26, 0.30),
-		"ambient_color": Color(0.54, 0.66, 0.84), "ambient_energy": 0.44,
-		"fog_color": Color(0.68, 0.80, 0.92), "fog_density": 0.0009,
-		"exposure": 0.95, "night": 0.0, "sky_energy": 1.0,
+		"sun_color": Color(1.0, 0.965, 0.91), "sun_energy": 1.08,
+		"sky_top": Color(0.13, 0.42, 0.84), "sky_horizon": Color(0.70, 0.86, 0.97),
+		"ground_horizon": Color(0.58, 0.68, 0.78), "ground_bottom": Color(0.22, 0.26, 0.30),
+		"ambient_color": Color(0.56, 0.68, 0.88), "ambient_energy": 0.42,
+		"fog_color": Color(0.70, 0.83, 0.94), "fog_density": 0.55, "fog_begin": 80.0, "fog_end": 720.0,
+		"exposure": 0.84, "contrast": 1.12, "saturation": 1.18,
+		"night": 0.0, "sky_energy": 1.0,
+		"cloud_color": Color(1.0, 0.99, 0.97), "cloud_shadow": Color(0.60, 0.67, 0.79),
+		"cloud_cover": 0.46, "cloud_scale": 0.85, "cloud_speed": 0.012,
+		"sun_disc": 1.0, "star_intensity": 0.0, "haze": 0.35, "glow": 0.22,
 	},
 	"sunset": {
 		"sun_pitch": -13.0, "sun_yaw": 72.0,
-		"sun_color": Color(1.0, 0.60, 0.34), "sun_energy": 1.0,
-		"sky_top": Color(0.17, 0.24, 0.50), "sky_horizon": Color(1.0, 0.60, 0.40),
-		"ground_horizon": Color(0.94, 0.62, 0.44), "ground_bottom": Color(0.18, 0.17, 0.24),
-		"ambient_color": Color(0.70, 0.54, 0.54), "ambient_energy": 0.40,
-		"fog_color": Color(0.92, 0.66, 0.50), "fog_density": 0.0020,
-		"exposure": 1.0, "night": 0.35, "sky_energy": 1.0,
+		"sun_color": Color(1.0, 0.66, 0.44), "sun_energy": 1.02,
+		"sky_top": Color(0.14, 0.22, 0.50), "sky_horizon": Color(1.0, 0.62, 0.52),
+		"ground_horizon": Color(0.90, 0.62, 0.50), "ground_bottom": Color(0.17, 0.17, 0.27),
+		"ambient_color": Color(0.76, 0.62, 0.64), "ambient_energy": 0.40,
+		"fog_color": Color(0.93, 0.69, 0.60), "fog_density": 0.48, "fog_begin": 90.0, "fog_end": 640.0,
+		"exposure": 0.92, "contrast": 1.12, "saturation": 1.18,
+		"night": 0.35, "sky_energy": 1.0,
+		"cloud_color": Color(1.0, 0.76, 0.60), "cloud_shadow": Color(0.36, 0.28, 0.44),
+		"cloud_cover": 0.52, "cloud_scale": 0.9, "cloud_speed": 0.014,
+		"sun_disc": 1.0, "star_intensity": 0.06, "haze": 0.55, "glow": 0.42,
 	},
 	"night": {
 		"sun_pitch": -52.0, "sun_yaw": -38.0,
-		"sun_color": Color(0.62, 0.72, 1.0), "sun_energy": 0.30,
-		"sky_top": Color(0.025, 0.045, 0.11), "sky_horizon": Color(0.09, 0.13, 0.24),
-		"ground_horizon": Color(0.08, 0.10, 0.17), "ground_bottom": Color(0.02, 0.03, 0.05),
-		"ambient_color": Color(0.30, 0.38, 0.60), "ambient_energy": 0.36,
-		"fog_color": Color(0.07, 0.10, 0.18), "fog_density": 0.0028,
-		"exposure": 1.18, "night": 1.0, "sky_energy": 0.85,
+		"sun_color": Color(0.62, 0.72, 1.0), "sun_energy": 0.32,
+		"sky_top": Color(0.018, 0.032, 0.085), "sky_horizon": Color(0.07, 0.11, 0.22),
+		"ground_horizon": Color(0.06, 0.09, 0.16), "ground_bottom": Color(0.02, 0.03, 0.05),
+		"ambient_color": Color(0.30, 0.40, 0.64), "ambient_energy": 0.40,
+		"fog_color": Color(0.06, 0.09, 0.17), "fog_density": 0.5, "fog_begin": 70.0, "fog_end": 470.0,
+		"exposure": 1.02, "contrast": 1.12, "saturation": 1.18,
+		"night": 1.0, "sky_energy": 1.0,
+		"cloud_color": Color(0.22, 0.27, 0.40), "cloud_shadow": Color(0.05, 0.07, 0.14),
+		"cloud_cover": 0.28, "cloud_scale": 0.8, "cloud_speed": 0.008,
+		"sun_disc": 0.0, "star_intensity": 1.0, "haze": 0.25, "glow": 0.5,
 	},
 }
 
 var current: String = "day"
 var sun: DirectionalLight3D
 var env: Environment
-var sky_mat: ProceduralSkyMaterial
+var sky: Sky
+var sky_mat: ShaderMaterial
 var night_lights: Array = []
 var world_ref: Node = null      # v0.3.1: WorldBuilder (lamp bulb / window materials / lamp pool)
 var night_factor: float = 0.0
@@ -55,41 +81,59 @@ func setup(lights: Array, world_node: Node = null) -> void:
 	night_lights = lights
 	world_ref = world_node
 	env = Environment.new()
-	var sky := Sky.new()
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sun_angle_max = 9.0
-	sky_mat.sun_curve = 0.12
+	sky = Sky.new()
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = load(SKY_SHADER)
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.54, 0.66, 0.84)
-	env.ambient_light_energy = 0.44
-	# ACES tonemapping (supported by Godot 4.3 GL Compatibility) rolls off bright highlights instead of clipping white.
+	env.ambient_light_color = Color(0.56, 0.68, 0.88)
+	env.ambient_light_energy = 0.42
+	# ACES tonemapping (supported by Godot 4.3 GL Compatibility) — crisp highlights, no white clipping.
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.95
+	env.tonemap_exposure = 0.84
 	# sky reflections for glossy glass / vehicle paint (Compatibility-safe; no SSR/SDFGI)
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	# subtle global contrast / saturation so daytime reads rich instead of washed out
+	# colour grade: sharper contrast + richer but natural saturation (v0.6.0 "crisp colours")
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.04
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.18
+	env.adjustment_brightness = 1.0
+	# depth fog: clear near field, gentle haze only far away (buildings stay sharp & saturated)
 	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.76, 0.85, 0.94)
-	env.fog_density = 0.001
-	env.fog_sky_affect = 0.25
-	env.fog_sun_scatter = 0.12
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.70, 0.83, 0.94)
+	env.fog_density = 0.55
+	env.fog_depth_begin = 80.0
+	env.fog_depth_end = 720.0
+	env.fog_depth_curve = 1.3
+	env.fog_sky_affect = 0.12
+	env.fog_sun_scatter = 0.08
+	# subtle glow — only the hottest emissive lamps / headlights bloom a little
+	env.glow_enabled = true
+	env.glow_intensity = 0.22
+	env.glow_strength = 0.85
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.05
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 95.0
-	sun.directional_shadow_split_1 = 0.22
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 1.6
+	# v0.6.0 building shadows: 4-split PSSM out to 220 m, tight biases (no peter-panning)
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = SHADOW_MAX_DISTANCE
+	sun.directional_shadow_split_1 = SHADOW_SPLIT_1
+	sun.directional_shadow_split_2 = SHADOW_SPLIT_2
+	sun.directional_shadow_split_3 = SHADOW_SPLIT_3
+	sun.directional_shadow_fade_start = 0.85
+	sun.shadow_bias = SHADOW_BIAS
+	sun.shadow_normal_bias = SHADOW_NORMAL_BIAS
+	sun.shadow_blur = 1.0
 	add_child(sun)
 	var day: Dictionary = PRESETS["day"]
 	_apply_state(day)
@@ -142,20 +186,39 @@ func _apply_state(s: Dictionary) -> void:
 	sun.rotation_degrees = Vector3(float(s["sun_pitch"]), float(s["sun_yaw"]), 0.0)
 	sun.light_color = s["sun_color"]
 	sun.light_energy = float(s["sun_energy"])
-	sky_mat.sky_top_color = s["sky_top"]
-	sky_mat.sky_horizon_color = s["sky_horizon"]
-	sky_mat.ground_horizon_color = s["ground_horizon"]
-	sky_mat.ground_bottom_color = s["ground_bottom"]
-	sky_mat.sky_energy_multiplier = float(s["sky_energy"])
+	# --- sky shader uniforms ---
+	if sky_mat != null:
+		var sp := sun.get_global_transform().basis.z
+		# DirectionalLight3D shines along -Z; the sun sits toward +Z (the direction light comes from)
+		var sun_dir: Vector3 = sp.normalized()
+		sky_mat.set_shader_parameter("top_color", s["sky_top"])
+		sky_mat.set_shader_parameter("horizon_color", s["sky_horizon"])
+		sky_mat.set_shader_parameter("ground_color", s["ground_horizon"].lerp(s["ground_bottom"], 0.5))
+		sky_mat.set_shader_parameter("sun_dir", sun_dir)
+		sky_mat.set_shader_parameter("sun_color", s["sun_color"])
+		sky_mat.set_shader_parameter("sun_energy", float(s["sky_energy"]) * (0.45 + 0.55 * (1.0 - float(s["night"]))))
+		sky_mat.set_shader_parameter("sun_disc", float(s.get("sun_disc", 1.0)))
+		sky_mat.set_shader_parameter("cloud_color", s.get("cloud_color", Color(1, 1, 1)))
+		sky_mat.set_shader_parameter("cloud_shadow", s.get("cloud_shadow", Color(0.6, 0.67, 0.79)))
+		sky_mat.set_shader_parameter("cloud_cover", float(s.get("cloud_cover", 0.45)))
+		sky_mat.set_shader_parameter("cloud_scale", float(s.get("cloud_scale", 0.85)))
+		sky_mat.set_shader_parameter("cloud_speed", float(s.get("cloud_speed", 0.012)))
+		sky_mat.set_shader_parameter("star_intensity", float(s.get("star_intensity", 0.0)))
+		sky_mat.set_shader_parameter("haze", float(s.get("haze", 0.35)))
 	env.ambient_light_color = s["ambient_color"]
 	env.ambient_light_energy = float(s["ambient_energy"])
 	env.fog_light_color = s["fog_color"]
 	env.fog_density = float(s["fog_density"])
+	env.fog_depth_begin = float(s["fog_begin"])
+	env.fog_depth_end = float(s["fog_end"])
 	env.tonemap_exposure = float(s["exposure"])
+	env.adjustment_contrast = float(s["contrast"])
+	env.adjustment_saturation = float(s["saturation"])
+	env.glow_intensity = float(s.get("glow", 0.22))
 
 
 func _set_night_factor(f: float) -> void:
-	# 0 = day (off), 0.35 = sunset (lamps start glowing dimly), 1 = night (full)
+	# 0 = day (off), 0.35 = sunset (lamps dim + early windows), 1 = night (full)
 	night_factor = f
 	var on := f > 0.18
 	for l in night_lights:

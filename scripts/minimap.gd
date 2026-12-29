@@ -15,7 +15,10 @@ var main
 var hud
 var f_bold: Font
 var base_texture: ImageTexture
+var base_hi_texture: ImageTexture
 var base_image: Image
+var _bake_px: int = 256
+var tap_to_open: bool = true
 var map_world: Rect2 = MAP_WORLD
 
 var markers_updated: bool = false
@@ -51,16 +54,22 @@ func world_to_map(wx: float, wz: float) -> Vector2:
 func _img_rect(x0: float, z0: float, x1: float, z1: float, col: Color) -> void:
 	if base_image == null:
 		return
-	var s: float = float(BASE_PX) / MAP_WORLD.size.x
-	var px0 := clampi(int(floor((x0 - MAP_WORLD.position.x) * s)), 0, BASE_PX - 1)
-	var px1 := clampi(int(ceil((x1 - MAP_WORLD.position.x) * s)), px0 + 1, BASE_PX)
-	var py0 := clampi(int(floor((z0 - MAP_WORLD.position.y) * s)), 0, BASE_PX - 1)
-	var py1 := clampi(int(ceil((z1 - MAP_WORLD.position.y) * s)), py0 + 1, BASE_PX)
+	var s: float = float(_bake_px) / MAP_WORLD.size.x
+	var px0 := clampi(int(floor((x0 - MAP_WORLD.position.x) * s)), 0, _bake_px - 1)
+	var px1 := clampi(int(ceil((x1 - MAP_WORLD.position.x) * s)), px0 + 1, _bake_px)
+	var py0 := clampi(int(floor((z0 - MAP_WORLD.position.y) * s)), 0, _bake_px - 1)
+	var py1 := clampi(int(ceil((z1 - MAP_WORLD.position.y) * s)), py0 + 1, _bake_px)
 	base_image.fill_rect(Rect2i(px0, py0, maxi(1, px1 - px0), maxi(1, py1 - py0)), col)
 
 
 func _build_base() -> void:
-	base_image = Image.create(BASE_PX, BASE_PX, false, Image.FORMAT_RGBA8)
+	base_texture = _bake(BASE_PX)
+	base_hi_texture = _bake(1024)
+
+
+func _bake(px: int) -> ImageTexture:
+	_bake_px = px
+	base_image = Image.create(px, px, false, Image.FORMAT_RGBA8)
 	base_image.fill(Color(0.155, 0.19, 0.25))
 	var w = main.world
 	# --- districts ---
@@ -96,7 +105,7 @@ func _build_base() -> void:
 		_img_rect(r2.position.x, r2.position.y, r2.end.x, r2.end.y, Color(0.70, 0.74, 0.80))
 	# --- pier ---
 	_img_rect(-5.0, 318.0, 5.0, 420.0, Color(0.56, 0.43, 0.27))
-	base_texture = ImageTexture.create_from_image(base_image)
+	return ImageTexture.create_from_image(base_image)
 
 
 func _add_label(text: String, wx: float, wz: float, font_size: int, col: Color) -> void:
@@ -165,6 +174,32 @@ func _update_markers() -> void:
 			landmark_px.append({"key": lm["key"], "letter": lm["letter"], "color": lm["color"], "pos": mp})
 	marker_counts["landmarks"] = landmark_px.size()
 	markers_updated = true
+
+
+func _input(event: InputEvent) -> void:
+	# v0.6.0 — tap the mini-map to open the big city map (real ScreenTouch first; desktop mouse separate)
+	if not tap_to_open or hud == null or not is_visible_in_tree():
+		return
+	if hud.phone_open or hud.map_open or hud.is_paused:
+		return
+	var hit := false
+	var pos := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			hit = true
+			pos = st.position
+	elif event is InputEventMouseButton:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			hit = true
+			pos = mb.position
+	if hit and get_global_rect().has_point(pos):
+		get_viewport().set_input_as_handled()
+		if hud.has_method("open_big_map"):
+			hud.open_big_map()
 
 
 func _process(delta: float) -> void:

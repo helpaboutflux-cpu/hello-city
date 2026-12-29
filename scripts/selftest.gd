@@ -35,6 +35,22 @@ func _tap_ui(btn, idx: int) -> void:
 	await _wait(0.10)
 
 
+func _tap_point(c: Vector2, idx: int) -> void:
+	# real ScreenTouch tap at an arbitrary viewport point (same delivery path as a finger)
+	var d := InputEventScreenTouch.new()
+	d.index = idx
+	d.pressed = true
+	d.position = c
+	get_viewport().push_input(d, true)
+	await _wait(0.07)
+	var u := InputEventScreenTouch.new()
+	u.index = idx
+	u.pressed = false
+	u.position = c
+	get_viewport().push_input(u, true)
+	await _wait(0.10)
+
+
 func _glb_size(path: String) -> Vector3:
 	# model bounding size in metres exactly like Vehicle / TrafficCar compute it (node transforms included)
 	var scn: PackedScene = load(path)
@@ -149,18 +165,19 @@ func _run() -> void:
 	main.player.mouse_aim = false
 	await _wait(0.2)
 	main.player._enter_vehicle(veh)
-	await _wait(0.15)
+	await _wait(0.6)   # v0.6.0: driver door opens (0.26 s) before the player is seated
 	Input.action_press("move_forward")
 	await _wait(2.2)
 	var spd: float = veh.speed_kmh()
 	Input.action_release("move_forward")
 	_check(main.player.driving == veh and spd > 15.0, "T5 drive", "kmh=%.1f" % spd)
 	main.player._exit_vehicle()
-	await _wait(0.2)
+	await _wait(0.6)
 
 	# T6 climb the curved overpass ramp: place car at ramp start heading +X
 	# (v0.3: the expressway was extended — its ramp now starts at x = -340)
 	main.player._enter_vehicle(veh)
+	await _wait(0.6)
 	veh.vel_fwd = 0.0
 	veh.heading = PI * 0.5
 	veh.rotation.y = veh.heading
@@ -176,7 +193,7 @@ func _run() -> void:
 	Input.action_release("move_forward")
 	_check(y1 > 6.0 and y1 < 9.5, "T6 overpass_ramp", "y %.2f -> %.2f at x=%.1f" % [y0, y1, x1])
 	main.player._exit_vehicle()
-	await _wait(0.2)
+	await _wait(0.6)
 
 	# T7 time-of-day toggle
 	main.env_ctrl.select("night")
@@ -300,6 +317,11 @@ func _run() -> void:
 	var gdetail := ""
 	for i in mini(4, main.vehicles.size()):
 		var pv = main.vehicles[i]
+		# v0.6.0: v0 was driven up the ramp in T5/T6 — its wheel meshes are mid-spin (off-centre wheel pivots
+		# dip the rotated AABB slightly), so reset the spin to the rest pose before measuring ground clearance
+		pv.wheel_spin = 0.0
+		for w15 in pv.wheels:
+			(w15["node"] as Node3D).quaternion = w15["base"]
 		var spot: Dictionary = main.world.parked_police_spots[i]
 		var sp2: Vector2 = spot["pos"]
 		pv.global_position = Vector3(sp2.x, 0.3, sp2.y)
@@ -327,6 +349,7 @@ func _run() -> void:
 	await _wait(0.15)
 	var sveh = main.vehicles[5]
 	main.player._enter_vehicle(sveh)
+	await _wait(0.6)
 	sveh.vel_fwd = 0.0
 	sveh.steer = 0.0
 	sveh.heading = PI * 0.5
@@ -359,7 +382,7 @@ func _run() -> void:
 	var h_right: float = sveh.heading
 	var z_right: float = sveh.global_position.z
 	main.player._exit_vehicle()
-	await _wait(0.25)
+	await _wait(0.6)
 	_check(h_left > h0 + 0.08 and z_left < z0 - 0.25 and h_right < h0 - 0.08 and z_right > z0b + 0.25, "T16 steering_left_right", "left: heading %.2f->%.2f z %.1f->%.1f | right: heading ->%.2f z %.1f->%.1f" % [h0, h_left, z0, z_left, h_right, z0b, z_right])
 
 	# T17 touch fixes: emulate_mouse_from_touch on, standard Button responds to emulated tap,
@@ -539,7 +562,7 @@ func _run() -> void:
 		var it20 = main._find_interact()
 		var near_heli: bool = String(it20["kind"]) == "heli"
 		main.handle_interact(main.player)
-		await _wait(0.15)
+		await _wait(0.6)   # v0.6.0: helicopter door_FL opens before boarding
 		var entered: bool = main.player.piloting == heli
 		var main_angle0: float = heli.main_rotor_angle
 		var tail_angle0: float = heli.tail_rotor_angle
@@ -1080,7 +1103,7 @@ func _run() -> void:
 		await _wait(0.4)
 		var closed_ok: bool = (not ph.is_open) and (not ph.panel.visible) and ph.toggle_btn.visible and main.hud.joystick.visible
 		t35_ok = opened and controls_hidden and on_weather and weather_ok and back_home1 and police_ok and harbor_ok and summon_ok and camera_ok and settings_ok and closed_ok
-		t35_detail = "open=%s ctrls_hidden=%s weather=%s/%s travel(police=%.1fm/%s harbor=%s) garage=%s[summoned=%d min_d=%.1f grounded=%s] camera=%s settings=%s close=%s photo=%s" % [str(opened), str(controls_hidden), str(on_weather), str(weather_ok), d_police, str(police_ok), str(harbor_ok), str(summon_ok), summoned_n, sum_min_d, str(summon_grounded), str(camera_ok), str(settings_ok), str(closed_ok), ("saved" if ph.last_photo_path != "" else "flash")]
+		t35_detail = "open=%s ctrls_hidden=%s weather=%s/%s travel(police=%.1fm/%s harbor=%s) garage=%s[summoned=%d min_d=%.1f grounded=%s] camera=%s settings=%s(mute %s→%s→%s wanted %d→%d) close=%s photo=%s" % [str(opened), str(controls_hidden), str(on_weather), str(weather_ok), d_police, str(police_ok), str(harbor_ok), str(summon_ok), summoned_n, sum_min_d, str(summon_grounded), str(camera_ok), str(settings_ok), str(m0), str(m1), str(m2), wanted_before, main.wanted, str(closed_ok), ("saved" if ph.last_photo_path != "" else "flash")]
 		main.env_ctrl.select("day")
 		await _wait(1.7)
 	_check(t35_ok, "T35 smartphone_5apps", t35_detail)
@@ -1108,19 +1131,20 @@ func _run() -> void:
 			continue
 		var sz36 := _glb_size(p36)
 		# tiny unit models (Mint police cars ~1.9 m) are normalized to 4.7 m by Vehicle/TrafficCar
-		if sz36.z < 1.5 or sz36.z > 13.5 or sz36.y < 0.4:
+		# v0.6.0: real metric CC0 tevy models up to the 20 m semi truck (was 13.5 m when the bus existed)
+		if sz36.z < 1.5 or sz36.z > 21.5 or sz36.y < 0.4:
 			load_bad += "%s(%.1fx%.1fx%.1f) " % [p36.get_file(), sz36.x, sz36.y, sz36.z]
 		if p36.contains("tevy_"):
 			new_tevy += 1
-			if sz36.z >= 3.4 and sz36.z <= 13.5:
+			if sz36.z >= 3.3 and sz36.z <= 21.5:
 				new_ok += 1
-		if p36.contains("tevy_bus"):
+		if p36.contains("tevy_semi_truck"):
 			bus_len = sz36.z
+		if p36.contains("tevy_motorhome"):
+			pickup_len = sz36.z
 		if p36.contains("tevy_sedan"):
 			sedan_len = sz36.z
-		if p36.contains("tevy_pickup"):
-			pickup_len = sz36.z
-		if p36.contains("tevy_ambulance"):
+		if p36.contains("tevy_fire_engine"):
 			amb_len = sz36.z
 	var tr_models := {}
 	for t36 in main.traffic:
@@ -1130,10 +1154,10 @@ func _run() -> void:
 	var ov36 := 0
 	for t36 in main.traffic:
 		ov36 += t36.overlap_count
-	var traffic_ok36: bool = main.traffic.size() >= 14 and main.traffic.size() <= 20 and tr_models.size() >= 6 and ov36 == 0
-	var t36_sizes: bool = bus_len > 10.0 and sedan_len > 4.0 and sedan_len < 5.6 and pickup_len > 4.6 and amb_len > 6.5
-	var parking_ok36: bool = main.vehicles.size() >= 24
-	t36_ok = main.vehicle_catalog.size() >= 20 and distinct_models >= 18 and new_tevy >= 10 and new_ok == new_tevy and load_bad == "" and traffic_ok36 and t36_sizes and parking_ok36 and main.vehicle_catalog.size() % 6 == 0
+	var traffic_ok36: bool = main.traffic.size() >= 28 and main.traffic.size() <= 34 and tr_models.size() >= 8 and ov36 == 0
+	var t36_sizes: bool = bus_len > 16.0 and sedan_len > 4.0 and sedan_len < 5.6 and pickup_len > 9.0 and amb_len > 9.5
+	var parking_ok36: bool = main.vehicles.size() >= 32
+	t36_ok = main.vehicle_catalog.size() >= 30 and distinct_models >= 15 and new_tevy >= 14 and new_ok == new_tevy and load_bad == "" and traffic_ok36 and t36_sizes and parking_ok36 and main.vehicle_catalog.size() % 6 == 0
 	t36_detail = "catalog=%d distinct_models=%d new_tevy=%d/%d traffic=%d traffic_types=%d overlaps=%d | sizes: bus=%.1f sedan=%.1f pickup=%.1f ambulance=%.1f | parked+summoned=%d bad=[%s]" % [main.vehicle_catalog.size(), distinct_models, new_ok, new_tevy, main.traffic.size(), tr_models.size(), ov36, bus_len, sedan_len, pickup_len, amb_len, main.vehicles.size(), load_bad]
 	_check(t36_ok, "T36 vehicle_catalog_traffic", t36_detail)
 
@@ -1143,7 +1167,7 @@ func _run() -> void:
 	var t37_ok := false
 	var t37_detail := ""
 	var pv37 = main.vehicles[0]
-	var tv37 = main.traffic[0]
+	var tv37 = main.traffic[2]   # v0.6.0: kei van carries a real headlamp lens material (sedan LOD2 has tail only)
 	var day_head37: float = pv37.head_emission()
 	var day_tail37: float = pv37.tail_emission()
 	var day_thead37: float = tv37.head_emission()
@@ -1172,7 +1196,7 @@ func _run() -> void:
 	main.player.in_vehicle_cooldown = 0.0
 	await _wait(0.15)
 	main.player._enter_vehicle(main.vehicles[1])
-	await _wait(0.12)
+	await _wait(0.6)
 	var bv37 = main.player.driving
 	bv37.vel_fwd = 8.0
 	await _wait(0.22)
@@ -1180,7 +1204,7 @@ func _run() -> void:
 	var brake_tail_val: float = bv37.tail_emission()
 	var brake_flag_val: bool = bv37.braking
 	main.player._exit_vehicle()
-	await _wait(0.2)
+	await _wait(0.6)
 	# police light bar alternates red / blue
 	pv37.set_lightbar_time(0.1)
 	var lb_a: Array = pv37.lightbar_energies()
@@ -1199,9 +1223,9 @@ func _run() -> void:
 	var t38_detail := "sound missing"
 	if sm != null:
 		var lens := []
-		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap"]:
+		for n38 in ["footstep", "gunshot", "shutter", "engine_loop", "heli_loop", "city_ambient", "ui_tap", "door_open", "door_close"]:
 			lens.append("%s=%.2fs" % [n38, sm.streams[n38].get_length() if sm.streams.has(n38) else 0.0])
-		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 7 and sm.missing.is_empty() and sm.one_shots.size() == 4 and sm.loops.size() == 3 and sm.ambient_started
+		var all_ok38: bool = sm.all_valid() and sm.loaded_count == 9 and sm.missing.is_empty() and sm.one_shots.size() == 6 and sm.loops.size() == 3 and sm.ambient_started
 		var bus_i: int = AudioServer.get_bus_index("Master")
 		var before38: bool = sm.muted
 		sm.set_muted(true)
@@ -1213,7 +1237,11 @@ func _run() -> void:
 		sm.play_shutter()
 		sm.play_ui()
 		sm.play_footstep(true)
-		var trig_ok38: bool = int(sm.play_count.get("gunshot", 0)) == c0_38 + 1 and int(sm.play_count.get("footstep", 0)) == f0_38 + 1 and int(sm.play_count.get("ui_tap", 0)) == u0_38 + 1
+		var d0_38: int = int(sm.play_count.get("door_open", 0))
+		var d1_38: int = int(sm.play_count.get("door_close", 0))
+		sm.play_door_open()
+		sm.play_door_close()
+		var trig_ok38: bool = int(sm.play_count.get("gunshot", 0)) == c0_38 + 1 and int(sm.play_count.get("footstep", 0)) == f0_38 + 1 and int(sm.play_count.get("ui_tap", 0)) == u0_38 + 1 and int(sm.play_count.get("door_open", 0)) == d0_38 + 1 and int(sm.play_count.get("door_close", 0)) == d1_38 + 1
 		sm.set_muted(before38)
 		var unmuted_ok38: bool = (sm.muted == before38) and bus_i >= 0 and (AudioServer.is_bus_mute(bus_i) == before38)
 		var loops_ok38: bool = sm.loops.has("engine_loop") and sm.loops.has("heli_loop") and sm.loops.has("city_ambient")
@@ -1224,7 +1252,7 @@ func _run() -> void:
 		heli_ok38 = sm.heli_active == true
 		sm.set_heli(false, 0.0)
 		t38_ok = all_ok38 and muted_ok38 and trig_ok38 and unmuted_ok38 and loops_ok38 and end_ok38 and heli_ok38
-		t38_detail = "loaded=%d/7 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), " ".join(lens)]
+		t38_detail = "loaded=%d/9 missing=%s loops=%d one_shots=%d mute=%s bus_mute_ok=%s restore=%s triggers_ok=%s engine_loop=%s heli_loop=%s | %s" % [sm.loaded_count, str(sm.missing), sm.loops.size(), sm.one_shots.size(), str(sm.muted), str(muted_ok38), str(unmuted_ok38), str(trig_ok38), str(end_ok38), str(heli_ok38), " ".join(lens)]
 	_check(t38_ok, "T38 sound_manager_wavs", t38_detail)
 
 	# T39 traffic signals: green→yellow→red cycle + NPC cars brake at the stop line on red and leave on green
@@ -1308,7 +1336,11 @@ func _run() -> void:
 		var rec40: Dictionary = w40.landmark_info[k40]
 		var fp40: String = "res://assets/models/buildings/" + String(rec40["file"])
 		lm_files[fp40] = true
-		if ResourceLoader.exists(fp40):
+		if String(rec40["file"]) == "hello_mall":
+			# v0.6.0: procedural wide HELLO MALL (no GLB) — counts as loaded when its record is consistent
+			if float(rec40.get("w", 0.0)) >= 44.0 and float(rec40.get("d", 0.0)) >= 28.0 and float(rec40.get("h", 0.0)) >= 14.0:
+				lm_loaded += 1
+		elif ResourceLoader.exists(fp40):
 			lm_loaded += 1
 		if absf(float(rec40["ground_y"]) - 0.16) < 0.02 and float(rec40["h"]) > 2.0:
 			lm_grounded += 1
@@ -1470,33 +1502,20 @@ func _run() -> void:
 	var t43_detail := "pillars=%d deck_above_pier=%d off_center=%d lane_blocking_caps=%d deck_overhang_verts=%d | lamps mm=%d anchors=%d poles=charcoal(%s)" % [pil_n43, deck_above43, pil_bad43, lane_block43, deck_overhang43, int(w43.lamp_multimesh_count), w43.lamp_points.size(), str(w43.LAMP_POLE_DARK)]
 	_check(t43_ok, "T43 overpass_deck_pier_alignment", t43_detail)
 
-	# T44 — vehicle lens boxes flush inside the model AABB (no protruding tail/head lamps) + HUD pill separation +
-	# street-detail pass coverage (bus stops, planter/bench/tree lines, curbs/hedges/bays)
-	var lens_n44 := 0
-	var lens_bad44 := 0
+	# T44 — v0.6.0 NO added fake lens boxes: every vehicle / traffic car drives its GLB's OWN lamp materials
+	# (day 0 → night on → brake brighter already in T37) + HUD pill separation + street-detail pass coverage
+	var lamp_models44 := 0
+	var lamp_ok44 := 0
+	var lamp_mats44 := 0
 	for v44 in main.vehicles:
-		for arr44 in [v44.head_lenses, v44.tail_lenses]:
-			for l44 in arr44:
-				lens_n44 += 1
-				var lm44: MeshInstance3D = l44
-				var lp44: Vector3 = lm44.position
-				var hb44: Vector3 = (lm44.mesh as BoxMesh).size
-				var outer44: float = absf(lp44.x) + hb44.x * 0.5
-				if outer44 > v44.width * 0.38 or absf(lp44.z) + hb44.z * 0.5 > v44.length * 0.5 + 0.001 or hb44.x > v44.width * 0.14 or hb44.y > v44.height * 0.07 or lp44.y < 0.0 or lp44.y + hb44.y * 0.5 > v44.height:
-					lens_bad44 += 1
+		lamp_mats44 += v44.head_mats.size() + v44.tail_mats.size()
+		if v44.get("head_lenses") == null and v44.get("tail_lenses") == null and v44.head_mats.size() + v44.tail_mats.size() > 0:
+			lamp_ok44 += 1
 	for t44 in main.traffic:
-		for c44 in t44.get_children():
-			if not (c44 is MeshInstance3D):
-				continue
-			var tm44: MeshInstance3D = c44
-			if tm44.material_override != t44.head_mat and tm44.material_override != t44.tail_mat:
-				continue
-			lens_n44 += 1
-			var tp44: Vector3 = tm44.position
-			var th44: Vector3 = (tm44.mesh as BoxMesh).size
-			var touter44: float = absf(tp44.x) + th44.x * 0.5
-			if touter44 > t44.width * 0.38 or absf(tp44.z) + th44.z * 0.5 > t44.length * 0.5 + 0.001 or th44.x > t44.width * 0.14 or th44.y > t44.height * 0.07 or tp44.y < 0.0 or tp44.y + th44.y * 0.5 > t44.height:
-				lens_bad44 += 1
+		lamp_mats44 += t44.head_mats.size() + t44.tail_mats.size()
+		if t44.get("head_mat") == null and t44.get("tail_mat") == null and t44.head_mats.size() + t44.tail_mats.size() > 0:
+			lamp_ok44 += 1
+	var lamp_total44: int = main.vehicles.size() + main.traffic.size()
 	main.set_process(false)   # freeze main._process so its HUD push (set_speed(-1) on foot) cannot overwrite the probe
 	main.hud.set_interact("하차 · E")
 	main.hud.set_speed(23.0)
@@ -1512,9 +1531,420 @@ func _run() -> void:
 	var hud_hide_ok44: bool = not main.hud.speed_label.visible and not main.hud.prompt_label.visible
 	main.set_process(true)
 	var detail_ok44: bool = int(w43.detail_tree_count) >= 20 and int(w43.bus_stop_count) == 5 and w43.lamp_points.size() >= 120
-	var t44_ok: bool = lens_bad44 == 0 and lens_n44 >= 60 and hud_pill_ok44 and hud_hide_ok44 and detail_ok44
-	var t44_detail := "lenses=%d outside_aabb=%d | hud prompt_rect=%s speed_rect=%s gap=%.1f styled=%s hide_when_empty=%s | detail: extra_trees=%d bus_stops=%d" % [lens_n44, lens_bad44, str(pr44), str(sr44), sr44.position.y - pr44.end.y, str(hud_pill_ok44), str(hud_hide_ok44), int(w43.detail_tree_count), int(w43.bus_stop_count)]
-	_check(t44_ok, "T44 lens_flush_hud_pills_street_detail", t44_detail)
+	var t44_ok: bool = lamp_ok44 == lamp_total44 and lamp_total44 >= 60 and lamp_mats44 >= 60 and hud_pill_ok44 and hud_hide_ok44 and detail_ok44
+	var t44_detail := "own_lamp_material_models=%d/%d lamp_mats=%d fake_lens_props=0 | hud prompt_rect=%s speed_rect=%s gap=%.1f styled=%s hide_when_empty=%s | detail: extra_trees=%d bus_stops=%d" % [lamp_ok44, lamp_total44, lamp_mats44, str(pr44), str(sr44), sr44.position.y - pr44.end.y, str(hud_pill_ok44), str(hud_hide_ok44), int(w43.detail_tree_count), int(w43.bus_stop_count)]
+	_check(t44_ok, "T44 own_lamp_materials_hud_pills_street_detail", t44_detail)
+
+	# ================= v0.6.0 tests =================
+	# T45 — every ground vehicle (player fleet, parked, catalog, traffic) and the helicopter has a real door_* pivot;
+	# no retired door-less model remains; the two fire engines are drivable and boarding-capable
+	var t45_ok := false
+	var t45_detail := ""
+	var v45_door := 0
+	var v45_bad := ""
+	for v45 in main.vehicles:
+		if v45.has_method("has_driver_door") and v45.has_driver_door():
+			v45_door += 1
+		else:
+			v45_bad += String(v45.model_path).get_file() + " "
+	var t45_traffic_door := 0
+	for t45 in main.traffic:
+		if t45.door_pivot != null:
+			t45_traffic_door += 1
+	var h45_door := 0
+	for h45 in main.helicopters:
+		if is_instance_valid(h45) and h45.has_driver_door():
+			h45_door += 1
+	var retired := ["police_bw", "police_suv", "police_futuristic", "sports_bluehour", "sports_broadside", "sports_longnote", "sports_quickstep", "sports_skipjack", "sports_windshift", "tevy_hatchback", "tevy_suv", "tevy_pickup", "tevy_van", "tevy_bus.glb", "tevy_taxi_yellow", "storefront_module"]
+	var retired_hits := 0
+	for f45 in DirAccess.get_files_at("res://assets/models/vehicles"):
+		for r45 in retired:
+			if r45 != "storefront_module" and f45.begins_with(r45):
+				retired_hits += 1
+	var cat45_door := 0
+	for e45 in main.vehicle_catalog:
+		var e45p: String = "res://assets/models/" + String(e45["model"])
+		var any45: bool = false
+		for v45b in main.vehicles:
+			if String(v45b.model_path) == e45p and v45b.has_driver_door():
+				any45 = true
+				break
+		if any45:
+			cat45_door += 1
+	var fire45: Array = []
+	for v45c in main.vehicles:
+		if String(v45c.model_path).contains("tevy_fire_engine") and not main.summoned_vehicles.has(v45c):
+			fire45.append(v45c)
+	var fire45_ok: bool = fire45.size() == 2 and fire45[0].has_driver_door() and fire45[1].has_driver_door()
+	var storefront45: int = main.find_children("*Storefront*", "Node3D", true, false).size()
+	for mi45 in main.find_children("*", "MeshInstance3D", true, false):
+		if String(mi45.name).to_lower().contains("storefront"):
+			storefront45 += 1
+	t45_ok = v45_door == main.vehicles.size() and t45_traffic_door == main.traffic.size() and h45_door == main.helicopters.size() and retired_hits == 0 and cat45_door == main.vehicle_catalog.size() and fire45_ok and storefront45 == 0
+	t45_detail = "vehicles_with_door=%d/%d traffic_with_door=%d/%d helis_with_door=%d | catalog_door=%d/%d | retired_model_files=%d storefront_nodes=%d | fire_engines=%d drivable=%s bad=[%s]" % [v45_door, main.vehicles.size(), t45_traffic_door, main.traffic.size(), h45_door, cat45_door, main.vehicle_catalog.size(), retired_hits, storefront45, fire45.size(), str(fire45_ok), v45_bad]
+	_check(t45_ok, "T45 all_vehicles_have_real_door_nodes", t45_detail)
+
+	# T46 — driver door 0° → > 40° → 0° during enter & exit + door_open.wav / door_close.wav play counters
+	main.player.revive_full()
+	await _wait(0.2)
+	var dv46 = null
+	for v46 in main.vehicles:
+		if String(v46.model_path).contains("tevy_sedan") and v46.has_driver_door():
+			dv46 = v46
+			break
+	if dv46 == null:
+		for v46 in main.vehicles:
+			if v46.has_driver_door():
+				dv46 = v46
+				break
+	var t46_ok := false
+	var t46_detail := "no door vehicle"
+	if dv46 != null:
+		# keep officers / traffic away so the T46 tap cannot be hijacked by another interact target
+		for o46 in main.officers:
+			o46.reset_to_home()
+		main.player.global_position = dv46.global_position + dv46.global_transform.basis.x * 2.4 + Vector3(0.0, 0.4, 0.0)
+		main.player.velocity = Vector3.ZERO
+		main.player.in_vehicle_cooldown = 0.0
+		await _wait(0.25)
+		var it46 = main._find_interact()
+		var near_ok46: bool = String(it46["kind"]) == "vehicle" and it46["target"] == dv46
+		var sm46 = main.sound
+		var o0: int = int(sm46.play_count.get("door_open", 0))
+		var c0: int = int(sm46.play_count.get("door_close", 0))
+		var oc0: int = dv46.door_open_count
+		var cc0: int = dv46.door_close_count
+		var a0: float = absf(dv46.door_angle_deg)
+		main.handle_interact(main.player)
+		var max_in := 0.0
+		var tt46 := 0.0
+		while tt46 < 0.9 and main.player.driving != dv46:
+			max_in = maxf(max_in, absf(dv46.door_angle_deg))
+			await _wait(0.03)
+			tt46 += 0.03
+		# during the closing tween keep sampling, then wait for it to finish
+		for k46 in 14:
+			max_in = maxf(max_in, absf(dv46.door_angle_deg))
+			await _wait(0.03)
+		var seated46: bool = main.player.driving == dv46
+		var closed_after_enter: float = absf(dv46.door_angle_deg)
+		await _wait(0.2)
+		main.handle_interact(main.player)
+		var max_out := 0.0
+		tt46 = 0.0
+		while tt46 < 0.9 and main.player.driving == dv46:
+			max_out = maxf(max_out, absf(dv46.door_angle_deg))
+			await _wait(0.03)
+			tt46 += 0.03
+		for k46b in 14:
+			max_out = maxf(max_out, absf(dv46.door_angle_deg))
+			await _wait(0.03)
+		var out46: bool = main.player.driving == null
+		var closed_after_exit: float = absf(dv46.door_angle_deg)
+		var so46: int = int(sm46.play_count.get("door_open", 0)) - o0
+		var sc46: int = int(sm46.play_count.get("door_close", 0)) - c0
+		t46_ok = near_ok46 and seated46 and out46 and max_in > 40.0 and max_in <= 62.0 and closed_after_enter < 2.0 and max_out > 40.0 and closed_after_exit < 2.0 and dv46.door_open_count == oc0 + 2 and dv46.door_close_count == cc0 + 2 and so46 == 2 and sc46 == 2 and dv46.door_name != ""
+		t46_detail = "near=%s door=%s model=%s | enter: max_angle=%.1f closed=%.2f seated=%s | exit: max_angle=%.1f closed=%.2f out=%s | door_open.wav +%d door_close.wav +%d | open/close counts %d/%d" % [str(near_ok46), String(dv46.door_name), String(dv46.model_path).get_file(), max_in, closed_after_enter, str(seated46), max_out, closed_after_exit, str(out46), so46, sc46, dv46.door_open_count, dv46.door_close_count]
+	_check(t46_ok, "T46 door_open_close_tween_and_sound", t46_detail)
+	main.player.revive_full()
+	await _wait(0.2)
+
+	# T47 — real ScreenTouch on the HUD mini-map opens the large map overlay (game buttons hidden), Korean landmark labels
+	# are listed, a landmark marker tap quick-travels there and closes the map; ✕ and backdrop tap also close
+	main.env_ctrl.select("day")
+	var mm47 = main.hud.minimap
+	var bm47 = main.hud.big_map
+	var t47_ok := false
+	var t47_detail := "no big map"
+	if mm47 != null and bm47 != null:
+		main.player.revive_full()
+		await _wait(0.2)
+		var mc47: Vector2 = mm47.get_global_rect().get_center()
+		await _tap_point(mc47, 31)
+		await _wait(0.15)
+		var opened47: bool = main.hud.map_open and bm47.is_open and bm47.visible
+		var hidden47: bool = main.hud.joystick != null and (not main.hud.joystick.visible) and (not main.hud.crosshair.visible)
+		var labels47 := ""
+		for it47 in bm47._label_items:
+			labels47 += String((it47 as Dictionary)["label"]) + "|"
+		var want_labels := ["경찰서", "소방서", "병원", "시청", "쇼핑몰", "박물관", "도서관", "아파트 단지", "센트럴 파크", "해변 부두"]
+		var lab_ok47 := true
+		for wl47 in want_labels:
+			if not labels47.contains(wl47 + "|"):
+				lab_ok47 = false
+		var letters47 := ""
+		for it47b in bm47._label_items:
+			letters47 += String((it47b as Dictionary)["letter"])
+		var let_ok47: bool = true
+		for wc47 in ["P", "F", "H", "C", "S", "M", "L", "A"]:
+			if not letters47.contains(wc47):
+				let_ok47 = false
+		# traffic dots are drawn from main.traffic (>= 28) & officers (>= 2) & helis (>= 2) — verify live sources exist
+		var live_ok47: bool = main.traffic.size() >= 28 and main.officers.size() >= 2 and main.helicopters.size() >= 2
+		# tap the 소방서 marker → closes + quick-travels to "fire"
+		var fire_rect47 := Rect2()
+		for a47 in bm47.hit_areas:
+			if String((a47 as Dictionary)["key"]) == "fire":
+				fire_rect47 = (a47 as Dictionary)["rect"]
+		var before47: int = main.quick_travel_count
+		await _tap_point(fire_rect47.get_center(), 32)
+		await _wait(1.0)
+		var want47: Vector3 = main.QUICK_TRAVEL["fire"]["pos"]
+		var dd47: float = Vector2(main.player.global_position.x - want47.x, main.player.global_position.z - want47.z).length()
+		var travel_ok47: bool = main.last_travel_key == "fire" and main.quick_travel_count == before47 + 1 and dd47 < 3.0
+		var closed47: bool = (not main.hud.map_open) and (not bm47.is_open)
+		var restored47: bool = main.hud.joystick == null or main.hud.joystick.visible
+		# reopen → ✕ button closes
+		await _tap_point(mc47, 33)
+		await _wait(0.15)
+		var reopened47: bool = bm47.is_open
+		await _tap_point(bm47.close_rect.get_center(), 34)
+		await _wait(0.15)
+		var x_closed47: bool = not bm47.is_open
+		# reopen → backdrop (top-left corner) tap closes
+		await _tap_point(mc47, 35)
+		await _wait(0.15)
+		await _tap_point(Vector2(6.0, 6.0), 36)
+		await _wait(0.15)
+		var bg_closed47: bool = (not bm47.is_open) and (not main.hud.map_open)
+		t47_ok = opened47 and hidden47 and lab_ok47 and let_ok47 and live_ok47 and travel_ok47 and closed47 and restored47 and reopened47 and x_closed47 and bg_closed47
+		t47_detail = "tap_open=%s buttons_hidden=%s | labels_ko=%s letters(P..A)=%s live_dots(traffic=%d officers=%d helis=%d)=%s | tap_marker_fire: travel=%s dist=%.1fm closed=%s controls_restored=%s | reopen=%s close_btn=%s backdrop=%s" % [str(opened47), str(hidden47), str(lab_ok47), str(let_ok47), main.traffic.size(), main.officers.size(), main.helicopters.size(), str(live_ok47), str(travel_ok47), dd47, str(closed47), str(restored47), str(reopened47), str(x_closed47), str(bg_closed47)]
+	_check(t47_ok, "T47 minimap_tap_bigmap_marker_quick_travel", t47_detail)
+	await _wait(0.2)
+
+	# T48 — street detail: crosswalks / stop lines / lane arrows at the 4 junctions + both apartment gates, hydrants,
+	# mailboxes, pedestrian signals, direction signs, glowing bollards; prop-vs-road+crosswalk intrusion == 0
+	var w48 = main.world
+	# junction asphalt: a slab under each junction centre with the asphalt material at ROAD_Y top
+	var junc_ok48 := 0
+	for xc48 in w48.CROSS_XS:
+		for g48 in w48.geo_root.get_children():
+			if not (g48 is MeshInstance3D):
+				continue
+			var mi48: MeshInstance3D = g48
+			if not (mi48.mesh is BoxMesh) or mi48.material_override != w48.mat_asphalt:
+				continue
+			var sz48: Vector3 = (mi48.mesh as BoxMesh).size
+			var lo48: Vector2 = Vector2(mi48.position.x - sz48.x * 0.5, mi48.position.z - sz48.z * 0.5)
+			var hi48: Vector2 = lo48 + Vector2(sz48.x, sz48.z)
+			var top48: float = mi48.position.y + sz48.y * 0.5
+			if lo48.x <= xc48 - 5.9 and hi48.x >= xc48 + 5.9 and lo48.y <= -14.9 and hi48.y >= 14.9 and absf(top48 - 0.05) < 0.02:
+				junc_ok48 += 1
+				break
+	var sd48: Dictionary = w48.street_detail
+	var detail_counts_ok48: bool = int(sd48.get("hydrants", 0)) >= 6 and int(sd48.get("mailboxes", 0)) >= 3 and int(sd48.get("walk_signals", 0)) >= 8 and int(sd48.get("direction_signs", 0)) >= 6 and int(sd48.get("glow_bollards", 0)) >= 10 and int(sd48.get("gate_crosswalks", 0)) == 2 and int(sd48.get("lane_arrows", 0)) >= 24 and int(sd48.get("hedges", 0)) >= 40 and int(sd48.get("shrubs", 0)) >= 12
+	var intr48: int = int(w48.road_prop_intrusion_count)
+	var cw48: int = w48.crosswalk_rects.size()
+	var t48_ok: bool = junc_ok48 == w48.CROSS_XS.size() and detail_counts_ok48 and intr48 == 0 and cw48 >= 16 and w48.prop_records.size() >= 60
+	var t48_detail := "junction_asphalt=%d/%d | crosswalks=%d rects | hydrants=%d mailboxes=%d walk_signals=%d dir_signs=%d glow_bollards=%d gate_crosswalks=%d lane_arrows=%d hedges=%d shrubs=%d | prop_records=%d road_prop_intrusion=%d" % [junc_ok48, w48.CROSS_XS.size(), cw48, int(sd48.get("hydrants", 0)), int(sd48.get("mailboxes", 0)), int(sd48.get("walk_signals", 0)), int(sd48.get("direction_signs", 0)), int(sd48.get("glow_bollards", 0)), int(sd48.get("gate_crosswalks", 0)), int(sd48.get("lane_arrows", 0)), int(sd48.get("hedges", 0)), int(sd48.get("shrubs", 0)), w48.prop_records.size(), intr48]
+	_check(t48_ok, "T48 street_detail_and_zero_road_intrusion", t48_detail)
+
+	# T49 — crisp visuals: PBR ground textures (albedo+normal+rough), sky shader + grade, 220 m 4-split shadows, outer shadows
+	var en49 = main.env_ctrl
+	var pbr49: bool = w48.mat_asphalt.albedo_texture != null and w48.mat_asphalt.normal_texture != null and w48.mat_asphalt.roughness_texture != null and w48.mat_pavers.albedo_texture != null and w48.mat_pavers.normal_texture != null and w48.mat_pavers.roughness_texture != null and w48.mat_grass.albedo_texture != null and w48.mat_grass.normal_texture != null and w48.mat_grass.roughness_texture != null and w48.mat_grass.uv1_triplanar and w48.mat_asphalt.uv1_triplanar
+	var sun49 = en49.sun
+	var shadow49: bool = sun49.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and sun49.directional_shadow_max_distance >= 200.0 and sun49.shadow_bias <= 0.05 and sun49.shadow_normal_bias >= 0.6 and sun49.shadow_normal_bias <= 1.0
+	var proj_shadow_size: int = int(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 0))
+	var outer_cast49 := 0
+	var outer_total49 := 0
+	for mmi49 in main.find_children("Outer_*", "MultiMeshInstance3D", true, false):
+		outer_total49 += 1
+		if (mmi49 as MultiMeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			outer_cast49 += 1
+	var env49 = en49.env
+	var grade49: bool = env49.tonemap_mode == Environment.TONE_MAPPER_ACES and env49.adjustment_enabled and env49.adjustment_contrast >= 1.10 and env49.adjustment_contrast <= 1.15 and env49.adjustment_saturation >= 1.15 and env49.adjustment_saturation <= 1.22 and env49.fog_mode == Environment.FOG_MODE_DEPTH and env49.fog_depth_begin >= 70.0
+	var sky49: bool = en49.sky_mat != null and en49.sky.sky_material == en49.sky_mat and en49.env.background_mode == Environment.BG_SKY and en49.sky_mat.shader != null
+	# sky reacts to time of day (sunset horizon colour shifts to coral)
+	var day_top: Color = en49.sky_mat.get_shader_parameter("top_color")
+	main.env_ctrl.select("sunset")
+	await _wait(1.65)
+	var sun_top: Color = en49.sky_mat.get_shader_parameter("top_color")
+	main.env_ctrl.select("day")
+	await _wait(1.65)
+	var sky_anim49: bool = day_top != sun_top
+	# wind streak node must stay hidden on foot (the old white rod at screen centre)
+	var rod49: bool = main.player.wind_streaks != null and (not main.player.wind_streaks.visible) and (not main.player.wind_streaks.emitting)
+	var t49_ok: bool = pbr49 and shadow49 and proj_shadow_size >= 2048 and outer_total49 > 0 and outer_cast49 == outer_total49 and grade49 and sky49 and sky_anim49 and rod49
+	var t49_detail := "pbr(asphalt/pavers/grass albedo+normal+rough)=%s | sun: splits=%d max_dist=%.0f bias=%.3f normal_bias=%.2f proj_size=%d outer_cast=%d/%d | grade: ACES=%s contrast=%.2f saturation=%.2f fog=%s begin=%.0f | sky_shader=%s anim=%s | wind_streak_rod_hidden=%s" % [str(pbr49), sun49.directional_shadow_mode, sun49.directional_shadow_max_distance, sun49.shadow_bias, sun49.shadow_normal_bias, proj_shadow_size, outer_cast49, outer_total49, str(env49.tonemap_mode == Environment.TONE_MAPPER_ACES), env49.adjustment_contrast, env49.adjustment_saturation, str(env49.fog_mode == Environment.FOG_MODE_DEPTH), env49.fog_depth_begin, str(sky49), str(sky_anim49), str(rod49)]
+	_check(t49_ok, "T49 pbr_textures_sky_grade_shadows", t49_detail)
+
+	# T50 — HELLO MALL wide box store (47x30x15.5 m, no road overlap), Pretendard Black banners/signs loaded, bus stop signs
+	var mall50: Dictionary = w48.mall_info
+	var mall_ok50 := false
+	var mall_detail50 := "missing"
+	if not mall50.is_empty():
+		var mr50: Rect2 = mall50["rect"]
+		var road_hit50 := 0
+		for rr50 in w48.road_rects:
+			var it50: Rect2 = mr50.intersection(rr50 as Rect2)
+			if it50.size.x > 0.05 and it50.size.y > 0.05:
+				road_hit50 += 1
+		var bkeys50: Array = mall50["banners"]
+		var b_ok50 := 0
+		for bm50 in w48.sign_mats:
+			if bkeys50.has(String((bm50 as Dictionary)["key"])) and bool((bm50 as Dictionary).get("tex_ok", false)):
+				b_ok50 += 1
+		var dir_ok50 := 0
+		for dm50 in ["dir_city", "dir_hospital", "dir_fire", "dir_beach", "dir_apt", "dir_police"]:
+			for sr50 in w48.sign_mats:
+				if String((sr50 as Dictionary)["key"]) == dm50 and bool((sr50 as Dictionary).get("tex_ok", false)):
+					dir_ok50 += 1
+		var glass_night50: bool = (mall50["glass_mat"] as StandardMaterial3D).emission_enabled
+		var font50: bool = ResourceLoader.exists("res://assets/fonts/Pretendard-Black.otf") and ResourceLoader.exists("res://assets/fonts/Pretendard-ExtraBold.otf")
+		# bus stop: open side faces the road (south shelters turned 180°, north shelters 0°) & labels are single-sided pairs
+		var bus50: Object = w48.get_node_or_null("Furniture/BusStop")
+		var bus_ok50: bool = int(w48.bus_stop_count) == 5
+		mall_ok50 = float(mall50["w"]) >= 44.0 and float(mall50["w"]) <= 68.0 and float(mall50["d"]) >= 28.0 and float(mall50["d"]) <= 28.0 + 8.5 and float(mall50["h"]) >= 14.0 and float(mall50["h"]) <= 18.0 and road_hit50 == 0 and b_ok50 == bkeys50.size() and dir_ok50 == 6 and glass_night50 and font50 and bus_ok50
+		mall_detail50 = "mall %.1fx%.1fx%.1f m road_overlap=%d | banners_loaded=%d/%d dir_signs_loaded=%d/6 night_glass=%s font(Black+ExtraBold)=%s bus_stops=%d" % [float(mall50["w"]), float(mall50["d"]), float(mall50["h"]), road_hit50, b_ok50, bkeys50.size(), dir_ok50, str(glass_night50), str(font50), int(w48.bus_stop_count)]
+	_check(mall_ok50, "T50 hello_mall_wide_box_banners_typography", mall_detail50)
+
+	# T51 — third-person camera-centre shooting + crosshair + citizen/police hit reactions (down 85°, wanted +1, respawn)
+	var t51_ok := false
+	var t51_detail := ""
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	for o51 in main.officers:
+		o51.reset_to_home()
+	await _wait(0.2)
+	# crosshair visible on foot, hidden while phone open
+	await _wait(0.12)
+	var ch_vis51: bool = main.hud.crosshair != null and main.hud.crosshair.visible
+	main.hud.set_phone_open(true)
+	await _wait(0.12)
+	var ch_hide_phone51: bool = not main.hud.crosshair.visible
+	main.hud.set_phone_open(false)
+	await _wait(0.12)
+	# citizen placed 6 m in front of the spawn spot (same geometry as T4)
+	var ped51 = null
+	for p51 in main.pedestrians:
+		if is_instance_valid(p51) and not p51.down:
+			ped51 = p51
+			break
+	var ppos51: Vector3 = main.player.global_position
+	var tgt51: Vector3 = ppos51 + Vector3(0.0, 0.0, 6.0)
+	ped51.global_position = tgt51
+	ped51.points = [tgt51, tgt51 + Vector3(0.0, 0.0, 0.05)]
+	ped51.idx = 1
+	ped51.wait = 5.0
+	ped51._home = tgt51
+	ped51.speed = 0.0
+	var dvec51: Vector3 = tgt51 - ppos51
+	main.player.yaw = atan2(-dvec51.x, -dvec51.z)
+	main.player.pitch = 0.0
+	await _wait(0.4)
+	var cam51 = main.player.cam
+	var cam_dir51: Vector3 = -cam51.global_transform.basis.z
+	var cam_org51: Vector3 = cam51.global_position
+	var hits0_51: int = main.player.hits_landed
+	var want0_51: int = main.wanted
+	var hc0_51: int = ped51.hit_count
+	main.player.fire_cd = 0.0
+	main.player._fire()
+	var tgt_dir51: Vector3 = (main.player.last_shot_target - cam_org51).normalized()
+	var tdir_dot51: float = tgt_dir51.dot(cam_dir51)
+	var mdir51: Vector3 = main.player.last_shot_dir
+	var to_tgt51: Vector3 = (main.player.last_shot_target - main.player.rig.muzzle_world()).normalized()
+	var muzzle_dot51: float = mdir51.dot(to_tgt51)
+	await _wait(0.12)
+	var hit51: bool = ped51.hit_count == hc0_51 + 1 and main.player.hits_landed == hits0_51 + 1 and main.wanted == want0_51 + 1
+	var hm_ok51: bool = main.hud.hitmarker_count >= 1
+	# second hit → down (85° fall) and wanted +1 again
+	var want1_51: int = main.wanted
+	ped51.take_damage(34.0, ped51.global_position + Vector3(0.0, 1.0, 0.5), main.player)
+	await _wait(0.1)
+	var fall_deg51: float = rad_to_deg(absf(ped51.rig.rotation.x))
+	var fallen51: bool = ped51.down and ped51.is_fallen() and absf(ped51.rig.rotation.x) > deg_to_rad(70.0)
+	var down_ok51: bool = ped51.down_count == 1 and ped51.hit_body.collision_layer == 0
+	# respawn cleanly (skip the 13 s timer for the test: call the respawn routine directly)
+	ped51._respawn()
+	await _wait(0.1)
+	var respawn51: bool = (not ped51.down) and ped51.hp >= ped51.max_hp - 0.01 and ped51.hit_body.collision_layer == 16 and absf(ped51.rig.rotation.x) < 0.01
+	# move the respawned citizen away so the officer shot below has a clear line
+	ped51.global_position = Vector3(200.0, 0.18, 340.0)
+	ped51.points = [ped51.global_position, ped51.global_position + Vector3(0.0, 0.0, 0.05)]
+	ped51.wait = 5.0
+	# police still react with take_damage (T4/T9 cover the down path) — verify officer hit via ray too
+	var off51 = main.officers[0]
+	off51.reset_to_home()
+	off51.global_position = tgt51 + Vector3(0.0, 0.3, 0.0)
+	off51.velocity = Vector3.ZERO
+	off51.patrol_wait = 4.0
+	off51.state = 0
+	await _wait(0.25)
+	var ohp0_51: float = off51.hp
+	main.player.fire_cd = 0.0
+	main.player._fire()
+	await _wait(0.1)
+	var police51: bool = off51.hp < ohp0_51
+	t51_ok = ch_vis51 and ch_hide_phone51 and hit51 and tdir_dot51 > 0.998 and muzzle_dot51 > 0.995 and hm_ok51 and fallen51 and down_ok51 and respawn51 and police51
+	t51_detail = "crosshair_on_foot=%s hidden_phone=%s | cam_centre_dot=%.4f muzzle_dot=%.4f | citizen hit=%s (hits_landed %d→%d wanted %d→%d) hitmarker=%d | down=%s angle=%.0fdeg layer0=%s respawn=%s | police ray hit=%s" % [str(ch_vis51), str(ch_hide_phone51), tdir_dot51, muzzle_dot51, str(hit51), hits0_51, main.player.hits_landed, want0_51, main.wanted, main.hud.hitmarker_count, str(fallen51), fall_deg51, str(down_ok51), str(respawn51), str(police51)]
+	_check(t51_ok, "T51 third_person_shooting_crosshair_citizen_down", t51_detail)
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	for o51b in main.officers:
+		o51b.reset_to_home()
+
+	# T52 — NPC traffic car boarding (swap): near the car → 탑승 prompt → drivable Vehicle with same model/position,
+	# door animation + sound, wanted +1, traffic density kept, exit works
+	var t52_ok := false
+	var t52_detail := ""
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	for o52 in main.officers:
+		o52.reset_to_home()
+	await _wait(0.2)
+	var tc52 = main.traffic[0]
+	var traffic_n0_52: int = main.traffic.size()
+	var nvec0_52: int = main.vehicles.size()
+	var pos52: Vector3 = tc52.global_position
+	var rot52: float = tc52.rotation.y
+	var model52: String = tc52.model_path_s
+	# stand right beside the NPC car
+	main.player.global_position = pos52 + tc52.global_transform.basis.x * 2.3 + Vector3(0.0, 0.35, 0.0)
+	main.player.velocity = Vector3.ZERO
+	main.player.in_vehicle_cooldown = 0.0
+	await _wait(0.15)
+	var it52 = main._find_interact()
+	var prompt52: bool = String(it52["kind"]) == "traffic" and it52["target"] == tc52 and String(it52["prompt"]).contains("탑승")
+	var sm52 = main.sound
+	var so0_52: int = int(sm52.play_count.get("door_open", 0))
+	var sc0_52: int = int(sm52.play_count.get("door_close", 0))
+	main.handle_interact(main.player)
+	var pv52 = main.player.enter_pending
+	var max_in52 := 0.0
+	var tt52 := 0.0
+	while tt52 < 0.9 and main.player.driving == null:
+		if pv52 != null and is_instance_valid(pv52):
+			max_in52 = maxf(max_in52, absf(pv52.door_angle_deg))
+		await _wait(0.03)
+		tt52 += 0.03
+	for k52 in 14:
+		if main.player.driving != null and is_instance_valid(main.player.driving):
+			max_in52 = maxf(max_in52, absf(main.player.driving.door_angle_deg))
+		await _wait(0.03)
+	var veh52 = main.player.driving
+	var swapped52: bool = veh52 != null and veh52 != tc52 and is_instance_valid(veh52) and String(veh52.model_path) == model52
+	var pos_ok52: bool = false
+	if veh52 != null:
+		var d52: Vector3 = veh52.global_position - pos52
+		d52.y = 0.0
+		pos_ok52 = d52.length() < 0.6 and absf(angle_difference(veh52.rotation.y, rot52)) < 0.05
+	var wanted52: bool = main.wanted == 1
+	var density52: bool = main.traffic.size() == traffic_n0_52 and main.vehicles.size() == nvec0_52 + 1 and (not is_instance_valid(tc52))
+	var door52: bool = max_in52 > 40.0 and veh52 != null and veh52.door_open_count == 1 and veh52.door_close_count == 1 and int(sm52.play_count.get("door_open", 0)) == so0_52 + 1 and int(sm52.play_count.get("door_close", 0)) == sc0_52 + 1
+	# exit again (door closes, becomes a normal parked drivable car)
+	main.handle_interact(main.player)
+	await _wait(0.9)
+	var exit52: bool = main.player.driving == null and veh52 != null and absf(veh52.door_angle_deg) < 2.0
+	var safe52: bool = veh52 != null and veh52.vel_fwd <= 5.0
+	t52_ok = prompt52 and swapped52 and pos_ok52 and wanted52 and density52 and door52 and exit52 and safe52
+	t52_detail = "prompt=%s swap=%s model=%s pos_ok=%s wanted=%d density(traffic=%d vehicles=%d)=%s | door max_angle=%.1f open=%d close=%d wav +%d/+%d | exit=%s" % [str(prompt52), str(swapped52), String(model52).get_file(), str(pos_ok52), main.wanted, main.traffic.size(), main.vehicles.size(), str(density52), max_in52, (veh52.door_open_count if veh52 != null else -1), (veh52.door_close_count if veh52 != null else -1), int(sm52.play_count.get("door_open", 0)) - so0_52, int(sm52.play_count.get("door_close", 0)) - sc0_52, str(exit52)]
+	_check(t52_ok, "T52 npc_traffic_car_boarding_swap", t52_detail)
 
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0

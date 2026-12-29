@@ -134,7 +134,7 @@ const APT_DRIVE_X1 := 365.6
 const CORE_MINT := [
 	["library", "mint_library.glb", -70.0, -108.0, 0.0, 11.0, Color(0.97, 0.99, 1.0)],
 	["museum", "mint_museum.glb", 70.0, -108.0, 0.0, 14.0, Color(1.0, 0.97, 0.92)],
-	["mall", "mint_shopping_mall.glb", -70.0, -44.0, 90.0, 15.0, Color(0.97, 0.98, 1.0)],
+	# v0.6.0 — the old small curved white mall is replaced by the wide procedural HELLO MALL (_build_hello_mall)
 	["hotel", "mint_hotel.glb", 71.0, -50.0, 270.0, 30.0, Color(1.0, 0.96, 0.90)],
 	["cafe_core", "mint_corner_cafe.glb", 76.0, -31.0, 0.0, 9.0, Color(1.0, 0.98, 0.96)],
 	["cinema", "mint_cinema.glb", -70.0, 55.0, 0.0, 22.0, Color(1.0, 0.94, 0.90)],
@@ -306,6 +306,15 @@ var emissive_mats: Array = []             # [{mat, base}] self-emissive tevy win
 var _sign_mat_cache: Dictionary = {}
 var mat_hedge: StandardMaterial3D
 var _apt_lamp_glass: StandardMaterial3D
+# v0.6.0 — street detail / props / clearance records
+var prop_records: Array = []              # [{name, pos: Vector3, half: Vector2}] checked against roads & crosswalks
+var road_prop_intrusion_count: int = 0
+var crosswalk_rects: Array[Rect2] = []
+var street_detail: Dictionary = {}        # hydrants, mailboxes, walk_signals, bollards, direction_signs, arrows
+var mat_soil: StandardMaterial3D
+var mat_bollard_glow: StandardMaterial3D
+var mat_hedge_leaf: StandardMaterial3D
+var mall_info: Dictionary = {}            # v0.6.0 HELLO MALL wide box store facts
 
 
 const LAMP_POLE_DARK := Color(0.36, 0.39, 0.44)   # v0.5.0: charcoal street-lamp metal (no glowing white needle poles)
@@ -343,15 +352,17 @@ func build() -> void:
 	_build_expansion_trees()
 	_build_props()
 	_build_map_details()
+	_build_v060_street_details()
 	_build_night_lighting()
 	_build_static_collision()
+	_validate_prop_clearance()
 
 
 # ---------------------------------------------------------------------------
 # Materials
 # ---------------------------------------------------------------------------
 
-func _texmat(albedo_file: String, tint: Color, tri: float, normal_file: String = "", rough: float = 0.9, metallic: float = 0.0) -> StandardMaterial3D:
+func _texmat(albedo_file: String, tint: Color, tri: float, normal_file: String = "", rough: float = 0.9, metallic: float = 0.0, rough_file: String = "", norm_scale: float = 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(TEX + albedo_file)
 	m.albedo_color = tint
@@ -363,7 +374,10 @@ func _texmat(albedo_file: String, tint: Color, tri: float, normal_file: String =
 	if normal_file != "":
 		m.normal_enabled = true
 		m.normal_texture = load(TEX + normal_file)
-		m.normal_scale = 0.8
+		m.normal_scale = norm_scale
+	if rough_file != "":
+		m.roughness_texture = load(TEX + rough_file)
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GRAYSCALE
 	return m
 
 
@@ -376,18 +390,26 @@ func _flatmat(c: Color) -> StandardMaterial3D:
 
 
 func _build_materials() -> void:
-	# v0.2: darker, contrastier ground albedos + subtle glossy road catchlight (day no longer blows out white).
-	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.66, 0.67, 0.70), 0.20, "asphalt-normal.jpg", 0.68)
+	# v0.6.0 — real CC0 PBR ground textures (Poly Haven 1K JPG, albedo + normal + roughness):
+	#   asphalt_02 (roads, 5 m tile) · leafy_grass (lawns, 4.5 m tile) · patterned_paving_02 (pavers, 3.2 m tile)
+	mat_asphalt = _texmat("asphalt-albedo.jpg", Color(0.72, 0.73, 0.76), 0.20, "asphalt-normal.jpg", 0.95, 0.0, "asphalt-rough.jpg", 1.25)
 	mat_asphalt.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	mat_asphalt.metallic_specular = 0.55
-	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.72, 0.71, 0.69), 0.42, "pavers-normal.jpg", 0.86)
+	mat_pavers = _texmat("pavers-albedo.jpg", Color(0.84, 0.83, 0.80), 0.31, "pavers-normal.jpg", 0.95, 0.0, "pavers-rough.jpg", 1.15)
 	mat_concrete = _texmat("concrete-albedo.jpg", Color(0.76, 0.76, 0.74), 0.28, "concrete-normal.jpg", 0.86)
-	mat_grass = _texmat("grass-albedo.jpg", Color(0.58, 0.70, 0.50), 0.07)
-	mat_median = _texmat("grass-albedo.jpg", Color(0.60, 0.72, 0.50), 0.33)
-	mat_white = _flatmat(Color(0.78, 0.78, 0.73))
-	mat_yellow = _flatmat(Color(0.83, 0.66, 0.20))
+	mat_grass = _texmat("grass-albedo.jpg", Color(0.80, 0.86, 0.72), 0.22, "grass-normal.jpg", 0.96, 0.0, "grass-rough.jpg", 1.1)
+	mat_median = _texmat("grass-albedo.jpg", Color(0.82, 0.87, 0.74), 0.30, "grass-normal.jpg", 0.96, 0.0, "grass-rough.jpg", 1.1)
+	mat_soil = _texmat("grass-albedo.jpg", Color(0.38, 0.30, 0.22), 0.9, "grass-normal.jpg", 0.99, 0.0, "grass-rough.jpg", 1.2)
+	mat_hedge_leaf = _texmat("grass-albedo.jpg", Color(0.36, 0.56, 0.30), 0.95, "grass-normal.jpg", 0.95, 0.0, "grass-rough.jpg", 1.3)
+	mat_white = _flatmat(Color(0.80, 0.80, 0.76))
+	mat_yellow = _flatmat(Color(0.84, 0.67, 0.20))
 	mat_rail = _texmat("concrete-albedo.jpg", Color(0.80, 0.80, 0.78), 0.5, "concrete-normal.jpg", 0.85)
 	mat_ledge = _texmat("concrete-albedo.jpg", Color(0.70, 0.71, 0.72), 0.5, "concrete-normal.jpg", 0.8)
+	mat_bollard_glow = StandardMaterial3D.new()
+	mat_bollard_glow.albedo_color = Color(0.95, 0.88, 0.62)
+	mat_bollard_glow.emission_enabled = true
+	mat_bollard_glow.emission = Color(1.0, 0.82, 0.45)
+	mat_bollard_glow.emission_energy_multiplier = 0.0
 	mat_pad = StandardMaterial3D.new()
 	mat_pad.albedo_color = Color(0.16, 0.17, 0.19)
 	mat_pad.roughness = 0.78
@@ -457,7 +479,11 @@ func _build_ground_and_roads() -> void:
 	for xc in CROSS_XS:
 		_slab(xc - CROSS_HALF, -135.0, xc + CROSS_HALF, -AVE_HALF, ROAD_Y, 0.9, mat_asphalt)
 		_slab(xc - CROSS_HALF, AVE_HALF, xc + CROSS_HALF, 135.0, ROAD_Y, 0.9, mat_asphalt)
+		# v0.6.0 — junction box: the avenue slabs stop at xc +/- 6 and the cross street stops at z = +/- 15,
+		# so this square was uncovered and the grass ground slab showed through (real-device 6046).
+		_slab(xc - CROSS_HALF, -AVE_HALF, xc + CROSS_HALF, AVE_HALF, ROAD_Y, 0.9, mat_asphalt)
 		road_rects.append(Rect2(xc - CROSS_HALF, -135.0, CROSS_HALF * 2.0, 270.0))
+		road_rects.append(Rect2(xc - CROSS_HALF, -AVE_HALF, CROSS_HALF * 2.0, AVE_HALF * 2.0))
 
 	# Secondary east-west streets (z = +-75), split at cross streets
 	for zs in [-SIDE_Z, SIDE_Z]:
@@ -546,6 +572,25 @@ func _solid_z(mb, x0: float, x1: float, z0: float, z1: float, skips: Array, y: f
 		_quad_rect(mb, x0, cur, x1, z1, y)
 
 
+func _lane_arrow_x(mb, xc: float, z: float, dirx: float, y: float = MARK_Y) -> void:
+	# straight lane arrow centred at xc pointing along dirx (+1 = east, -1 = west)
+	var tail: float = xc - 1.5 * dirx
+	var neck: float = xc + 0.5 * dirx
+	var tip: float = xc + 1.55 * dirx
+	_quad_rect(mb, minf(tail, neck), z - 0.11, maxf(tail, neck), z + 0.11, y)
+	var hw := 0.44
+	mb.add_tri(Vector3(neck, y, z - hw), Vector3(neck, y, z + hw), Vector3(tip, y, z), Vector3.UP)
+
+
+func _lane_arrow_z(mb, zc: float, x: float, dirz: float, y: float = MARK_Y) -> void:
+	var tail: float = zc - 1.5 * dirz
+	var neck: float = zc + 0.5 * dirz
+	var tip: float = zc + 1.55 * dirz
+	_quad_rect(mb, x - 0.11, minf(tail, neck), x + 0.11, maxf(tail, neck), y)
+	var hw := 0.44
+	mb.add_tri(Vector3(x - hw, y, neck), Vector3(x + hw, y, neck), Vector3(x, y, tip), Vector3.UP)
+
+
 func _build_road_markings() -> void:
 	var wb = load("res://scripts/mesh_builder.gd").new()
 	var yb = load("res://scripts/mesh_builder.gd").new()
@@ -601,18 +646,43 @@ func _build_road_markings() -> void:
 			while z < 14.0:
 				_quad_rect(wb, bx, z, bx + 2.3, z + 0.62, MARK_Y)
 				z += 1.24
+			crosswalk_rects.append(Rect2(bx, -14.2, 2.3, 28.2))
 		# across the cross street (north & south side of the avenue)
 		for bz in [-18.8, 15.6]:
 			var x: float = float(xc) - CROSS_HALF + 0.4
 			while x < float(xc) + CROSS_HALF - 0.6:
 				_quad_rect(wb, x, bz, x + 0.62, bz + 2.3, MARK_Y)
 				x += 1.24
+			crosswalk_rects.append(Rect2(xc - CROSS_HALF + 0.4, bz, 11.0, 2.3))
 		# stop lines (eastbound in south carriageway, westbound in north carriageway)
 		_quad_rect(wb, xc - CROSS_HALF - 4.1, 6.3, xc - CROSS_HALF - 3.65, 14.6, MARK_Y)
 		_quad_rect(wb, xc + CROSS_HALF + 3.65, -14.6, xc + CROSS_HALF + 4.1, -6.3, MARK_Y)
 		# stop lines on the cross street approaches
 		_quad_rect(wb, xc - 5.6, -AVE_SW_HALF - 4.1, xc - 3.05, -AVE_SW_HALF - 3.65, MARK_Y)
 		_quad_rect(wb, xc + 3.05, AVE_SW_HALF + 3.65, xc + 5.6, AVE_SW_HALF + 4.1, MARK_Y)
+		# v0.6.0 lane arrows before every signalised junction (east/west + north/south approaches)
+		for lz in [8.25, 12.75]:
+			_lane_arrow_x(wb, xc - CROSS_HALF - 9.0, lz, 1.0)
+			_lane_arrow_x(wb, xc + CROSS_HALF + 9.0, -lz, -1.0)
+		for lx in [xc - 3.0, xc + 3.0]:
+			_lane_arrow_z(wb, -AVE_SW_HALF - 9.0, lx, 1.0)
+			_lane_arrow_z(wb, AVE_SW_HALF + 9.0, lx, -1.0)
+	street_detail["lane_arrows"] = CROSS_XS.size() * 8
+
+	# --- v0.6.0 apartment complex south (정문) & north (후문) gate crosswalks + stop lines ---
+	for gz in [-75.0, -300.0]:
+		var gbx := 360.85
+		var gz0: float = gz - 7.0 + 0.4
+		var gz1: float = gz + 7.0 - 0.2
+		var zz: float = gz0
+		while zz < gz1 - 0.4:
+			_quad_rect(wb, gbx, zz, gbx + 2.3, zz + 0.62, MARK_Y)
+			zz += 1.24
+		crosswalk_rects.append(Rect2(gbx, gz0, 2.3, 11.6))
+		# stop lines both approaches
+		_quad_rect(wb, 356.05, gz - 5.8, 356.50, gz - 0.2, MARK_Y)
+		_quad_rect(wb, 367.50, gz + 0.2, 367.95, gz + 5.8, MARK_Y)
+	street_detail["gate_crosswalks"] = 2
 
 	var wmi: MeshInstance3D = wb.commit(mat_white)
 	if wmi != null:
@@ -864,20 +934,21 @@ func _sign_mat(key: String) -> StandardMaterial3D:
 	return m
 
 
-func _add_sign(key: String, pos: Vector3, yaw_deg: float, size: Vector2) -> void:
+func _add_sign(key: String, pos: Vector3, yaw_deg: float, size: Vector2, back_panel: bool = true) -> void:
 	# Thin dark backing frame + textured front panel. Faces +Z of its holder, rotated by yaw_deg.
 	var holder := Node3D.new()
 	holder.name = "Sign_" + key
 	holder.position = pos
 	holder.rotation_degrees.y = yaw_deg
-	var back := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(size.x + 0.16, size.y + 0.16, 0.10)
-	back.mesh = bm
-	back.material_override = mat_dark_metal
-	back.position = Vector3(0.0, 0.0, -0.055)
-	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	holder.add_child(back)
+	if back_panel:
+		var back := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(size.x + 0.16, size.y + 0.16, 0.10)
+		back.mesh = bm
+		back.material_override = mat_dark_metal
+		back.position = Vector3(0.0, 0.0, -0.055)
+		back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(back)
 	var face := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = size
@@ -958,8 +1029,88 @@ func _build_core_landmarks() -> void:
 	for e in CORE_MINT:
 		_place_mint_landmark(String(e[0]), String(e[1]), float(e[2]), float(e[3]), float(e[4]), float(e[5]), e[6])
 	for e in CORE_REAL:
+		# v0.6.0 — tevy_storefront_module (12 x 6 x 2.7 m paper-thin facade sheet, real-device 6042 "앞쪽만 있는 상가") is retired
+		if String(e[1]).contains("storefront_module"):
+			continue
 		var d := _place_real(String(e[1]), float(e[2]), float(e[3]), float(e[4]))
 		_reg_landmark(String(e[0]), d, String(e[1]))
+	_build_hello_mall()
+
+
+func _build_hello_mall() -> void:
+	# v0.6.0 — HELLO MALL: wide low-rise Korean department-store box (47 m x 30 m x 15.5 m — the whole west block),
+	# 1F stone podium + long glass show window + entrance canopy, 3-storey dark glass curtain wall with stone piers,
+	# large HELLO MALL logo + 4 advertising posters on the front, banners on both side faces. Night backlight via sign_mats.
+	var cx := -70.0
+	var cz := -46.0
+	var W := 47.0
+	var D := 30.0
+	var H := 15.5
+	var gy := SIDEWALK_Y
+	var root := Node3D.new()
+	root.name = "HelloMall"
+	buildings_root.add_child(root)
+	var mat_stone := _texmat("concrete-albedo.jpg", Color(0.86, 0.84, 0.80), 0.33, "concrete-normal.jpg", 0.82)
+	var mat_dark := _texmat("concrete-albedo.jpg", Color(0.24, 0.26, 0.30), 0.4, "concrete-normal.jpg", 0.7)
+	var mat_glass := StandardMaterial3D.new()
+	mat_glass.albedo_color = Color(0.10, 0.17, 0.24)
+	mat_glass.roughness = 0.07
+	mat_glass.metallic = 0.55
+	mat_glass.emission_enabled = true
+	mat_glass.emission = Color(1.0, 0.86, 0.64)
+	mat_glass.emission_energy_multiplier = 0.0
+	_register_emissive_mat(mat_glass, 0.9)
+	var mat_glass_warm := mat_glass.duplicate() as StandardMaterial3D
+	mat_glass_warm.albedo_color = Color(0.22, 0.20, 0.16)
+	mat_glass_warm.roughness = 0.10
+	mat_glass_warm.metallic = 0.3
+	_register_emissive_mat(mat_glass_warm, 1.6)
+	# 1) stone podium (1F)
+	_vbox(Vector3(cx, gy + 2.2, cz), Vector3(W, 4.4, D), mat_stone, root)
+	# 2) upper glass curtain wall (inset 1.5 m on each side)
+	_vbox(Vector3(cx, gy + 4.4 + (H - 4.4) * 0.5, cz), Vector3(W - 3.0, H - 4.4, D - 2.4), mat_glass, root)
+	# 3) stone corner piers + floor spandrels + roof parapet
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_vbox(Vector3(cx + sx * (W * 0.5 - 0.9), gy + H * 0.5, cz + sz * (D * 0.5 - 0.9)), Vector3(1.8, H, 1.8), mat_stone, root)
+	for by in [8.1, 11.8]:
+		_vbox(Vector3(cx, gy + by, cz), Vector3(W - 2.6, 0.55, D - 2.0), mat_dark, root)
+	_vbox(Vector3(cx, gy + H + 0.25, cz), Vector3(W + 0.5, 0.5, D + 0.5), mat_dark, root)
+	# vertical stone fins across the glass front for rhythm
+	for fx in [-18.0, -9.0, 0.0, 9.0, 18.0]:
+		_vbox(Vector3(cx + fx, gy + 9.9, cz + D * 0.5 - 1.15), Vector3(0.5, H - 4.6, 0.35), mat_stone, root)
+	# 4) 1F long glass show window + entrance portal + canopy with columns
+	var fz: float = cz + D * 0.5
+	_vbox(Vector3(cx, gy + 2.05, fz + 0.10), Vector3(W - 7.0, 3.3, 0.26), mat_glass_warm, root)
+	_vbox(Vector3(cx, gy + 2.0, fz + 0.30), Vector3(7.0, 4.0, 0.5), mat_dark, root)
+	_vbox(Vector3(cx, gy + 1.75, fz + 0.42), Vector3(5.2, 3.1, 0.2), mat_glass_warm, root)
+	_vbox(Vector3(cx, gy + 4.55, fz + 1.7), Vector3(W - 2.0, 0.32, 3.4), mat_dark, root)
+	for cxx in [-19.5, -6.5, 6.5, 19.5]:
+		_vbox(Vector3(cx + cxx, gy + 2.2, fz + 3.1), Vector3(0.36, 4.4, 0.36), mat_dark_metal, root)
+	# 5) rooftop plant boxes
+	_vbox(Vector3(cx - 2.0, gy + H + 1.15, cz - 3.0), Vector3(16.0, 1.8, 5.0), mat_dark, root)
+	# collision + footprint + landmark record
+	_add_box_collider(Vector3(cx, gy + H * 0.5, cz), Vector3(W, H, D), 0.0)
+	building_rects.append(Rect2(cx - W * 0.5, cz - D * 0.5, W, D).grow(0.4))
+	building_count += 1
+	landmark_info["mall"] = {
+		"key": "mall", "file": "hello_mall", "cx": cx, "cz": cz, "yaw": 0.0, "w": W, "d": D, "h": H,
+		"ground_y": gy, "rect": Rect2(cx - W * 0.5, cz - D * 0.5, W, D), "fwd": Vector3(0.0, 0.0, 1.0),
+	}
+	# 6) HELLO MALL logo + 4 advertising posters on the front (facing +Z to the avenue)
+	_add_sign("mall_logo", Vector3(cx, gy + 13.3, fz + 0.16), 0.0, Vector2(20.0, 3.8))
+	_add_sign("mall_ad1", Vector3(cx - 18.0, gy + 8.7, fz + 0.16), 0.0, Vector2(4.2, 7.2))
+	_add_sign("mall_ad2", Vector3(cx - 10.6, gy + 8.7, fz + 0.16), 0.0, Vector2(4.2, 7.2))
+	_add_sign("mall_ad3", Vector3(cx + 10.6, gy + 8.7, fz + 0.16), 0.0, Vector2(4.2, 7.2))
+	_add_sign("mall_ad4", Vector3(cx + 18.0, gy + 8.7, fz + 0.16), 0.0, Vector2(4.2, 7.2))
+	# side faces (east +X / west -X)
+	_add_sign("mall_ad2", Vector3(cx + W * 0.5 + 0.14, gy + 9.0, cz), 90.0, Vector2(9.0, 3.2))
+	_add_sign("mall_ad4", Vector3(cx - W * 0.5 - 0.14, gy + 9.0, cz), 270.0, Vector2(9.0, 3.2))
+	var vis_end_note := "banners=7"
+	mall_info = {
+		"cx": cx, "cz": cz, "w": W, "d": D, "h": H, "gy": gy, "rect": Rect2(cx - W * 0.5, cz - D * 0.5, W, D),
+		"banners": ["mall_logo", "mall_ad1", "mall_ad2", "mall_ad3", "mall_ad4"], "glass_mat": mat_glass, "note": vis_end_note,
+	}
 
 
 var _model_size_cache: Dictionary = {}
@@ -1611,12 +1762,8 @@ func _build_street_furniture() -> void:
 	# v0.3.1: night point lights are now a repositionable 12-light pool built in _build_night_lighting()
 	# (previous build had 6 static OmniLights under avenue lamps only).
 
-	# Decorative traffic lights at the outer avenue intersections (the downtown cross streets
-	# x = ±40 now carry real working signals built by main._setup_traffic_signals()).
-	var tl_path := MDL + "props/traffic_light.glb"
-	for xc in [-100.0, 100.0]:
-		_place_model(tl_path, xc + 7.4, -17.2, 180.0, 4.2, {"parent": furniture_root, "footprint": false})
-		_place_model(tl_path, xc - 7.4, 17.2, 0.0, 4.2, {"parent": furniture_root, "footprint": false})
+	# v0.6.0: the old thin grey stick signals (Kenney traffic_light.glb) are gone — every downtown junction now
+	# has Korean integrated cantilever signal + street-lamp poles built by main._setup_traffic_signals().
 
 	# Trees (v0.2): tevy plane trees + Grab3D date palms with GPU wind shader are built in _build_trees()
 
@@ -1776,6 +1923,19 @@ func _place_tree(file: String, kind: String, x: float, z: float, yaw_deg: float,
 	tree_count += 1
 	if kind == "palm":
 		palm_count += 1
+		# v0.6.0 — the Grab3D date-palm mesh carries a 1.4 m pale sand mound at its base that read as a
+		# "white disc" (real-device 6036/6039). Cover it with a dark soil tree-pit + concrete ring.
+		var pit := MeshInstance3D.new()
+		var pcm := CylinderMesh.new()
+		pcm.top_radius = 1.52
+		pcm.bottom_radius = 1.52
+		pcm.height = 0.075
+		pcm.radial_segments = 18
+		pit.mesh = pcm
+		pit.material_override = mat_soil
+		pit.position = Vector3(x, ground_y + 0.04, z)
+		pit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		geo_root.add_child(pit)
 	else:
 		plane_count += 1
 
@@ -1868,11 +2028,16 @@ func _build_props() -> void:
 	_prop("plant_bush.glb", -28.5, -46.0, 15.0, 1.2)
 
 	# Sidewalk furniture along the avenue
-	_prop("trashcan_blue.glb", -34.0, -17.4, 0.0, 1.05)
-	_prop("trashcan_blue.glb", 34.0, 17.4, 0.0, 1.05)
+	_prop("trashcan_blue.glb", -31.5, -17.9, 0.0, 1.05)
+	_prop("trashcan_blue.glb", 31.5, 17.9, 0.0, 1.05)
 	_prop("trashcan_blue.glb", 64.0, -17.4, 30.0, 1.05)
-	_prop("dumpster.glb", -44.0, -17.3, 90.0, 1.25)
-	_prop("dumpster.glb", 44.0, 17.3, 270.0, 1.25)
+	_prop("dumpster.glb", -62.0, -17.5, 90.0, 1.25)
+	_prop("dumpster.glb", 62.0, 17.5, 270.0, 1.25)
+	_register_prop("dumpster", Vector3(-62.0, SIDEWALK_Y, -17.5), 1.05, 0.75)
+	_register_prop("dumpster", Vector3(62.0, SIDEWALK_Y, 17.5), 1.05, 0.75)
+	_register_prop("bin", Vector3(-31.5, SIDEWALK_Y, -17.9), 0.30, 0.30)
+	_register_prop("bin", Vector3(31.5, SIDEWALK_Y, 17.9), 0.30, 0.30)
+	_register_prop("bin", Vector3(64.0, SIDEWALK_Y, -17.4), 0.30, 0.30)
 	_prop("road_sign_stop.glb", -34.0, 17.4, 180.0, 2.4)
 	_prop("road_sign_street.glb", 34.0, -17.4, 0.0, 2.8)
 	_prop("road_sign_street.glb", -70.0, 17.4, 180.0, 2.8)
@@ -2252,7 +2417,7 @@ func _fill_outer_parcel(parcel: Dictionary, rng: RandomNumberGenerator) -> void:
 
 func _make_outer_multimeshes() -> void:
 	for file in _outer_groups.keys():
-		_build_model_multimesh(String(file), _outer_groups[file], "Outer_", SIDEWALK_Y, 560.0, false)
+		_build_model_multimesh(String(file), _outer_groups[file], "Outer_", SIDEWALK_Y, 560.0, true)
 
 
 # ---------------------------------------------------------------------------
@@ -2314,9 +2479,7 @@ func _build_guard_house() -> void:
 
 func _build_apartment_complex() -> void:
 	if mat_hedge == null:
-		mat_hedge = StandardMaterial3D.new()
-		mat_hedge.albedo_color = Color(0.20, 0.36, 0.19)
-		mat_hedge.roughness = 0.95
+		mat_hedge = mat_hedge_leaf
 	_apt_lamp_glass = StandardMaterial3D.new()
 	_apt_lamp_glass.albedo_color = Color(0.58, 0.70, 0.78)
 	_apt_lamp_glass.roughness = 0.18
@@ -3085,16 +3248,21 @@ func _add_bus_stop(x: float, z: float, yaw_deg: float) -> void:
 	lbl.outline_size = 8
 	lbl.outline_modulate = Color(0.08, 0.06, 0.02)
 	lbl.position = Vector3(2.5, 3.15, 0.45)
-	lbl.double_sided = true
+	# v0.6.0 — double_sided=true mirrored the Korean text from behind (real-device 6036 "스버 · SUB").
+	# Two single-sided labels facing opposite directions both read correctly.
+	lbl.double_sided = false
 	r.add_child(lbl)
+	var lbl_back := lbl.duplicate() as Label3D
+	lbl_back.position = Vector3(2.5, 3.15, 0.44)
+	lbl_back.rotation.y = PI
+	r.add_child(lbl_back)
 	prop_count += 4
+	_register_prop("bus_stop", Vector3(x, SIDEWALK_Y, z), 2.75, 1.0)
 
 
 func _build_map_details() -> void:
 	if mat_hedge == null:
-		mat_hedge = StandardMaterial3D.new()
-		mat_hedge.albedo_color = Color(0.20, 0.36, 0.19)
-		mat_hedge.roughness = 0.95
+		mat_hedge = mat_hedge_leaf
 
 	# --- 1) curbs on all 19 core blocks + trimmed hedge borders on the sidewalk edges ---
 	for ci in COLS.size():
@@ -3138,31 +3306,41 @@ func _build_map_details() -> void:
 				_vbox(Vector3(bx2, SIDEWALK_Y + 0.058, (z0b + z1b) * 0.5), Vector3(0.13, 0.02, absf(z1b - z0b)), mat_white, geo_root)
 				bx2 += 6.0
 
-	# --- 4) bus shelters on the avenue sidewalks ---
-	for st in [[-86.0, 16.9, 0.0], [20.0, 16.9, 0.0], [86.0, 16.9, 0.0], [-20.0, -16.9, 180.0], [60.0, -16.9, 180.0]]:
+	# --- 4) bus shelters on the avenue sidewalks (open bench/glass side faces the road!) ---
+	# v0.6.0 fix (real-device 6036): south-sidewalk shelters at z=+16.9 are turned 180° (open side to -Z road).
+	for st in [[-86.0, 16.9, 180.0], [20.0, 16.9, 180.0], [86.0, 16.9, 180.0], [-20.0, -16.9, 0.0], [60.0, -16.9, 0.0]]:
 		_add_bus_stop(float(st[0]), float(st[1]), float(st[2]))
 
-	# --- 5) bollards at the 4 signalised crosswalks + avenue corners (short dark posts, no colliders) ---
+	# --- 5) bollards at the 4 signalised crosswalks + avenue corners (>= 0.8 m inside the sidewalk) ---
 	for xc in CROSS_XS:
 		for sx in [-1.0, 1.0]:
-			for zz in [-15.6, 15.6]:
-				var px: float = float(xc) + sx * 10.6
+			for zz in [-16.25, 16.25]:
+				var px: float = float(xc) + sx * 10.9
 				_vbox(Vector3(px, SIDEWALK_Y + 0.38, zz), Vector3(0.16, 0.76, 0.16), mat_dark_metal, geo_root)
+				_register_prop("bollard", Vector3(px, SIDEWALK_Y, zz), 0.10, 0.10)
 				prop_count += 1
 	for bx in [-12.0, -6.0, 6.0, 12.0]:
 		for zz2 in [-19.8, 19.8]:
 			if absf(bx) > 7.0:
-				_vbox(Vector3(bx * 3.0, SIDEWALK_Y + 0.38, zz2), Vector3(0.16, 0.76, 0.16), mat_dark_metal, geo_root)
+				_vbox(Vector3(bx * 2.5, SIDEWALK_Y + 0.38, zz2), Vector3(0.16, 0.76, 0.16), mat_dark_metal, geo_root)
+				_register_prop("bollard", Vector3(bx * 2.5, SIDEWALK_Y, zz2), 0.10, 0.10)
 				prop_count += 1
 
 	# --- 6) street planters, benches, bins along the civic / commercial fronts ---
-	var planter_spots := [Vector2(-26.0, -86.0), Vector2(-18.0, -86.0), Vector2(18.0, -86.0), Vector2(26.0, -86.0), Vector2(-44.0, -86.5), Vector2(44.0, -86.5), Vector2(-86.0, -20.0), Vector2(86.0, -20.0), Vector2(-86.0, 20.0), Vector2(86.0, 20.0), Vector2(-24.0, 20.6), Vector2(24.0, 20.6), Vector2(-24.0, 86.2), Vector2(24.0, 86.2)]
+	var planter_spots := [Vector2(-26.0, -86.0), Vector2(-18.0, -86.0), Vector2(18.0, -86.0), Vector2(26.0, -86.0), Vector2(-52.2, -86.5), Vector2(52.2, -86.5), Vector2(-86.0, -20.0), Vector2(86.0, -20.0), Vector2(-86.0, 20.0), Vector2(86.0, 20.0), Vector2(-24.0, 20.6), Vector2(24.0, 20.6), Vector2(-24.0, 86.2), Vector2(24.0, 86.2)]
+	var planter_items: Array = []
 	for pp2 in planter_spots:
-		_apt_static("tevy_concrete_planter.glb", pp2.x, pp2.y, 0.0, SIDEWALK_Y + 0.01)
-	var bench_spots2 := [[-44.0, -29.0, 0.0], [44.0, -29.0, 180.0], [-30.0, -92.0, 0.0], [30.0, -92.0, 0.0], [-30.0, 90.0, 0.0], [30.0, 90.0, 0.0], [-60.0, -70.0, 90.0], [60.0, -70.0, 270.0], [-70.0, 70.0, 270.0], [70.0, 70.0, 90.0], [-92.0, 26.0, 0.0], [92.0, 26.0, 180.0], [-88.0, 20.8, 0.0], [22.0, 20.8, 0.0]]
+		planter_items.append({"x": pp2.x, "z": pp2.y, "yaw_deg": 0.0, "y": SIDEWALK_Y + 0.01})
+		_register_prop("planter", Vector3(pp2.x, SIDEWALK_Y, pp2.y), 1.0, 0.5)
+	_build_simple_multimesh(MDL + "buildings/tevy_concrete_planter.glb", planter_items, 1.24, SIDEWALK_Y + 0.01, furniture_root, true, 0.0)
+	# v0.6.0: the 4 benches that stood in the side-street carriageways (z = +-70) were removed (real-device 6039)
+	var bench_spots2 := [[-52.2, -29.0, 0.0], [52.2, -29.0, 180.0], [-30.0, -92.0, 0.0], [30.0, -92.0, 0.0], [-30.0, 90.0, 0.0], [30.0, 90.0, 0.0], [-92.0, 26.0, 0.0], [92.0, 26.0, 180.0], [-88.0, 20.8, 0.0], [22.0, 20.8, 0.0]]
+	var bench_items: Array = []
 	for bs2 in bench_spots2:
-		_apt_static("tevy_park_bench.glb", float(bs2[0]), float(bs2[1]), float(bs2[2]), SIDEWALK_Y + 0.01)
-	for tb in [Vector2(-84.2, 16.2), Vector2(22.2, 16.2), Vector2(88.2, 16.2), Vector2(-22.2, -16.2), Vector2(62.2, -16.2), Vector2(-14.0, -20.6), Vector2(14.0, -20.6), Vector2(-14.0, 20.6), Vector2(14.0, 20.6), Vector2(-38.0, -86.0), Vector2(38.0, -86.0), Vector2(-38.0, 86.0), Vector2(38.0, 86.0)]:
+		bench_items.append({"x": float(bs2[0]), "z": float(bs2[1]), "yaw_deg": float(bs2[2]), "y": SIDEWALK_Y + 0.01})
+		_register_prop("bench", Vector3(float(bs2[0]), SIDEWALK_Y, float(bs2[1])), 0.9, 0.4)
+	_build_simple_multimesh(MDL + "buildings/tevy_park_bench.glb", bench_items, 0.92, SIDEWALK_Y + 0.01, furniture_root, true, 0.0)
+	for tb in [Vector2(-84.2, 16.2), Vector2(22.2, 16.2), Vector2(88.2, 16.2), Vector2(-22.2, -16.2), Vector2(62.2, -16.2), Vector2(-14.0, -20.6), Vector2(14.0, -20.6), Vector2(-14.0, 20.6), Vector2(14.0, 20.6), Vector2(-50.6, -86.0), Vector2(50.6, -86.0), Vector2(-50.6, 86.0), Vector2(50.6, 86.0)]:
 		var bin := MeshInstance3D.new()
 		var bcm := CylinderMesh.new()
 		bcm.top_radius = 0.27
@@ -3173,6 +3351,7 @@ func _build_map_details() -> void:
 		bin.material_override = mat_dark_metal
 		bin.position = Vector3(tb.x, SIDEWALK_Y + 0.43, tb.y)
 		geo_root.add_child(bin)
+		_register_prop("bin", Vector3(tb.x, SIDEWALK_Y, tb.y), 0.30, 0.30)
 		prop_count += 1
 
 	# --- 7) extra tree lines: greenbelt ring (16) + hills frontage (10) via MultiMesh wind shader ---
@@ -3302,6 +3481,8 @@ func apply_night_factor(f: float) -> void:
 	var inv: float = clampf((f - 0.18) / 0.82, 0.0, 1.0)
 	if night_lamp_mat != null:
 		night_lamp_mat.emission_energy_multiplier = 3.3 * eff
+	if mat_bollard_glow != null:
+		mat_bollard_glow.emission_energy_multiplier = 2.4 * eff
 	if lamp_glow_mmi != null:
 		lamp_glow_mmi.visible = eff > 0.02
 	for l in lamp_pool:
@@ -3388,3 +3569,157 @@ func _build_static_collision() -> void:
 	for sx in [-1.0, 1.0]:
 		_add_box_collider(Vector3(sx * (PIER_X_HALF - 0.15), BOARDWALK_Y + 0.55, (BOARDWALK_Z1 + PIER_Z1) * 0.5), Vector3(0.3, 1.1, PIER_Z1 - BOARDWALK_Z1))
 	_add_box_collider(Vector3(0.0, BOARDWALK_Y + 0.55, PIER_Z1 - 0.15), Vector3(PIER_X_HALF * 2.0, 1.1, 0.3))
+
+
+# ===========================================================================
+# v0.6.0 — real street detail (crosswalk helpers live in _build_road_markings),
+# fire hydrants · mailboxes · pedestrian signals · glowing bollards · Korean direction signs ·
+# clipped hedge / flower shrub MultiMesh greenery, and the prop-vs-road clearance audit.
+# ===========================================================================
+
+func _register_prop(nm: String, pos: Vector3, half_x: float, half_z: float, yaw_deg: float = 0.0) -> void:
+	prop_records.append({"name": nm, "pos": pos, "hx": half_x, "hz": half_z, "yaw": yaw_deg})
+
+
+func _prop_rect(rec: Dictionary) -> Rect2:
+	var hx: float = float(rec["hx"])
+	var hz: float = float(rec["hz"])
+	var ya: float = deg_to_rad(float(rec.get("yaw", 0.0)))
+	var ex: float = absf(cos(ya)) * hx + absf(sin(ya)) * hz
+	var ey: float = absf(sin(ya)) * hx + absf(cos(ya)) * hz
+	var p: Vector3 = rec["pos"]
+	return Rect2(p.x - ex, p.z - ey, ex * 2.0, ey * 2.0)
+
+
+func _validate_prop_clearance() -> void:
+	var bad := 0
+	var bad_names: Array = []
+	for rec in prop_records:
+		var r: Rect2 = _prop_rect(rec)
+		var hit := false
+		for rr in road_rects:
+			if r.intersects((rr as Rect2).grow(0.8)):
+				hit = true
+				break
+		if not hit:
+			for cw in crosswalk_rects:
+				if r.intersects(cw):
+					hit = true
+					break
+		if hit:
+			bad += 1
+			if bad_names.size() < 24:
+				bad_names.append(String(rec["name"]) + "@(" + str(snappedf(rec["pos"].x, 0.1)) + "," + str(snappedf(rec["pos"].z, 0.1)) + ")")
+	road_prop_intrusion_count = bad
+	if bad > 0:
+		print("[WORLD] road_prop_intruders=", bad, " ", bad_names)
+	street_detail["prop_records"] = prop_records.size()
+
+
+func _build_v060_street_details() -> void:
+	# ---- A) clipped hedges + flower shrubs (MultiMesh, CC0 tevy.dev) -------------------------------
+	var hedge_spots: Array = []
+	for hx in [-88.0, -80.0, -62.0, -54.0, 54.0, 62.0, 80.0, 88.0]:
+		hedge_spots.append({"x": hx, "z": -20.9, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+		hedge_spots.append({"x": hx, "z": 20.9, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+	for hx in [-40.0, -24.0, 24.0, 40.0]:
+		hedge_spots.append({"x": hx, "z": -86.6, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+	for hx in [-150.0, -138.0, -126.0, 126.0, 138.0, 150.0]:
+		hedge_spots.append({"x": hx, "z": 20.9, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+		hedge_spots.append({"x": hx, "z": -20.9, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+	for hx in [-230.0, -210.0, -190.0, 190.0, 210.0, 230.0]:
+		hedge_spots.append({"x": hx, "z": 20.9, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+		hedge_spots.append({"x": hx, "z": -20.9, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+	var hedge_count: int = _build_simple_multimesh(MDL + "buildings/tevy_clipped_hedge.glb", hedge_spots, 1.25, SIDEWALK_Y, furniture_root, false, 0.0)
+	var shrub_total := 0
+	var shrub_specs := [
+		["tevy_blue_hydrangea.glb", [Vector2(-26.0, -86.0), Vector2(-18.0, -86.0), Vector2(18.0, -86.0), Vector2(26.0, -86.0), Vector2(-52.2, -86.5), Vector2(52.2, -86.5)], 1.1],
+		["tevy_lavender_clump.glb", [Vector2(-86.0, -20.0), Vector2(86.0, -20.0), Vector2(-86.0, 20.0), Vector2(86.0, 20.0), Vector2(-24.0, 20.6), Vector2(24.0, 20.6), Vector2(-24.0, 86.2), Vector2(24.0, 86.2)], 0.9],
+		["tevy_red_rose_bush.glb", [Vector2(-72.5, -26.0), Vector2(-65.5, -26.0), Vector2(64.0, -91.0), Vector2(76.0, -91.0), Vector2(-40.0, -86.6), Vector2(40.0, -86.6)], 1.15],
+	]
+	for sp in shrub_specs:
+		var spots: Array = []
+		for p in sp[1]:
+			spots.append({"x": (p as Vector2).x, "z": (p as Vector2).y, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+		shrub_total += _build_simple_multimesh(MDL + "buildings/" + String(sp[0]), spots, float(sp[2]), SIDEWALK_Y, furniture_root, false, 0.0)
+		shrub_total += spots.size() - 1
+	shrub_total += _build_simple_multimesh(MDL + "buildings/tevy_hazel_shrub.glb", [{"x": -15.0, "z": -186.0, "yaw_deg": 0.0, "y": 0.17}, {"x": 15.0, "z": -186.0, "yaw_deg": 90.0, "y": 0.17}], 3.2, 0.17, furniture_root, true, 0.0)
+	street_detail["hedges"] = hedge_spots.size()
+	street_detail["shrubs"] = shrub_total
+
+	# ---- B) fire hydrants (red) ---------------------------------------------------------------------
+	var hyd_pos: Array = [Vector2(26.5, 16.5), Vector2(-26.5, -16.5), Vector2(70.5, 16.5), Vector2(-76.0, -16.6), Vector2(80.5, -16.5), Vector2(-80.5, 16.5), Vector2(51.0, 84.2), Vector2(-51.0, 84.2)]
+	var hyd_spots: Array = []
+	for hp in hyd_pos:
+		hyd_spots.append({"x": hp.x, "z": hp.y, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+		_register_prop("hydrant", Vector3(hp.x, SIDEWALK_Y, hp.y), 0.22, 0.22)
+	var hyd_n: int = _build_simple_multimesh(MDL + "buildings/tevy_fire_hydrant.glb", hyd_spots, 0.84, SIDEWALK_Y, furniture_root, false, 0.0)
+	street_detail["hydrants"] = hyd_pos.size() if hyd_n > 0 else 0
+
+	# ---- C) mailboxes -------------------------------------------------------------------------------
+	var mail_spots := [{"x": 52.5, "z": 16.4, "yaw_deg": 0.0, "y": SIDEWALK_Y}, {"x": -52.5, "z": -16.4, "yaw_deg": 180.0, "y": SIDEWALK_Y}, {"x": 12.5, "z": -16.4, "yaw_deg": 180.0, "y": SIDEWALK_Y}, {"x": 362.8, "z": -83.4, "yaw_deg": 180.0, "y": SIDEWALK_Y}]
+	for mp in mail_spots:
+		_register_prop("mailbox", Vector3(mp["x"], SIDEWALK_Y, mp["z"]), 0.20, 0.30)
+	var mail_n: int = _build_simple_multimesh(MDL + "buildings/tevy_mailbox.glb", mail_spots, 1.45, SIDEWALK_Y, furniture_root, false, 0.0)
+	street_detail["mailboxes"] = mail_spots.size() if mail_n > 0 else 0
+
+	# ---- D) pedestrian signal poles at the 4 signalised junctions -------------------------------------
+	var ws_spots: Array = []
+	for xc in CROSS_XS:
+		ws_spots.append({"x": xc - 9.4, "z": 16.4, "yaw_deg": 0.0, "y": SIDEWALK_Y})
+		ws_spots.append({"x": xc + 9.4, "z": -16.4, "yaw_deg": 180.0, "y": SIDEWALK_Y})
+	for wp in ws_spots:
+		_register_prop("walk_signal", Vector3(wp["x"], SIDEWALK_Y, wp["z"]), 0.25, 0.36)
+	var ws_n: int = _build_simple_multimesh(MDL + "buildings/tevy_walk_signal.glb", ws_spots, 3.05, SIDEWALK_Y, furniture_root, false, 0.0)
+	street_detail["walk_signals"] = ws_spots.size() if ws_n > 0 else 0
+
+	# ---- E) Korean direction signs (thin panel on a dark pole) ---------------------------------------
+	var dir_defs := [["dir_city", -10.0, 16.4, 0.0], ["dir_hospital", 10.0, 16.4, 0.0], ["dir_fire", 54.0, 16.4, 0.0], ["dir_beach", 0.0, -16.4, 180.0], ["dir_apt", 140.0, 16.4, 0.0], ["dir_police", -54.0, -16.4, 180.0]]
+	for dd in dir_defs:
+		var dx: float = float(dd[1])
+		var dz: float = float(dd[2])
+		var dyaw: float = float(dd[3])
+		_vbox(Vector3(dx, SIDEWALK_Y + 1.55, dz), Vector3(0.085, 3.1, 0.085), mat_dark_metal, geo_root)
+		_add_sign(String(dd[0]), Vector3(dx, SIDEWALK_Y + 2.75, dz), dyaw, Vector2(2.1, 0.62), false)
+		_register_prop("dir_sign", Vector3(dx, SIDEWALK_Y, dz), 0.30, 0.30)
+	street_detail["direction_signs"] = dir_defs.size()
+
+	# ---- F) night-glowing bollards at park / gate / pier entrances -----------------------------------
+	var glow_spots: Array = [Vector3(-6.0, SIDEWALK_Y, -180.4), Vector3(6.0, SIDEWALK_Y, -180.4), Vector3(354.4, SIDEWALK_Y, -83.0), Vector3(369.6, SIDEWALK_Y, -83.0), Vector3(354.4, SIDEWALK_Y, -291.2), Vector3(369.6, SIDEWALK_Y, -291.2), Vector3(-2.4, 0.34, 309.4), Vector3(2.4, 0.34, 309.4), Vector3(-4.6, SIDEWALK_Y, 20.5), Vector3(4.6, SIDEWALK_Y, 20.5), Vector3(357.2, SIDEWALK_Y, -99.6), Vector3(367.0, SIDEWALK_Y, -99.6)]
+	# perf: all 12 glowing bollards are two MultiMeshInstance3D nodes (dark body + emissive ring)
+	var gb_mesh := CylinderMesh.new()
+	gb_mesh.top_radius = 0.085
+	gb_mesh.bottom_radius = 0.10
+	gb_mesh.height = 0.86
+	gb_mesh.radial_segments = 10
+	var gr_mesh := CylinderMesh.new()
+	gr_mesh.top_radius = 0.093
+	gr_mesh.bottom_radius = 0.093
+	gr_mesh.height = 0.12
+	gr_mesh.radial_segments = 10
+	var gmm_b := MultiMesh.new()
+	gmm_b.transform_format = MultiMesh.TRANSFORM_3D
+	gmm_b.mesh = gb_mesh
+	gmm_b.instance_count = glow_spots.size()
+	var gmm_r := MultiMesh.new()
+	gmm_r.transform_format = MultiMesh.TRANSFORM_3D
+	gmm_r.mesh = gr_mesh
+	gmm_r.instance_count = glow_spots.size()
+	for gi in glow_spots.size():
+		var p: Vector3 = glow_spots[gi]
+		gmm_b.set_instance_transform(gi, Transform3D(Basis.IDENTITY, Vector3(p.x, p.y + 0.43, p.z)))
+		gmm_r.set_instance_transform(gi, Transform3D(Basis.IDENTITY, Vector3(p.x, p.y + 0.70, p.z)))
+		_register_prop("glow_bollard", Vector3(p.x, p.y, p.z), 0.13, 0.13)
+	var gb_mmi := MultiMeshInstance3D.new()
+	gb_mmi.name = "GlowBollardBody"
+	gb_mmi.multimesh = gmm_b
+	gb_mmi.material_override = mat_dark_metal
+	geo_root.add_child(gb_mmi)
+	var gr_mmi := MultiMeshInstance3D.new()
+	gr_mmi.name = "GlowBollardRing"
+	gr_mmi.multimesh = gmm_r
+	gr_mmi.material_override = mat_bollard_glow
+	gr_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	geo_root.add_child(gr_mmi)
+	var glow_n: int = glow_spots.size()
+	street_detail["glow_bollards"] = glow_n

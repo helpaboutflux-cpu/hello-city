@@ -1,4 +1,4 @@
-# Hello City — v0.5.0
+# Hello City — v0.6.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,60 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.5.0` → `HelloCity-v0.5.0.apk`
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.6.0` → `HelloCity-v0.6.0.apk` (versionCode 7)
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.5.0 — Real CC0 landmark architecture · Korean apartment complex · Korean signs · Street detail pass
+## What's new in v0.6.0 — 문 열리는 차 · 큰 지도 · 거리 디테일 · 한국형 신호등 · 촘촘한 NPC · 3인칭 사격
+
+> User requests: *"문 열리는 차"*, *"미니맵 눌러서 크게 보기"*, *"실제 거리처럼 만들어봐"*, *"Npc랑 차도 더 곳곳에 많이 돌아다니게 해줘"*, *"Npc차는 탑승이 안돼?"*, *"신호등도 한국 신호등처럼 가로등에 합쳐서"*, *"전체적으로 다 색을 또렷하게"*, *"도로에 잔디가 있어"*, *"캐릭터 머리 위 흰 막대기"* + 7 screenshot bugs.
+
+### 1) Every vehicle has real opening doors (100%)
+- **All 32 parked + 28 traffic cars + 2 helicopters carry a real `door_*` pivot** in the GLB (T45): `police_patrol_tevy` (`door_FL`), `tevy_ambulance` (`door_L`), `tevy_sedan` (`door_FL`), `tevy_taxi` (`door_FL`), `tevy_muscle` (`door_L`), `helicopter_light` (`door_FL`), and the 11 new CC0 tevy.dev LOD2 models — `tevy_fire_engine` (`door_FL`), `tevy_minivan` (`door_FL`), `tevy_supercar` (`door_FL`), `tevy_classic_coupe` (`door_FL`), `tevy_offroad_4x4` (`door_L`), `tevy_kei_van` (`door_FL`), `tevy_tow_truck` (`door_L`), `tevy_garbage_truck` (`door_L`), `tevy_rally_car` (`door_FL`), `tevy_motorhome` (`door`), `tevy_semi_truck` (`door_L`).
+- **Retired 15 door-less models** (Mint `police_bw/police_suv/police_futuristic`, zuujis `sports_*` ×6, `tevy_hatchback/tevy_suv/tevy_pickup/tevy_van/tevy_bus/tevy_taxi_yellow`) — files removed.
+- **Door animation + sound** (`vehicle.gd`, `helicopter.gd`, `player.gd`): enter → driver door swings open (58°, 0.30 s tween) + `door_open.wav` → player seated → door slams shut (0.28 s) + `door_close.wav`; exit is the mirror. Two new Python-synthesized WAVs (`tools/gen_audio.py`: `door_open`, `door_close`) → 9 WAVs / 6 one-shots.
+- **Catalog**: 30 garage entries (5 pages × 6) over 16 door-equipped tevy models, **realistic paint only** (no hot-pink/neon). **Two drivable fire engines** in the fire-station bays, 2 ambulances at the hospital.
+- **NPC traffic cars are boardable (탑승)**: walk up to any of the 28 NP cars (≤ 4.5 m) → `탑승 · E` → the NPC car is swapped for a drivable `Vehicle` with the same model/colour/position/heading (door animation + sound), wanted +1, a fresh NPC car respawns far along the same route (density unchanged) (T52).
+
+### 2) Big city map (tap the mini-map)
+- Tap the HUD mini-map (real `InputEventScreenTouch`) → full-screen **지도 overlay** (1024 px baked base map, live NPC traffic/officer/helicopter dots, player arrow).
+- Landmark markers **P·F·H·C·S·M·L·A** + Korean labels (경찰서 · 소방서 · 병원 · 시청 · 쇼핑몰 · 박물관 · 도서관 · 아파트 단지) + 센트럴 파크 / 해변 부두 — **tap a marker → `fade_teleport` quick travel + map closes**. ✕ button or backdrop tap closes; joystick/buttons/crosshair hidden while open (T47).
+
+### 3) Real street detail (light MultiMesh)
+- **Junction asphalt boxes** at all 4 avenue × cross-street intersections — fixes the grass showing through the junction centre (6046) — plus theming crosswalks / stop lines / **32 lane arrows** and apartment 정문 · 후문 zebra crosswalks + stop lines.
+- **Fire hydrants** ×8, **mailboxes** ×4, **pedestrian signal poles** ×8, **Korean direction signs** (시청 → · 병원 → · 소방서 → · 해변 → · 아파트 → · 경찰서 →) ×6, **glowing night bollards** ×12 (MultiMesh).
+- **Clipped hedge MultiMesh** (70+ spots) + blue hydrangea / lavender / red rose / hazel shrubs, planters & benches as MultiMesh.
+- **Prop-vs-road clearance audit**: every bench/bin/dumpster/planter/bollard/bus stop/hydrant/… AABB is checked against every road slab (+0.8 m) and crosswalk → `road_prop_intrusion_count == 0` (T48).
+
+### 4) Korean integrated traffic signal + street-lamp poles
+- `traffic_light.gd` rebuilt: sidewalk charcoal pole (6.4 m) → **5.4 m cantilever arm** over the carriageway → **horizontal black housing with RED · YELLOW · GREEN lenses and visors** facing the approaching lane → integrated **street-lamp arm at 7.5 m with warm LED head** (night-linked). 4 poles per junction on the sidewalk corners; old thin stick signals removed. 20 s cycle + `traffic_car.gd` stop logic untouched.
+
+### 5) More citizens & traffic across the whole city
+- **30 citizens** (tevy hiker/cyclist/road-worker/dog-walker, 9k tris) over downtown, avenue sidewalks, HELLO MALL front, civic plaza, hospital/fire station, Central Park, boardwalk/beach, Korean apartment complex, outer midtown — `visibility_range_end = 140 m`.
+- **28 NPC traffic cars** on the avenue, cross streets, Coastal Blvd, outer roads, **Hello Ring loop (8 cars)** and the outer N–S boulevard in front of the apartment complex — no overlaps (T22/T27/T36).
+
+### 6) Third-person shooting + crosshair + citizen/police hit reactions
+- `_fire()`: camera-centre ray (120 m) → `target_point` → body turns to face it → muzzle → target ballistic ray → tracer; aim zoom + over-the-shoulder.
+- HUD crosshair (thin dark outline, white dot, 4 ticks; tighter & brighter while aiming; 0.14 s hit-marker ✕, red for citizens) — hidden in vehicle/helicopter/title/pause/phone/big map (T51).
+- Citizens + officers `take_damage()` → flinch → fall (rig 85°, body lifted 0.30 m) → respawn ~13 s; citizen hit → wanted +1.
+
+### 7) Crisp colours, sky & building shadows
+- **Custom sky shader** (`scripts/sky_shader.gdshader`): gradient atmosphere + drifting fbm cumulus + sun disc/halo + night stars; presets day / sunset / night.
+- **ACES tonemap**, `adjustment_contrast 1.12`, `adjustment_saturation 1.18`, exposure 0.84/0.92/1.02, subtle additive glow; **depth fog** starts at 80–90 m (density 0.48–0.55, far 470–720 m) so buildings keep colour.
+- **Building shadows**: 4-split PSSM, `directional_shadow_max_distance = 220 m`, bias 0.04, normal_bias 0.8, shadow map 2048; outer building MultiMesh cast shadows ON.
+- **Poly Haven CC0 PBR ground**: asphalt_02 / leafy_grass / patterned_paving_02 (albedo + normal + roughness) at 5 / 4.5 / 3.2 m tiles.
+
+### 8) HELLO MALL redesign · typography · screenshot bug fixes
+- **HELLO MALL**: new wide low-rise department-store box **47 × 30 × 15.5 m** (whole west block) — stone podium + long glass show window + entrance canopy + 3-storey dark glass curtain wall with stone piers, floor spandrels, rooftop plant; **large `HELLO MALL` logo + 4 vertical posters (FASHION·BEAUTY / FOOD COURT·CAFE / CINEMA·LOUNGE / HELLO GRAND OPEN)** on the front, banners on both sides; glass + signs glow warm at night (T50).
+- **Typography**: all sign PNGs now baked with **Pretendard Black (900)** main + **Pretendard ExtraBold (800)** sub-line, larger sizes; `assets/fonts/Pretendard-Black.otf` + `Pretendard-ExtraBold.otf` added (OFL).
+- **Fixes**: paper-thin `tevy_storefront_module` facade sheets removed (replaced by the mall / removed); bus shelters turned 180° so the bench/open side faces the road and `BUS · 버스` uses two single-sided labels (no mirrored text); 4 benches that stood in the carriageway moved/removed; dumpsters/trash cans/hydrants moved off road+0.8 m zone; palm base “white disc” covered with a dark soil tree-pit; **the white vertical rod at screen centre** was the `WindStreaks` CPUParticles3D rest quad on `cam_pivot` — now `visible=false` unless falling fast.
+- **No fake lens boxes**: vehicle/traffic head & tail lamps are now the GLB's own lamp materials (`light_front*`, `lamp_red*`, `light_rear*`, `lamp`, `headlamp.002`, `tail_lamp.002` …) — day 0 → night ON → brake brighter (T37/T44). `tevy_sedan` LOD2 has no separate headlamp lens material (tail only, stated honestly).
+
+### Self-test (v0.6.0)
+- Headless `-- --selftest --touch-ui`: **52 checks** (T1–T44 kept/updated + T45 doors 100 %, T46 door tween + WAV, T47 mini-map tap → big map → marker quick travel, T48 street detail + zero road intrusion, T49 PBR/sky/grade/shadows, T50 HELLO MALL + banners + typography, T51 shooting/crosshair/citizen down, T52 NPC traffic boarding swap).
+- Render budget: ~3,190 MeshInstance · ~2.5 M tris + ~1.46 M MultiMesh ≈ 4.0 M raw triangles (limit 5.2 M / 3200 / 1.9 M).
+- Verified **headless only** (Godot 4.3 dummy renderer); Galaxy S26 real-device frame rate / visuals not measured in this environment.
+
+## What was new in v0.5.0 — Real CC0 landmark architecture · Korean apartment complex · Korean signs · Street detail pass
 
 > User request (v0.4.0 play-test): *"빌딩이 너무 성의가 없어 그냥 평범히 도형을 배치하지말고 건물을 배치해줘 꼭 빌딩이 아니어도 돼 다른 건물이나 경찰서, 소방서, 병원, 시청, 쇼핑몰, 박물관 뭐 이런식으로"*
 > + follow-up steering: Korean apartment complex with playground · park · community center · gates · gate shops, Korean sign panels, and the 5 real-device graphics bugs from the Galaxy S26 video review.

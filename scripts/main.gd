@@ -16,34 +16,43 @@ const SoundManagerScript = preload("res://scripts/sound_manager.gd")
 const TrafficLightScript = preload("res://scripts/traffic_light.gd")
 const MDL := "res://assets/models/"
 
-# v0.4.0 vehicle catalog — 24 garage entries over 20 distinct GLB models:
-#   4 police (Mint ×3 + tevy patrol), 10 new CC0 tevy.dev vehicles (LOD2, metric scale),
-#   6 CC0 sports cars. `tint` swaps the tevy `paint` material to a realistic body colour.
+# v0.6.0 vehicle catalog — 30 garage entries (5 pages × 6) over 16 distinct CC0 tevy.dev GLB models.
+# EVERY land vehicle + the helicopter carries its own real door_* pivot (door_FL / door_L / door / …):
+# the 15 door-less models from v0.5.0 (Mint police, zuujis sports cars, tevy hatchback/suv/pickup/van/bus/yellow taxi)
+# were retired and replaced by 11 new tevy.dev LOD2 models (fire engine, minivan, supercar, classic coupe,
+# off-road 4x4, kei van, tow truck, garbage truck, rally car, motorhome, semi truck).
+# Colours are all realistic road-car tones — zero neon / hot-pink.
 const VEHICLE_CATALOG := [
-	{"id": "police_bw", "name": "경찰차 흑백", "kind": "경찰차", "model": "vehicles/police_bw.glb", "tint": Color(0, 0, 0, 0), "police": true},
-	{"id": "police_suv", "name": "경찰 SUV", "kind": "경찰차", "model": "vehicles/police_suv.glb", "tint": Color(0, 0, 0, 0), "police": true},
 	{"id": "police_patrol", "name": "순찰차", "kind": "경찰차", "model": "vehicles/police_patrol_tevy.glb", "tint": Color(0, 0, 0, 0), "police": true},
-	{"id": "police_future", "name": "미래형 경찰차", "kind": "경찰차", "model": "vehicles/police_futuristic.glb", "tint": Color(0, 0, 0, 0), "police": true},
+	{"id": "fire_engine", "name": "소방차", "kind": "소방차", "model": "vehicles/tevy_fire_engine.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "ambulance", "name": "앰뷸런스", "kind": "긴급차", "model": "vehicles/tevy_ambulance.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "tow_truck", "name": "견인차", "kind": "견인차", "model": "vehicles/tevy_tow_truck.glb", "tint": Color(0, 0, 0, 0)},
 	{"id": "sedan_silver", "name": "패밀리 세단 실버", "kind": "세단", "model": "vehicles/tevy_sedan.glb", "tint": Color(0.62, 0.64, 0.67)},
 	{"id": "sedan_navy", "name": "패밀리 세단 네이비", "kind": "세단", "model": "vehicles/tevy_sedan.glb", "tint": Color(0.09, 0.13, 0.25)},
 	{"id": "sedan_white", "name": "패밀리 세단 화이트", "kind": "세단", "model": "vehicles/tevy_sedan.glb", "tint": Color(0.84, 0.85, 0.86)},
-	{"id": "hatch_white", "name": "해치백 화이트", "kind": "해치백", "model": "vehicles/tevy_hatchback.glb", "tint": Color(0.84, 0.85, 0.86)},
-	{"id": "hatch_green", "name": "해치백 딥그린", "kind": "해치백", "model": "vehicles/tevy_hatchback.glb", "tint": Color(0.10, 0.22, 0.16)},
-	{"id": "suv_black", "name": "SUV 블랙", "kind": "SUV", "model": "vehicles/tevy_suv.glb", "tint": Color(0.06, 0.065, 0.07)},
-	{"id": "suv_beige", "name": "SUV 베이지", "kind": "SUV", "model": "vehicles/tevy_suv.glb", "tint": Color(0.68, 0.62, 0.52)},
-	{"id": "taxi_yellow", "name": "옐로 택시", "kind": "택시", "model": "vehicles/tevy_taxi_yellow.glb", "tint": Color(0, 0, 0, 0)},
 	{"id": "taxi_city", "name": "도시 택시", "kind": "택시", "model": "vehicles/tevy_taxi.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "van_delivery", "name": "배달 밴", "kind": "밴", "model": "vehicles/tevy_van.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "pickup", "name": "픽업트럭", "kind": "픽업", "model": "vehicles/tevy_pickup.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "classic_cream", "name": "클래식 쿠페 크림", "kind": "클래식", "model": "vehicles/tevy_classic_coupe.glb", "tint": Color(0.86, 0.80, 0.64)},
+	{"id": "classic_red", "name": "클래식 쿠페 레드", "kind": "클래식", "model": "vehicles/tevy_classic_coupe.glb", "tint": Color(0.52, 0.10, 0.10)},
 	{"id": "muscle_burgundy", "name": "머슬카 버건디", "kind": "머슬카", "model": "vehicles/tevy_muscle.glb", "tint": Color(0.34, 0.08, 0.10)},
-	{"id": "bus_city", "name": "시내버스", "kind": "버스", "model": "vehicles/tevy_bus.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "ambulance", "name": "앰뷸런스", "kind": "긴급차", "model": "vehicles/tevy_ambulance.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "sports_bluehour", "name": "스포츠카 블루아워", "kind": "스포츠카", "model": "vehicles/sports_bluehour.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "sports_broadside", "name": "스포츠카 브로드사이드", "kind": "스포츠카", "model": "vehicles/sports_broadside.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "sports_longnote", "name": "스포츠카 롱노트", "kind": "스포츠카", "model": "vehicles/sports_longnote.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "sports_quickstep", "name": "스포츠카 퀵스텝", "kind": "스포츠카", "model": "vehicles/sports_quickstep.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "sports_skipjack", "name": "스포츠카 스킵잭", "kind": "스포츠카", "model": "vehicles/sports_skipjack.glb", "tint": Color(0, 0, 0, 0)},
-	{"id": "sports_windshift", "name": "스포츠카 윈드시프트", "kind": "스포츠카", "model": "vehicles/sports_windshift.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "muscle_blue", "name": "머슬카 딥블루", "kind": "머슬카", "model": "vehicles/tevy_muscle.glb", "tint": Color(0.10, 0.17, 0.36)},
+	{"id": "minivan_white", "name": "패밀리 미니밴 화이트", "kind": "미니밴", "model": "vehicles/tevy_minivan.glb", "tint": Color(0.86, 0.87, 0.88)},
+	{"id": "minivan_grey", "name": "패밀리 미니밴 그레이", "kind": "미니밴", "model": "vehicles/tevy_minivan.glb", "tint": Color(0.42, 0.45, 0.49)},
+	{"id": "minivan_blue", "name": "패밀리 미니밴 네이비", "kind": "미니밴", "model": "vehicles/tevy_minivan.glb", "tint": Color(0.13, 0.21, 0.37)},
+	{"id": "kei_white", "name": "경차 밴 화이트", "kind": "경차", "model": "vehicles/tevy_kei_van.glb", "tint": Color(0.88, 0.88, 0.86)},
+	{"id": "kei_green", "name": "경차 밴 딥그린", "kind": "경차", "model": "vehicles/tevy_kei_van.glb", "tint": Color(0.14, 0.27, 0.20)},
+	{"id": "kei_yellow", "name": "경차 밴 크림옐로", "kind": "경차", "model": "vehicles/tevy_kei_van.glb", "tint": Color(0.84, 0.76, 0.52)},
+	{"id": "offroad_black", "name": "오프로드 4x4 블랙", "kind": "4x4", "model": "vehicles/tevy_offroad_4x4.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "offroad_sand", "name": "오프로드 4x4 샌드", "kind": "4x4", "model": "vehicles/tevy_offroad_4x4.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "offroad_forest", "name": "오프로드 4x4 포레스트", "kind": "4x4", "model": "vehicles/tevy_offroad_4x4.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "supercar_red", "name": "슈퍼카 로쏘", "kind": "슈퍼카", "model": "vehicles/tevy_supercar.glb", "tint": Color(0.60, 0.08, 0.08)},
+	{"id": "supercar_yellow", "name": "슈퍼카 옐로", "kind": "슈퍼카", "model": "vehicles/tevy_supercar.glb", "tint": Color(0.86, 0.68, 0.14)},
+	{"id": "supercar_silver", "name": "슈퍼카 실버", "kind": "슈퍼카", "model": "vehicles/tevy_supercar.glb", "tint": Color(0.64, 0.67, 0.71)},
+	{"id": "rally_blue", "name": "랠리카 블루", "kind": "랠리", "model": "vehicles/tevy_rally_car.glb", "tint": Color(0.14, 0.33, 0.68)},
+	{"id": "rally_white", "name": "랠리카 화이트", "kind": "랠리", "model": "vehicles/tevy_rally_car.glb", "tint": Color(0.86, 0.87, 0.88)},
+	{"id": "rally_red", "name": "랠리카 레드", "kind": "랠리", "model": "vehicles/tevy_rally_car.glb", "tint": Color(0.66, 0.13, 0.10)},
+	{"id": "garbage_truck", "name": "청소차", "kind": "청소차", "model": "vehicles/tevy_garbage_truck.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "motorhome", "name": "캠핑카", "kind": "캠핑카", "model": "vehicles/tevy_motorhome.glb", "tint": Color(0, 0, 0, 0)},
+	{"id": "semi_truck", "name": "화물 트럭", "kind": "트럭", "model": "vehicles/tevy_semi_truck.glb", "tint": Color(0, 0, 0, 0)},
 ]
 
 const QUICK_TRAVEL := {
@@ -55,7 +64,7 @@ const QUICK_TRAVEL := {
 	"fire": {"pos": Vector3(70.0, 0.6, 87.0), "yaw": PI, "name": "소방서"},
 	"hospital": {"pos": Vector3(0.0, 0.6, 87.5), "yaw": PI, "name": "병원"},
 	"city": {"pos": Vector3(0.0, 0.6, -90.0), "yaw": 0.0, "name": "시청"},
-	"mall": {"pos": Vector3(-53.0, 0.6, -44.0), "yaw": PI * 0.5, "name": "쇼핑몰"},
+	"mall": {"pos": Vector3(-70.0, 0.6, -24.0), "yaw": 0.0, "name": "쇼핑몰"},
 	"museum": {"pos": Vector3(70.0, 0.6, -91.0), "yaw": 0.0, "name": "박물관"},
 	"apartment": {"pos": Vector3(362.0, 0.6, -75.0), "yaw": 0.0, "name": "아파트 단지"},
 }
@@ -64,17 +73,9 @@ const CHARACTERS := [
 	"characters/citizen_hiker.glb",
 	"characters/citizen_cyclist.glb",
 	"characters/citizen_road_worker.glb",
-	"characters/citizen_casual_walker.glb",
 	"characters/citizen_dog_walker.glb",
 ]
-const SPORTS := [
-	"vehicles/sports_bluehour.glb",
-	"vehicles/sports_broadside.glb",
-	"vehicles/sports_longnote.glb",
-	"vehicles/sports_quickstep.glb",
-	"vehicles/sports_skipjack.glb",
-	"vehicles/sports_windshift.glb",
-]
+const CHARACTERS_HEAVY := "characters/citizen_casual_walker.glb"
 
 var world
 var env_ctrl
@@ -87,6 +88,7 @@ var helicopters: Array = []
 var officers: Array = []
 var pedestrians: Array = []
 var traffic: Array = []
+var traffic_board_count: int = 0
 var guards: Array = []
 var traffic_signals: Array = []
 var traffic_signals_enabled: bool = true
@@ -202,26 +204,36 @@ func _setup_input() -> void:
 # ---------------------------------------------------------------------------
 
 func _setup_traffic_signals() -> void:
-	# 4 working signals at the two downtown cross-street intersections (x = -40 and x = +40)
-	# where the E-W avenue lanes (z = ±8.7) cross the N-S cross-street lanes (x = ∓43.2 / ∓36.8).
+	# v0.6.0 Korean integrated signal + street-lamp poles at the two downtown cross-street intersections
+	# (x = -40 and x = +40). Every junction gets 4 poles on the sidewalk corners; each pole has a 5.4 m cantilever
+	# arm over the carriageway with a horizontal RED / YELLOW / GREEN housing facing the approaching lane,
+	# plus a warm LED street-lamp arm at 7.5 m. The 20 s cycle is unchanged (T39).
 	var defs := [
-		{"c": Vector2(-40.0, 10.5), "box": [-46.0, -34.0, 6.0, 15.0], "ma": Vector3(-47.2, 0.16, 16.4), "ax": "x", "mb": Vector3(-32.8, 0.18, 4.6), "bz": "z"},
-		{"c": Vector2(-40.0, -10.5), "box": [-46.0, -34.0, -15.0, -6.0], "ma": Vector3(-47.2, 0.18, -4.6), "ax": "x", "mb": Vector3(-32.8, 0.16, -16.4), "bz": "z"},
-		{"c": Vector2(40.0, 10.5), "box": [34.0, 46.0, 6.0, 15.0], "ma": Vector3(32.8, 0.16, 16.4), "ax": "x", "mb": Vector3(47.2, 0.18, 4.6), "bz": "z"},
-		{"c": Vector2(40.0, -10.5), "box": [34.0, 46.0, -15.0, -6.0], "ma": Vector3(32.8, 0.18, -4.6), "ax": "x", "mb": Vector3(47.2, 0.16, -16.4), "bz": "z"},
+		{"c": Vector2(-40.0, 10.5), "box": [-46.0, -34.0, 6.0, 15.0]},
+		{"c": Vector2(-40.0, -10.5), "box": [-46.0, -34.0, -15.0, -6.0]},
+		{"c": Vector2(40.0, 10.5), "box": [34.0, 46.0, 6.0, 15.0]},
+		{"c": Vector2(40.0, -10.5), "box": [34.0, 46.0, -15.0, -6.0]},
 	]
+	var gy: float = 0.16
 	for d in defs:
 		var sig = TrafficLightScript.new()
 		add_child(sig)
 		var bx: Array = d["box"]
-		var masts := [
-			{"pos": d["ma"], "axis": String(d["ax"])},
-			{"pos": d["mb"], "axis": String(d["bz"])},
-		]
+		var cx: float = (d["c"] as Vector2).x
+		var cz: float = (d["c"] as Vector2).y
+		var masts: Array = []
+		if cz > 0.0:
+			# south carriageway: eastbound E-W traffic — SE corner pole, arm north over the road, lamps face -X
+			masts.append({"pos": Vector3(cx + 7.7, gy, 16.55), "axis": "x", "arm": Vector3(0.0, 0.0, -1.0), "face": Vector3(-1.0, 0.0, 0.0)})
+			# northbound cross traffic (lane x = cx - 3.2): SW corner pole, arm +X, lamps face -Z
+			masts.append({"pos": Vector3(cx - 7.7, gy, 16.55), "axis": "z", "arm": Vector3(1.0, 0.0, 0.0), "face": Vector3(0.0, 0.0, -1.0)})
+		else:
+			# north carriageway: westbound E-W traffic — NW corner pole, arm south, lamps face +X
+			masts.append({"pos": Vector3(cx - 7.7, gy, -16.55), "axis": "x", "arm": Vector3(0.0, 0.0, 1.0), "face": Vector3(1.0, 0.0, 0.0)})
+			# southbound cross traffic (lane x = cx + 3.2): NE corner pole, arm -X, lamps face +Z
+			masts.append({"pos": Vector3(cx + 7.7, gy, -16.55), "axis": "z", "arm": Vector3(-1.0, 0.0, 0.0), "face": Vector3(0.0, 0.0, 1.0)})
 		sig.setup(d["c"], float(bx[0]), float(bx[1]), float(bx[2]), float(bx[3]), masts)
 		traffic_signals.append(sig)
-
-
 func _setup_headlight_pool() -> void:
 	# shared pool of 8 SpotLight3D (4 cars × 2 beams, shadow off) — repositioned every 0.25 s to the
 	# player's vehicle + nearest 3 vehicles/traffic cars. No per-vehicle spotlight nodes exist.
@@ -257,53 +269,41 @@ func _spawn_vehicle(model_path: String, pos: Vector3, yaw: float, is_player_car:
 
 
 func _spawn_vehicles() -> void:
-	# 4 police vehicles parked neatly in the station forecourt, nose toward the avenue
-	var police_models := [
-		"vehicles/police_bw.glb",
-		"vehicles/police_suv.glb",
-		"vehicles/police_patrol_tevy.glb",
-		"vehicles/police_futuristic.glb",
-	]
-	for i in mini(police_models.size(), world.parked_police_spots.size()):
+	# 4 police patrol cars (tevy patrol — door-equipped) parked neatly in the station forecourt
+	for i in mini(4, world.parked_police_spots.size()):
 		var spot: Dictionary = world.parked_police_spots[i]
 		var p2: Vector2 = spot["pos"]
-		_spawn_vehicle(MDL + police_models[i], Vector3(p2.x, 0.3, p2.y), deg_to_rad(float(spot["yaw_deg"])), true)
+		_spawn_vehicle(MDL + "vehicles/police_patrol_tevy.glb", Vector3(p2.x, 0.3, p2.y), deg_to_rad(float(spot["yaw_deg"])), true)
 
-	# Parked general cars (CC0 zuujis sports cars) along the curbs
-	var parked := [
-		[Vector3(-58.0, 0.1, 13.0), PI * 0.5],
-		[Vector3(60.0, 0.1, 13.0), PI * 0.5],
-		[Vector3(-16.0, 0.1, -13.0), -PI * 0.5],
-		[Vector3(70.0, 0.1, -71.8), -PI * 0.5],
-		[Vector3(-70.0, 0.1, 71.8), PI * 0.5],
-		[Vector3(76.0, 0.1, 13.0), PI * 0.5],
-	]
-	for i in parked.size():
-		_spawn_vehicle(MDL + SPORTS[i % SPORTS.size()], parked[i][0], parked[i][1], false)
-
-	# v0.4.0 — new CC0 tevy.dev vehicles parked around downtown curbs, park, beach and residential roads
+	# v0.6.0 parked fleet — every model is a door-equipped CC0 tevy.dev LOD2 vehicle
 	# [catalog id, x, z, yaw]
-	var extra_parked := [
-		["sedan_silver", -70.0, 78.2, PI * 0.5], ["hatch_white", -20.0, 78.2, PI * 0.5],
-		["suv_black", 20.0, 78.2, PI * 0.5], ["taxi_yellow", 70.0, 78.2, PI * 0.5],
-		["van_delivery", -70.0, -78.2, -PI * 0.5], ["pickup", 70.0, -78.2, -PI * 0.5],
-		["sedan_navy", -92.0, 322.5, 0.0], ["suv_beige", -84.0, 322.5, 0.0],
-		["hatch_green", 110.0, 322.5, PI], ["muscle_burgundy", 118.5, 322.5, PI],
-		["sedan_white", 158.0, -244.5, PI * 0.5], ["hatch_green", 166.0, -244.5, PI * 0.5],
-		["hatch_white", -150.0, -305.0, PI * 0.5], ["sedan_white", -142.0, -305.0, PI * 0.5],
-		["suv_black", 130.0, -305.0, PI * 0.5],
-		# v0.5.0 — two ambulances parked in front of the new hospital emergency forecourt (z 81..91.8)
+	var parked := [
+		["kei_green", -30.0, 13.0, PI * 0.5], ["taxi_city", 30.0, 13.0, PI * 0.5],
+		["rally_blue", -16.0, -13.0, -PI * 0.5], ["supercar_red", 70.0, -71.8, -PI * 0.5],
+		["classic_cream", -70.0, 71.8, PI * 0.5],
+		["sedan_navy", -70.0, 78.2, PI * 0.5], ["kei_white", -20.0, 78.2, PI * 0.5],
+		["offroad_black", 20.0, 78.2, PI * 0.5], ["classic_red", 70.0, 78.2, PI * 0.5],
+		["kei_yellow", -70.0, -78.2, -PI * 0.5],
+		["sedan_white", -92.0, 322.5, 0.0], ["minivan_grey", -84.0, 322.5, 0.0],
+		["rally_white", 110.0, 322.5, PI], ["muscle_burgundy", 118.5, 322.5, PI],
+		["supercar_yellow", 158.0, -244.5, PI * 0.5], ["kei_green", 166.0, -244.5, PI * 0.5],
+		["minivan_blue", -150.0, -305.0, PI * 0.5], ["sedan_white", -142.0, -305.0, PI * 0.5],
+		["offroad_forest", 130.0, -305.0, PI * 0.5],
+		# two ambulances parked in front of the hospital emergency forecourt (z 81..91.8)
 		["ambulance", -9.0, 86.4, PI * 0.5], ["ambulance", 9.0, 86.4, PI * 0.5],
+		# v0.6.0 — TWO boarding-capable fire engines in the fire-station bays (replace the static props)
+		["fire_engine", 62.0, 87.4, PI * 0.5], ["fire_engine", 79.0, 87.4, PI * 0.5],
+		# large vehicles: side-street parking bays + outer north road shoulder
+		["garbage_truck", 80.0, 78.2, PI * 0.5], ["motorhome", -82.0, -78.2, -PI * 0.5],
+		["tow_truck", -36.0, 78.2, PI * 0.5], ["semi_truck", 250.0, -304.4, PI * 0.5],
+		["muscle_blue", 88.0, 78.2, PI * 0.5],
 	]
-	for ep in extra_parked:
+	for ep in parked:
 		var e := catalog_entry(String(ep[0]))
 		if e.is_empty():
 			continue
 		_spawn_vehicle(MDL + String(e["model"]), Vector3(float(ep[1]), 0.4, float(ep[2])), float(ep[3]), false, {
 			"tint": e.get("tint", Color(0, 0, 0, 0)), "police": bool(e.get("police", false))})
-	# v0.5.0 — two tevy.dev fire engines (LOD2, 10.5 m) parked in the fire-station forecourt bays
-	for fx in [62.0, 79.0]:
-		_spawn_vehicle(MDL + "buildings/tevy_fire_engine.glb", Vector3(fx, 0.35, 87.2), PI * 0.5, false)
 
 
 func _spawn_officers() -> void:
@@ -346,68 +346,184 @@ func _spawn_mint_guard(pos: Vector3, yaw: float) -> void:
 
 
 func _spawn_pedestrians() -> void:
+	# v0.6.0 — 36 citizens dispersed over the whole city (downtown, mall/civic plaza, hospital/fire, park,
+	# apartment complex, boardwalk/beach, outer midtown). 9k-tri models mostly; visibility trimmed to 140 m.
 	var y := 0.18
-	var loops := [
-		[Vector3(-30.5, y, -22.5), Vector3(30.5, y, -22.5), Vector3(30.5, y, -65.5), Vector3(-30.5, y, -65.5)],
-		[Vector3(30.5, y, 22.5), Vector3(30.5, y, 65.5), Vector3(-30.5, y, 65.5), Vector3(-30.5, y, 22.5)],
-		[Vector3(-90.0, y, -22.5), Vector3(-50.0, y, -22.5), Vector3(-50.0, y, -65.5), Vector3(-90.0, y, -65.5)],
-		[Vector3(50.0, y, 22.5), Vector3(90.0, y, 22.5), Vector3(90.0, y, 65.5), Vector3(50.0, y, 65.5)],
-		[Vector3(50.0, y, -22.5), Vector3(90.0, y, -22.5), Vector3(90.0, y, -65.5), Vector3(50.0, y, -65.5)],
-		[Vector3(-90.0, y, 22.5), Vector3(-50.0, y, 22.5), Vector3(-50.0, y, 65.5), Vector3(-90.0, y, 65.5)],
-		# avenue sidewalk strollers
-		[Vector3(-58.0, y, -17.0), Vector3(58.0, y, -17.0), Vector3(58.0, y, -17.2), Vector3(-58.0, y, -17.2)],
-		[Vector3(58.0, y, 17.0), Vector3(-58.0, y, 17.0), Vector3(-58.0, y, 17.2), Vector3(58.0, y, 17.2)],
-	]
-	var starts := [Vector3(-30.5, y, -40.0), Vector3(30.5, y, 40.0), Vector3(-70.0, y, -22.5), Vector3(70.0, y, 22.5), Vector3(70.0, y, -22.5), Vector3(-70.0, y, 22.5), Vector3(-50.0, y, -17.0), Vector3(50.0, y, 17.0)]
-	for i in loops.size():
+	var defs := []
+	# (1) 6 downtown block loops
+	defs.append([Vector3(-30.5, y, -22.5), Vector3(30.5, y, -22.5), Vector3(30.5, y, -65.5), Vector3(-30.5, y, -65.5)])
+	defs.append([Vector3(30.5, y, 22.5), Vector3(30.5, y, 65.5), Vector3(-30.5, y, 65.5), Vector3(-30.5, y, 22.5)])
+	defs.append([Vector3(-90.0, y, -22.5), Vector3(-50.0, y, -22.5), Vector3(-50.0, y, -65.5), Vector3(-90.0, y, -65.5)])
+	defs.append([Vector3(50.0, y, 22.5), Vector3(90.0, y, 22.5), Vector3(90.0, y, 65.5), Vector3(50.0, y, 65.5)])
+	defs.append([Vector3(50.0, y, -22.5), Vector3(90.0, y, -22.5), Vector3(90.0, y, -65.5), Vector3(50.0, y, -65.5)])
+	defs.append([Vector3(-90.0, y, 22.5), Vector3(-50.0, y, 22.5), Vector3(-50.0, y, 65.5), Vector3(-90.0, y, 65.5)])
+	# (2) 6 avenue sidewalk strollers (north & south)
+	defs.append([Vector3(-140.0, y, -17.6), Vector3(-70.0, y, -17.6), Vector3(-70.0, y, -17.9), Vector3(-140.0, y, -17.9)])
+	defs.append([Vector3(20.0, y, -17.6), Vector3(140.0, y, -17.6), Vector3(140.0, y, -17.9), Vector3(20.0, y, -17.9)])
+	defs.append([Vector3(-140.0, y, 17.6), Vector3(-60.0, y, 17.6), Vector3(-60.0, y, 17.9), Vector3(-140.0, y, 17.9)])
+	defs.append([Vector3(-10.0, y, 17.6), Vector3(60.0, y, 17.6), Vector3(60.0, y, 17.9), Vector3(-10.0, y, 17.9)])
+	# (3) mall front / civic plaza / hospital / fire station
+	defs.append([Vector3(-48.5, y, -60.0), Vector3(-48.5, y, -28.0), Vector3(-49.5, y, -28.0), Vector3(-49.5, y, -60.0)])
+	defs.append([Vector3(-90.0, y, -95.0), Vector3(-50.0, y, -95.0), Vector3(-50.0, y, -94.4), Vector3(-90.0, y, -94.4)])
+	defs.append([Vector3(50.0, y, -95.0), Vector3(90.0, y, -95.0), Vector3(90.0, y, -94.4), Vector3(50.0, y, -94.4)])
+	defs.append([Vector3(-24.0, y, -88.0), Vector3(24.0, y, -88.0), Vector3(24.0, y, -87.4), Vector3(-24.0, y, -87.4)])
+	defs.append([Vector3(-28.0, y, 83.6), Vector3(-14.0, y, 83.6), Vector3(-14.0, y, 83.9), Vector3(-28.0, y, 83.9)])
+	defs.append([Vector3(48.0, y, 83.4), Vector3(90.0, y, 83.4), Vector3(90.0, y, 83.7), Vector3(48.0, y, 83.7)])
+	# (4) Central Park promenade & cross path
+	var py: float = 0.17
+	defs.append([Vector3(-270.0, py, -231.0), Vector3(-20.0, py, -231.0), Vector3(-20.0, py, -230.4), Vector3(-270.0, py, -230.4)])
+	defs.append([Vector3(20.0, py, -231.0), Vector3(270.0, py, -231.0), Vector3(270.0, py, -230.4), Vector3(20.0, py, -230.4)])
+	defs.append([Vector3(1.5, py, -286.0), Vector3(1.5, py, -184.0), Vector3(0.2, py, -184.0), Vector3(0.2, py, -286.0)])
+	defs.append([Vector3(-148.5, py, -286.0), Vector3(-148.5, py, -184.0), Vector3(-149.8, py, -184.0), Vector3(-149.8, py, -286.0)])
+	# (5) boardwalk & beach
+	var by: float = 0.35
+	defs.append([Vector3(-390.0, by, 311.5), Vector3(-30.0, by, 311.5), Vector3(-30.0, by, 312.2), Vector3(-390.0, by, 312.2)])
+	defs.append([Vector3(30.0, by, 312.2), Vector3(390.0, by, 312.2), Vector3(390.0, by, 311.5), Vector3(30.0, by, 311.5)])
+	var sy: float = 0.13
+	defs.append([Vector3(20.0, sy, 336.0), Vector3(180.0, sy, 336.0), Vector3(180.0, sy, 336.6), Vector3(20.0, sy, 336.6)])
+	# (6) Korean apartment complex — through drive, park walk, gate shops
+	var ay: float = 0.17
+	defs.append([Vector3(361.5, ay, -282.0), Vector3(361.5, ay, -92.0), Vector3(362.6, ay, -92.0), Vector3(362.6, ay, -282.0)])
+	defs.append([Vector3(334.0, ay, -238.0), Vector3(334.0, ay, -138.0), Vector3(333.0, ay, -138.0), Vector3(333.0, ay, -238.0)])
+	defs.append([Vector3(326.0, ay, -82.0), Vector3(398.0, ay, -82.0), Vector3(398.0, ay, -81.4), Vector3(326.0, ay, -81.4)])
+	defs.append([Vector3(325.0, ay, -287.6), Vector3(405.0, ay, -287.6), Vector3(405.0, ay, -287.0), Vector3(325.0, ay, -287.0)])
+	# (7) outer midtown frontage strollers along the avenue sidewalks (east & west)
+	defs.append([Vector3(200.0, y, -17.6), Vector3(285.0, y, -17.6), Vector3(285.0, y, -17.9), Vector3(200.0, y, -17.9)])
+	defs.append([Vector3(200.0, y, 17.6), Vector3(285.0, y, 17.6), Vector3(285.0, y, 17.9), Vector3(200.0, y, 17.9)])
+
+	for i in defs.size():
+		var route: Array = defs[i]
 		var p = PedScript.new()
 		add_child(p)
-		p.position = starts[i]
-		p.setup(MDL + CHARACTERS[i % CHARACTERS.size()], loops[i], 1.15 + float(i % 3) * 0.12, i + 7)
-		# start partway along the loop edge
-		if loops[i].size() > 1:
-			var a: Vector3 = loops[i][0]
-			var b: Vector3 = loops[i][1]
-			p.global_position = a.lerp(b, 0.25 + 0.1 * float(i % 4))
+		var model_path: String = MDL + (CHARACTERS_HEAVY if (i == 3 or i == 23) else CHARACTERS[i % CHARACTERS.size()])
+		p.setup(model_path, route, 1.05 + float(i % 4) * 0.14, i + 7)
+		if route.size() > 1:
+			var a: Vector3 = route[0]
+			var b: Vector3 = route[1]
+			p.global_position = a.lerp(b, 0.2 + 0.15 * float(i % 4))
 			p.idx = 1
+			p._home = a
+		# trim far pedestrians (mobile 60 fps guard)
+		for mi in p.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).visibility_range_end = 140.0
 		pedestrians.append(p)
 
 
-func _spawn_traffic() -> void:
-	# v0.4.0: 18 ambient traffic cars across the city — 10 new CC0 tevy.dev models with realistic
-	# colours (sedan / hatchback / SUV / taxi / van / pickup / muscle / bus) + the core lanes,
-	# Coastal Blvd, Hello Ring loop, cross street +40 and the outer north-south boulevard.
-	# Indices 0..6 keep the original v0.3 lanes/limits so T22/T27 stay valid.
+const TRAFFIC_DEFS := [
+	# v0.6.0: 30 ambient NPC traffic cars (all door-equipped tevy.dev LOD2 models, realistic colours).
+	# Indices 0..17 keep the v0.4 lanes/limits so T22 / T27 / T39 stay valid; 18..25 = Hello Ring loop,
+	# 26..27 = coastal westbound + outer lane, 28..29 = outer N-S boulevard in front of the apartment complex.
 	# [catalog id, axis, lane, dir, speed, start_t, limit_lo, limit_hi]
-	var defs := [
-		["sedan_silver", "x", 8.7, 1.0, 9.5, 0.15, 0.0, 0.0],
-		["suv_black", "x", -8.7, -1.0, 8.6, 0.62, 0.0, 0.0],
-		["hatch_white", "z", -43.2, 1.0, 8.0, 0.30, 0.0, 0.0],
-		["taxi_yellow", "z", -36.8, -1.0, 7.6, 0.75, 0.0, 0.0],
-		["van_delivery", "x", 303.4, 1.0, 11.5, 0.12, -410.0, 410.0],
-		["sedan_navy", "x", 296.6, -1.0, 10.8, 0.58, -410.0, 410.0],
-		["hatch_green", "x", 173.6, 1.0, 9.2, 0.24, -181.0, 181.0],
-		["taxi_city", "z", -43.2, 1.0, 8.4, 0.72, 0.0, 0.0],
-		["muscle_burgundy", "x", 8.7, 1.0, 9.0, 0.70, 0.0, 0.0],
-		["sedan_white", "x", -8.7, -1.0, 8.2, 0.20, 0.0, 0.0],
-		["pickup", "z", -36.8, -1.0, 8.8, 0.15, 0.0, 0.0],
-		["suv_beige", "z", 36.8, 1.0, 8.6, 0.40, 0.0, 0.0],
-		["sedan_silver", "z", 43.2, -1.0, 8.0, 0.85, 0.0, 0.0],
-		["van_delivery", "x", 303.4, 1.0, 10.5, 0.62, -410.0, 410.0],
-		["hatch_white", "x", 296.6, -1.0, 11.0, 0.05, -410.0, 410.0],
-		["suv_black", "x", 173.6, 1.0, 9.8, 0.70, -181.0, 181.0],
-		["sedan_navy", "x", 166.4, -1.0, 9.0, 0.35, -181.0, 181.0],
-		["bus_city", "z", 296.8, 1.0, 10.0, 0.25, -296.0, 296.0],
-	]
-	for i in defs.size():
-		var d = defs[i]
-		var e := catalog_entry(String(d[0]))
-		if e.is_empty():
-			continue
-		var t = TrafficScript.new()
-		add_child(t)
-		t.setup(self, MDL + String(e["model"]), d[1], d[2], d[3], d[4], d[5], i, d[6], d[7], e.get("tint", Color(0, 0, 0, 0)))
-		traffic.append(t)
+	["sedan_silver", "x", 8.7, 1.0, 9.5, 0.15, 0.0, 0.0],
+	["offroad_black", "x", -8.7, -1.0, 8.6, 0.62, 0.0, 0.0],
+	["kei_white", "z", -43.2, 1.0, 8.0, 0.30, 0.0, 0.0],
+	["minivan_grey", "z", -36.8, -1.0, 7.6, 0.75, 0.0, 0.0],
+	["minivan_white", "x", 303.4, 1.0, 11.5, 0.12, -410.0, 410.0],
+	["sedan_navy", "x", 296.6, -1.0, 10.8, 0.58, -410.0, 410.0],
+	["kei_green", "x", 173.6, 1.0, 9.2, 0.24, -181.0, 181.0],
+	["taxi_city", "z", -43.2, 1.0, 8.4, 0.72, 0.0, 0.0],
+	["muscle_burgundy", "x", 8.7, 1.0, 9.0, 0.70, 0.0, 0.0],
+	["sedan_white", "x", -8.7, -1.0, 8.2, 0.20, 0.0, 0.0],
+	["rally_blue", "z", -36.8, -1.0, 8.8, 0.15, 0.0, 0.0],
+	["offroad_sand", "z", 36.8, 1.0, 8.6, 0.40, 0.0, 0.0],
+	["sedan_silver", "z", 43.2, -1.0, 8.0, 0.85, 0.0, 0.0],
+	["minivan_blue", "x", 303.4, 1.0, 10.5, 0.62, -410.0, 410.0],
+	["kei_yellow", "x", 296.6, -1.0, 11.0, 0.05, -410.0, 410.0],
+	["offroad_forest", "x", 173.6, 1.0, 9.8, 0.70, -181.0, 181.0],
+	["sedan_navy", "x", 166.4, -1.0, 9.0, 0.35, -181.0, 181.0],
+	["motorhome", "z", 296.8, 1.0, 10.0, 0.25, -296.0, 296.0],
+	# Hello Ring loop (18..25)
+	["minivan_white", "x", 174.2, 1.0, 10.4, 0.18, -181.0, 181.0],
+	["rally_white", "x", 165.8, -1.0, 10.0, 0.58, -181.0, 181.0],
+	["classic_cream", "x", -174.2, -1.0, 10.2, 0.35, -181.0, 181.0],
+	["supercar_red", "x", -165.8, 1.0, 10.8, 0.80, -181.0, 181.0],
+	["offroad_black", "z", 181.2, 1.0, 9.8, 0.22, -176.0, 176.0],
+	["kei_white", "z", 188.8, -1.0, 9.4, 0.66, -176.0, 176.0],
+	["sedan_white", "z", -181.2, -1.0, 10.2, 0.12, -176.0, 176.0],
+	["taxi_city", "z", -188.8, 1.0, 9.6, 0.48, -176.0, 176.0],
+	# v0.6.0: 28 cars (coastal already has 4 lanes from indices 4/5/13/14)
+	# outer N-S boulevard x ~ 300 (async) in front of the apartment complex (26..27)
+	["minivan_grey", "z", 296.6, -1.0, 10.4, 0.40, -292.0, 292.0],
+	["supercar_silver", "z", 303.2, 1.0, 10.6, 0.72, -292.0, 292.0],
+]
+
+
+func _spawn_traffic_car(d: Array, idx: int, start_t_override: float = -1.0):
+	var e := catalog_entry(String(d[0]))
+	if e.is_empty():
+		return null
+	var t = TrafficScript.new()
+	add_child(t)
+	var st: float = float(d[5]) if start_t_override < 0.0 else start_t_override
+	t.setup(self, MDL + String(e["model"]), d[1], d[2], d[3], d[4], st, idx, d[6], d[7], e.get("tint", Color(0, 0, 0, 0)))
+	return t
+
+
+func _spawn_traffic() -> void:
+	for i in TRAFFIC_DEFS.size():
+		var t = _spawn_traffic_car(TRAFFIC_DEFS[i], i)
+		if t != null:
+			traffic.append(t)
+
+
+func _board_traffic_car(tc) -> void:
+	# v0.6.0 — NPC traffic car boarding (swap): stop the NPC car, spawn a drivable Vehicle with the same model /
+	# colour / position / heading, replay the door open-close animation & sound, add wanted +1, and put a fresh
+	# NPC car on the same route far away so the traffic density stays the same.
+	if player == null or tc == null or not is_instance_valid(tc):
+		return
+	if player.driving != null or player.piloting != null or player.enter_pending != null or player.dead:
+		return
+	var e := {}
+	for ce in vehicle_catalog:
+		if MDL + String(ce["model"]) == tc.model_path_s:
+			if e.is_empty():
+				e = ce
+			if ce.get("tint", Color(0, 0, 0, 0)) == tc.tint_c:
+				e = ce
+				break
+	if e.is_empty():
+		return
+	var pos: Vector3 = tc.global_position
+	var yaw: float = tc.rotation.y
+	var carry: float = clampf(tc.cur_speed, 0.0, 5.0)
+	var old_idx: int = tc.car_index
+	var veh = _spawn_vehicle(MDL + String(e["model"]), pos + Vector3(0.0, 0.25, 0.0), yaw, false, {
+		"tint": e.get("tint", Color(0, 0, 0, 0)), "police": bool(e.get("police", false))})
+	if veh == null:
+		return
+	veh.vel_fwd = carry
+	veh.heading = yaw
+	traffic.erase(tc)
+	# density kept: fresh NPC car on the same route, placed as far from the player as the route allows
+	if old_idx >= 0 and old_idx < TRAFFIC_DEFS.size():
+		var d = TRAFFIC_DEFS[old_idx]
+		var lo: float = float(d[6]) if float(d[7]) > float(d[6]) else -182.0
+		var hi: float = float(d[7]) if float(d[7]) > float(d[6]) else 182.0
+		if float(d[6]) == 0.0 and float(d[7]) == 0.0:
+			if String(d[1]) == "z":
+				lo = -128.0
+				hi = 128.0
+		var best_t := 0.9
+		var best_d := -1.0
+		for ct in [0.08, 0.3, 0.55, 0.8, 0.93]:
+			var cpos: Vector3
+			if String(d[1]) == "x":
+				cpos = Vector3(lerpf(lo, hi, float(ct)), 0.05, float(d[2]))
+			else:
+				cpos = Vector3(float(d[2]), 0.05, lerpf(lo, hi, float(ct)))
+			var dd: float = cpos.distance_to(player.global_position)
+			if dd > best_d:
+				best_d = dd
+				best_t = float(ct)
+		var nt = _spawn_traffic_car(d, old_idx, best_t)
+		if nt != null:
+			traffic.append(nt)
+	traffic_board_count += 1
+	tc.queue_free()
+	add_wanted(1)
+	player.in_vehicle_cooldown = 0.0
+	player._enter_vehicle(veh)
 
 
 func _spawn_helicopters() -> void:
@@ -453,6 +569,20 @@ func _find_interact() -> Dictionary:
 		var dv: Vector3 = veh.global_position - pos
 		dv.y = 0.0
 		best = {"kind": "vehicle", "target": veh, "prompt": "탑승 · E", "label": "탑승", "dist": dv.length()}
+	# v0.6.0 — boardable NPC traffic cars (within 4.5 m, beat any far vehicle)
+	if float(best["dist"]) > 4.5 or best["kind"] == "":
+		var tc_best = null
+		var tc_d := 4.5
+		for tc in traffic:
+			if not is_instance_valid(tc) or tc.get_meta("boarding", false):
+				continue
+			var dtc: Vector3 = tc.global_position - pos
+			dtc.y = 0.0
+			if dtc.length() < tc_d and absf(tc.global_position.y - pos.y) < 2.5:
+				tc_d = dtc.length()
+				tc_best = tc
+		if tc_best != null and tc_d < float(best["dist"]):
+			best = {"kind": "traffic", "target": tc_best, "prompt": "탑승 · E", "label": "탑승", "dist": tc_d}
 	# parked helicopters
 	for h in helicopters:
 		if not is_instance_valid(h) or h.state != 0:
@@ -488,12 +618,14 @@ func handle_interact(p) -> void:
 	if p.driving != null:
 		p._exit_vehicle()
 		return
-	if p.dead:
+	if p.dead or p.enter_pending != null or p.exit_pending:
 		return
 	var it := _find_interact()
 	match String(it["kind"]):
 		"vehicle":
 			p._enter_vehicle(it["target"])
+		"traffic":
+			_board_traffic_car(it["target"])
 		"heli":
 			p._enter_helicopter(it["target"])
 		"elev_up":
@@ -649,11 +781,11 @@ func quick_travel(key: String) -> bool:
 		dest = (world.roof_info["elevator_roof"] as Vector3) + Vector3(0.0, 0.15, 0.0)
 	# safe dismount first: car exit / grounded helicopter exit / airborne helicopter is set back on its pad
 	if player.driving != null:
-		player._exit_vehicle()
+		player._exit_vehicle(true)
 	if player.piloting != null:
 		var h = player.piloting
 		if h.is_on_ground() and h.state == 1:
-			player._exit_helicopter(h)
+			player._exit_helicopter(h, true)
 		else:
 			player.piloting = null
 			h.reset_to_pad()
@@ -752,7 +884,7 @@ func summon_vehicle(cid: String):
 		var old = summoned_vehicles.pop_front()
 		if is_instance_valid(old):
 			if player != null and player.driving == old:
-				player._exit_vehicle()
+				player._exit_vehicle(true)
 			vehicles.erase(old)
 			old.queue_free()
 	summon_count += 1
@@ -770,6 +902,9 @@ func _sync_vehicle_lights() -> void:
 	for t in traffic:
 		if is_instance_valid(t):
 			t.set_light_night(lvl)
+	for sig in traffic_signals:
+		if is_instance_valid(sig) and sig.has_method("set_night"):
+			sig.set_night(lvl)
 
 
 func _update_headlight_pool(delta: float) -> void:
