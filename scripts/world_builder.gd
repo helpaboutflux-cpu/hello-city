@@ -8,6 +8,7 @@ extends Node3D
 
 const TEX := "res://assets/textures/"
 const MDL := "res://assets/models/"
+const InteriorsScript = preload("res://scripts/interiors.gd")
 const TREE_WIND_SHADER := "res://scripts/tree_wind.gdshader"
 const BUILDING_PALETTE := [
 	Color(1.0, 0.95, 0.86),   # warm cream / limestone
@@ -325,6 +326,11 @@ var culled_mesh_count: int = 0
 var shadow_off_small_count: int = 0
 var prop_blob_spots: Array = []
 var tree_blob_radii: Array = []
+# v0.8.0 — enterable interiors (hospital / mall / museum / apt lobby / model house) + interior mapping
+var interiors = null
+var interiors_info: Dictionary = {}
+var interior_markers: Array = []
+var interior_mapping: Dictionary = {}
 
 
 const LAMP_POLE_DARK := Color(0.36, 0.39, 0.44)   # v0.5.0: charcoal street-lamp metal (no glowing white needle poles)
@@ -363,6 +369,8 @@ func build() -> void:
 	_build_props()
 	_build_map_details()
 	_build_v060_street_details()
+	# v0.8.0 — walk-in interiors, transparent glass fronts and interior-mapping facade windows
+	_build_interiors()
 	_build_night_lighting()
 	_build_static_collision()
 	_validate_prop_clearance()
@@ -1108,14 +1116,15 @@ func _build_hello_mall() -> void:
 	# vertical stone fins across the glass front for rhythm
 	for fx in [-18.0, -9.0, 0.0, 9.0, 18.0]:
 		_vbox(Vector3(cx + fx, gy + 9.9, cz + D * 0.5 - 1.15), Vector3(0.5, H - 4.6, 0.35), mat_stone, root)
-	# 4) 1F long glass show window + entrance portal + canopy with columns
+	# 4) 1F glass show windows (left / right of the v0.8.0 glass atrium annex — the annex itself is built by
+	#    scripts/interiors.gd: x -83..-57, z -31..-22.5 with a real transparent glass front, automatic doors,
+	#    a 2-storey atrium lobby, mezzanine, twin escalators, food court, racks and info kiosk)
 	var fz: float = cz + D * 0.5
-	_vbox(Vector3(cx, gy + 2.05, fz + 0.10), Vector3(W - 7.0, 3.3, 0.26), mat_glass_warm, root)
-	_vbox(Vector3(cx, gy + 2.0, fz + 0.30), Vector3(7.0, 4.0, 0.5), mat_dark, root)
-	_vbox(Vector3(cx, gy + 1.75, fz + 0.42), Vector3(5.2, 3.1, 0.2), mat_glass_warm, root)
-	_vbox(Vector3(cx, gy + 4.55, fz + 1.7), Vector3(W - 2.0, 0.32, 3.4), mat_dark, root)
-	for cxx in [-19.5, -6.5, 6.5, 19.5]:
-		_vbox(Vector3(cx + cxx, gy + 2.2, fz + 3.1), Vector3(0.36, 4.4, 0.36), mat_dark_metal, root)
+	for sxw in [-1.0, 1.0]:
+		_vbox(Vector3(cx + sxw * 16.6, gy + 2.05, fz + 0.10), Vector3(12.6, 3.3, 0.26), mat_glass_warm, root)
+	# slim steel mullions on the side show windows
+	for sxm in [-22.4, -16.6, -10.4, 10.4, 16.6, 22.4]:
+		_vbox(Vector3(cx + sxm, gy + 2.05, fz + 0.24), Vector3(0.14, 3.4, 0.16), mat_dark_metal, root)
 	# 5) rooftop plant boxes
 	_vbox(Vector3(cx - 2.0, gy + H + 1.15, cz - 3.0), Vector3(16.0, 1.8, 5.0), mat_dark, root)
 	# collision + footprint + landmark record
@@ -1870,6 +1879,10 @@ func _ov_barrier(mb, prev: Array, cur: Array, side: float) -> void:
 
 
 func _pillar_valid(x: float) -> bool:
+	# v0.8.0: a ramp pier needs at least a 1.2 m column under its cap beam (skip the low ramp-landing stubs)
+	var deck_y: float = _ov_h(x) + ROAD_Y
+	if deck_y - OV_THICK * 0.95 - 0.9 < 1.27 + 1.2:
+		return false
 	var fr := _ov_frame(x)
 	var lat: Vector3 = fr[2]
 	var center := Vector2(x, _ov_z(x))
@@ -1922,7 +1935,12 @@ func _add_pillar_merged(x: float, st_pier: SurfaceTool, st_dark: SurfaceTool, st
 	var lat: Vector3 = fr[2]
 	var bottom_y: float = c.y - OV_THICK * 0.95
 	var cap_h := 0.9
-	var col_h: float = maxf(bottom_y - cap_h, 0.5)
+	var col_h: float = bottom_y - cap_h
+	# v0.8.0 fix (real-device 6068): the descending ramp ends (x > ~300) had deck heights so low that the
+	# column height inverted -> the yellow/black hazard band interpolation exploded to a 30-60 m wide
+	# striped sheet covering the road! Skip any pier whose column would be shorter than 1.2 m.
+	if col_h < 1.27 + 1.2:
+		return
 	var yaw := atan2(-lat.z, lat.x)
 	var basis := Basis(Vector3.UP, yaw)
 	var base_y: float = 0.03
@@ -1954,8 +1972,10 @@ func _add_pillar_merged(x: float, st_pier: SurfaceTool, st_dark: SurfaceTool, st
 		var t1: float = float(i + 1) / float(n_stripes)
 		var y0: float = lerpf(band_y0, band_y1, t0)
 		var y1: float = lerpf(band_y0, band_y1, t1)
-		var h0: float = lerpf(hb, ht, (y0 - col_y0) / maxf(col_y1 - col_y0, 0.01)) + 0.035
-		var h1: float = lerpf(hb, ht, (y1 - col_y0) / maxf(col_y1 - col_y0, 0.01)) + 0.035
+		var bt0: float = clampf((y0 - col_y0) / maxf(col_y1 - col_y0, 0.01), 0.0, 1.0)
+		var bt1: float = clampf((y1 - col_y0) / maxf(col_y1 - col_y0, 0.01), 0.0, 1.0)
+		var h0: float = lerpf(hb, ht, bt0) + 0.035
+		var h1: float = lerpf(hb, ht, bt1) + 0.035
 		var st_b: SurfaceTool = st_band_y if i % 2 == 0 else st_band_k
 		_ov_band_ring(st_b, Vector3(c.x, 0.0, c.z), basis, y0, y1, h0, h1)
 	# 6) under-bridge downlight strip (emissive at night) on the cap soffit
@@ -3708,6 +3728,23 @@ func _build_map_details() -> void:
 			_hedge_line(dx + 1.8, hz3 - 7.0, dx + 1.8, hz3 + 7.0, 0.65, 0.75)
 
 
+func _build_interiors() -> void:
+	var ib = InteriorsScript.new()
+	ib.setup(self)
+	ib.build()
+	interiors = ib
+
+
+func interior_at(world_pos: Vector3) -> String:
+	# returns the interior key whose zone AABB contains world_pos ("" when outdoors)
+	for k in interiors_info.keys():
+		var rec: Dictionary = interiors_info[k]
+		var z: AABB = rec["zone"]
+		if z.has_point(world_pos):
+			return String(k)
+	return ""
+
+
 func _build_night_lighting() -> void:
 	# ---- emissive street-lamp bulbs (one MultiMesh for every lamp head) ----
 	night_lamp_mat = StandardMaterial3D.new()
@@ -3836,6 +3873,9 @@ func apply_night_factor(f: float) -> void:
 		var sg: StandardMaterial3D = srec["mat"]
 		if is_instance_valid(sg) and bool(srec.get("tex_ok", false)):
 			sg.emission_energy_multiplier = sgn_e
+	# v0.8.0 — interior lamps / glass night glow + interior-mapping facade windows
+	if interiors != null:
+		interiors.apply_night(f)
 
 
 # ---------------------------------------------------------------------------
@@ -4059,7 +4099,16 @@ func _build_occluders() -> void:
 	root.name = "Occluders"
 	add_child(root)
 	var n := 0
+	# v0.8.0: the 4 enterable buildings (their cleared occluders) are built FIRST so the 220-node cap can never
+	# drop the pulled-back occluder of an interior facade (e.g. 101동 behind the mall / outer districts).
+	var ordered: Array = []
 	for b in occluder_boxes:
+		if bool(b.get("cleared", false)):
+			ordered.append(b)
+	for b in occluder_boxes:
+		if not bool(b.get("cleared", false)):
+			ordered.append(b)
+	for b in ordered:
 		var w: float = float(b["w"])
 		var d: float = float(b["d"])
 		var h: float = float(b["h"])

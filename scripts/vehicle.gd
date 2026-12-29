@@ -5,6 +5,8 @@ extends Node3D
 
 const CarMaterials := preload("res://scripts/car_materials.gd")
 
+const FxMaterials = preload("res://scripts/fx_materials.gd")
+
 var main
 var driver = null
 var is_player_car: bool = false
@@ -623,13 +625,13 @@ func _setup_damage_fx() -> void:
 	smoke_particles.gravity = Vector3(0.0, 1.4, 0.0)
 	smoke_particles.scale_amount_min = 1.0
 	smoke_particles.scale_amount_max = 2.2
+	smoke_particles.angle_min = -180.0
+	smoke_particles.angle_max = 180.0
+	smoke_particles.angular_velocity_min = -22.0
+	smoke_particles.angular_velocity_max = 22.0
 	var sq := QuadMesh.new()
-	sq.size = Vector2(0.85, 0.85)
-	var smat := StandardMaterial3D.new()
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	smat.vertex_color_use_as_albedo = true
+	sq.size = Vector2(1.25, 1.25)
+	var smat := FxMaterials.smoke_material()
 	sq.material = smat
 	smoke_particles.mesh = sq
 	_smoke_grad_light = Gradient.new()
@@ -659,13 +661,11 @@ func _setup_damage_fx() -> void:
 	fire_particles.gravity = Vector3(0.0, 3.2, 0.0)
 	fire_particles.scale_amount_min = 0.5
 	fire_particles.scale_amount_max = 1.15
+	fire_particles.angle_min = -180.0
+	fire_particles.angle_max = 180.0
 	var fq := QuadMesh.new()
-	fq.size = Vector2(0.55, 0.55)
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	fmat.vertex_color_use_as_albedo = true
+	fq.size = Vector2(0.72, 0.72)
+	var fmat := FxMaterials.glow_material(true)
 	fq.material = fmat
 	fire_particles.mesh = fq
 	var fg := Gradient.new()
@@ -726,12 +726,8 @@ func _setup_damage_fx() -> void:
 	blast_particles.scale_amount_min = 0.6
 	blast_particles.scale_amount_max = 1.6
 	var bq := QuadMesh.new()
-	bq.size = Vector2(0.9, 0.9)
-	var bmat := StandardMaterial3D.new()
-	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bmat.vertex_color_use_as_albedo = true
+	bq.size = Vector2(1.25, 1.25)
+	var bmat := FxMaterials.glow_material(true)
 	bq.material = bmat
 	blast_particles.mesh = bq
 	var bg := Gradient.new()

@@ -48,7 +48,7 @@ const PRESETS := {
 		"sun_color": Color(1.0, 0.965, 0.91), "sun_energy": 1.15,
 		"sky_top": Color(0.13, 0.42, 0.84), "sky_horizon": Color(0.70, 0.86, 0.97),
 		"ground_horizon": Color(0.58, 0.68, 0.78), "ground_bottom": Color(0.22, 0.26, 0.30),
-		"ambient_color": Color(0.56, 0.68, 0.88), "ambient_energy": 0.85,
+		"ambient_color": Color(0.56, 0.68, 0.88), "ambient_energy": 0.78,
 		"fog_color": Color(0.64, 0.80, 0.95), "fog_density": 0.32, "fog_begin": 120.0, "fog_end": 780.0,
 		"exposure": 0.80, "contrast": 1.10, "saturation": 1.18,
 		"night": 0.0, "sky_energy": 1.05, "sky_haze_affect": 0.04,

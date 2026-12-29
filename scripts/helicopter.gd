@@ -16,6 +16,8 @@ const LAYER_WORLD := 1
 const MAX_ALT := 112.0
 const BOUND_XZ := 460.0   # v0.3: expanded city + bay out-of-bounds engine-failure threshold
 
+const FxMaterials = preload("res://scripts/fx_materials.gd")
+
 var main
 var state: int = State.PARKED
 var pilot = null
@@ -255,14 +257,11 @@ func close_driver_door(duration: float = -1.0) -> void:
 
 
 func _billboard_mat(color: Color, additive: bool, lit: bool = false) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# v0.8.0 — soft textured billboards (smoke puff / round glow) instead of flat colour squares (6068)
+	var m: StandardMaterial3D = FxMaterials.glow_material(additive) if additive else FxMaterials.smoke_material()
 	m.albedo_color = color
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.vertex_color_use_as_albedo = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true
 	return m
 
 

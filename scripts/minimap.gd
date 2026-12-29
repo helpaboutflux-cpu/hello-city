@@ -28,7 +28,8 @@ var player_angle: float = 0.0
 var heli_px: Array = []
 var station_px: Vector2 = Vector2.ZERO
 var landmark_px: Array = []          # v0.5.0: [{key, letter, color, pos: Vector2}]
-var marker_counts: Dictionary = {"player": 0, "heli": 0, "police": 0, "landmarks": 0}
+var interior_px: Array = []          # v0.8.0: [{key, color, pos: Vector2}] enterable interior door icons
+var marker_counts: Dictionary = {"player": 0, "heli": 0, "police": 0, "landmarks": 0, "interiors": 0}
 var _acc: float = 0.0
 var _pulse: float = 0.0
 var _labels: Array = []
@@ -140,7 +141,8 @@ func _build_labels() -> void:
 func _update_markers() -> void:
 	heli_px.clear()
 	landmark_px.clear()
-	marker_counts = {"player": 0, "heli": 0, "police": 0, "landmarks": 0}
+	interior_px.clear()
+	marker_counts = {"player": 0, "heli": 0, "police": 0, "landmarks": 0, "interiors": 0}
 	if main == null:
 		return
 	var pl = main.player
@@ -173,6 +175,12 @@ func _update_markers() -> void:
 			var mp := world_to_map(lp.x, lp.y)
 			landmark_px.append({"key": lm["key"], "letter": lm["letter"], "color": lm["color"], "pos": mp})
 	marker_counts["landmarks"] = landmark_px.size()
+	# v0.8.0 — walk-in interior door icons (kept visible on the mini-map while inside too)
+	for im in main.world.interior_markers:
+		var iw: Vector2 = im["pos"]
+		var imp := world_to_map(iw.x, iw.y)
+		interior_px.append({"key": im["key"], "color": im["color"], "pos": imp})
+	marker_counts["interiors"] = interior_px.size()
 	markers_updated = true
 
 
@@ -227,6 +235,13 @@ func _draw() -> void:
 		draw_circle(lpos, 3.2, lmv["color"])
 		if f_bold != null:
 			draw_string(f_bold, lpos + Vector2(-2.4, 3.0), String(lmv["letter"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 1))
+	# v0.8.0 interior door icons (warm door glyph inside a dark ring)
+	for imk in interior_px:
+		var imv: Dictionary = imk
+		var ipos: Vector2 = imv["pos"]
+		draw_circle(ipos, 5.2, Color(0.04, 0.07, 0.12, 0.95))
+		draw_circle(ipos, 4.2, Color(1.0, 0.84, 0.38, 1.0))
+		draw_rect(Rect2(ipos.x - 1.5, ipos.y - 2.2, 3.0, 4.4), Color(0.08, 0.12, 0.20, 1.0))
 	# police station (blue dot + P)
 	draw_circle(station_px, 4.0, Color(0.08, 0.16, 0.32, 0.9))
 	draw_circle(station_px, 3.0, Color(0.36, 0.64, 1.0, 1.0))

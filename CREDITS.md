@@ -1,6 +1,6 @@
 # Hello City — Credits & Asset Licenses
 
-Hello City v0.7.0 by **Tomorrow Games (`투모로우 게임즈`)**.
+Hello City v0.8.0 by **Tomorrow Games (`투모로우 게임즈`)**.
 
 All 3D models and textures below are re-distributed under their original free licenses.
 Third-party files are kept as-is apart from format normalization (see «Processing notes»).
@@ -193,6 +193,26 @@ https://creativecommons.org/licenses/by/4.0/). Web GLB conversion: https://huggi
   mint unit models are scaled to a target real height per landmark. All tevy buildings keep their self-emissive
   window/lamp materials (day energy 0 → night ×1.15); mint buildings use the procedural facade window quads.
 
+
+## v0.8.0 additions
+
+### Original procedural assets (made in-repo, no external downloads)
+- `textures/fx/smoke_puff.png` (128 × 128 RGBA fBm smoke-cloud puff, white RGB, border alpha 0) and
+  `textures/fx/fx_glow.png` (128 × 128 RGBA round gaussian glow) — made by `tools/make_fx_textures.py`
+  (numpy value-noise fBm + radial falloff), imported with mipmaps. Used by every vehicle / helicopter smoke,
+  fire, spark and explosion particle material (`scripts/fx_materials.gd`).
+- Five interior signs — `textures/signs/in_hospital.png`, `in_mall.png`, `in_museum.png`, `in_apt.png`,
+  `in_model.png` — baked with the OFL Pretendard Black / ExtraBold fonts by `tools/gen_signs.py`.
+- `scripts/interior_mapping.gdshader` (original GLES3 interior-mapping facade shader) and the five walk-in
+  interiors in `scripts/interiors.gd` (procedural oriented-box geometry, original).
+- Interior furniture is built from code (boxes) — no external interior models or textures were downloaded;
+  no new third-party licences apply to v0.8.0.
+
+### Modified CC0 asset
+- `textures/hdri/sky_day.hdr` (Poly Haven CC0 1.0 — Kloofendal 48d Partly Cloudy, see the v0.7.0 table) is
+  **recoloured** by `tools/sky_lighten.py`: only the clear-sky pixels in the upper hemisphere are remapped to a
+  bright light sky-blue gradient (user request 6068 — no deep navy zenith); clouds, cloud shading, the sun disc
+  and the lower hemisphere are untouched. The modified file is written back as a flat Radiance RGBE `.hdr`.
 
 ## v0.7.0 additions
 

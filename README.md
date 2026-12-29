@@ -1,4 +1,4 @@
-# Hello City — v0.7.0
+# Hello City — v0.8.0
 
 **Tomorrow Games (`투모로우 게임즈`)** · Godot 4.3 native Android open-world city sandbox
 (`com.tomorrowgames.hellocity`).
@@ -8,10 +8,49 @@ Hello City is the Godot 4 successor to the web prototype *Vice Open World*: a cl
 
 ## Download
 
-- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.7.0` → `HelloCity-v0.7.0.apk` (versionCode 8)
+- **APK (arm64, signed):** GitHub Actions artifact & Release `v0.8.0` → `HelloCity-v0.8.0.apk` (versionCode 9)
   (see the latest [Actions run](../../actions) or [Releases](../../releases)).
 
-## What's new in v0.7.0 — HDRI Sky · 충돌/전복/유리깨짐/폭발 · NPC 치기 · 빛줄기/접촉그림자/속도감 · 오클루전 컬링 · 실기기 P0 수정 · 고가도로
+## What's new in v0.8.0 — 실내 진입 · 투명 창문 · 인테리어 매핑 · 맑은 하늘색 · 6068 수정 · 부드러운 연기 · 51 시민
+
+> User request: **"🏢 실내 진입 · 투명 창문 · 인테리어 매핑(병원·쇼핑몰·박물관·아파트)"** + real-device Galaxy S26 feedback 6068:
+> *"하늘에 진한 남색은 빼줘 그냥 하늘색으로만"*, *"화면 중앙을 가로막은 검은/노란 거대 구조물 + 차량/카메라 끼임 버그"*, *"연기가 사각형이네"*, *"Npc를 좀 곳곳에 배치해줘"*.
+
+### 1) Enterable interiors with transparent glass fronts (5 spaces, 15 merged MeshInstances)
+| Key | Space | Highlights |
+|---|---|---|
+| `hospital` | 병원 응급의료센터 로비 (앞 유리 별관 22 × 8 × 3.6 m) | 접수 카운터 · 대기 의자 8 · 안내 데스크 · 붉은 십자가 · 응급실 문 · 자동문 · 쿨 화이트 천장등 |
+| `mall` | HELLO MALL 아트리움 (26 × 8.5 × 7.4 m, 2층) | 메자닌 갤러리 · 에스컬레이터 2기 · 푸드코트 테이블 4 · 카페 카운터/메뉴판 · 의류 매대 2 + 마네킹 · 안내 키오스크 · 유리 난간 · 따뜻한 천장등 |
+| `museum` | HELLO 뮤지엄 전시홀 (20 × 8 × 5.2 m) | 중앙 공룡 골격/조각 전시대 · 로프 차단봉 · 현대미술 사이드 전시 2 · 벽면 액자 8 + 설명 패널 · 스포트라이트 트랙 · 벤치 · 안내 데스크 |
+| `apt_lobby` | 101동 로비 (12 × 4.8 × 3.4 m) | 엘리베이터 2기(층 표시등·호출 버튼) · 우편함 9 · 인터폰 · 입주민 안내판 · 벤치 · 화분 |
+| `model_house` | 101동 모델하우스 84㎡ (16 × 11 × 3.8 m) | 현관 → 거실(소파·TV·러그·커피 테이블·식탁 4) → 주방 아일랜드+스툴 → 침실(침대·협탁·옷장·화장대) → **큰 통유리 베란다**로 Hello City 전경·HDRI 하늘 조망 |
+
+- **Transparent glass**: `TRANSPARENCY_ALPHA` (α 0.20), cull disabled, roughness 0.06, soft warm night emission 0.42 — you can see the city from inside and the lit lobby from outside. 439 m² of glass in total (T66).
+- **Walk-in UX**: walk straight through the open automatic door (real collider gap) **or** press E / the touch button (`들어가기 · E` / `나가기 · E`). Floor slab (step 0.14 m), walls with door gap, ceiling slab and big furniture are real colliders on world layer 1 → the player and the SpringArm3D camera both collide (no wall/ceiling clipping). Indoors the camera arm shortens 5.2 → 2.45 m (`player.set_indoor`). 12 interior OmniLights, `실내 · <name>` toast, mini-map & big-map interior door icons (5), Enterable buildings' `OccluderInstance3D` pulled 2 m back from their front face (HELLO MALL keeps its single `mall` occluder; T56).
+- **Performance**: each space = 3 merged meshes (shell / furnish / glass) → 15 MeshInstances, 9.6k interior tris; furniture culled at **60 m** (`visibility_range_end`), glass 220 m, shell 240 m (T64/T69). Four new CC0-style announcements signs (Pretendard): `in_hospital`, `in_mall`, `in_museum`, `in_apt`, `in_model`.
+
+### 2) Interior-mapping facade windows (`scripts/interior_mapping.gdshader`, GLES3, unshaded, arithmetic only)
+- ONE `MultiMeshInstance3D` draws **96 facade quads**: 4 apartment towers × front+back (8), 84 tall outer-district buildings (h ≥ 13 m, face looking toward downtown), hotel / cinema / glass skyscraper front+back (4). `INSTANCE_CUSTOM` = (seed, lit_ratio, cols, rows).
+- Per window cell a tiny room box is ray-marched from the camera through the glass (back wall + side wall + floor/ceiling + ceiling lamp), with desk/shelf silhouette, picture frame and curtain edges; four room palettes. Day = daylight-dimmed room behind glass; night (`night_factor` uniform driven by `apply_night_factor`) ≈ 50 % warm lit rooms + deep-blue dark ones (T67).
+- No textures, no loops, no derivatives — single unshaded pass for `gl_compatibility`. Headless Godot 4.3 parses the shader without any `SHADER ERROR`; driver-level GLES3 compilation on the phone is NOT measured in CI.
+
+### 3) Real-device 6068 fixes
+- **No deep navy day sky** — `tools/sky_lighten.py` recolours ONLY the clear-sky pixels of `sky_day.hdr` to a bright sky-blue gradient (zenith → horizon linear 0.20/0.52/1.36 → 0.66/0.84/1.30; clouds, their shading and the sun disc untouched). Raw dark-navy pixel fraction in the upper half 16.8 % → **0.0 %** (T53 `dark_navy=0.00%`, day mean sRGB ≈ (184,211,233)), day ambient energy 0.85 → 0.78.
+- **Giant yellow/black sheet & car trap on the expressway ramp** — the hazard band interpolation at low ramp piers divided by a collapsed column height and exploded to 30–60 m wide striped quads covering the road. Ramp piers whose column would be shorter than 1.2 m are now skipped (39 → 37 piers, T43 37/37) and the band interpolation is clamped 0..1. Nothing black/yellow sits at car height over any lane.
+
+### 4) Soft smoke / fire / explosion particles (real-device "연기가 사각형이네")
+- New 128×128 mipmapped RGBA textures: `assets/textures/fx/smoke_puff.png` (fBm smoke cloud, border alpha 0) and `assets/textures/fx/fx_glow.png` (round gaussian glow) via `tools/make_fx_textures.py`.
+- `scripts/fx_materials.gd` → every vehicle smoke / fire / blast and helicopter engine-smoke / sparks / fireball / explosion-plume `QuadMesh` material now has `albedo_texture` (smoke_puff / fx_glow), `TRANSPARENCY_ALPHA`, `SHADING_MODE_UNSHADED`, `BILLBOARD_PARTICLES`, vertex colour ramp; smoke puffs also rotate randomly. all vehicle + helicopter particle materials verified in T70 (104+ in the run) — zero flat-colour square quads left.
+
+### 5) 51 city-wide citizens (was 29) with mobile FPS guards
+- Routes added in HELLO MALL atrium & front plaza, hospital lobby + forecourt, museum hall + plaza, 101동 lobby, model house, playground, park cross-path, community plaza, east garden, boardwalk centre, pier, east beach, west midtown, avenue gaps: **51 pedestrians** spread over 7 zones (downtown 13 · mall/museum 9 · hospital 4 · apartment 10 · park 4 · beach 6 · outer 5 in T69).
+- Low-poly **9k-tri citizens** mostly (the 28k walker only at 2 legacy indices), **`visibility_range_end = 105 m`** on every pedestrian mesh and **shadow casting OFF** (T69).
+
+### Self-test (v0.8.0)
+- Headless: **70 checks** T1–T70 — new **T64** (5 interiors: merged meshes, 475 furniture pieces, 82 colliders, 12 lamps, 60 m culling), **T65** (walk through every doorway, floor/ceiling/back-wall/front-glass rays, blocked inside), **T66** (glass alpha + night glow), **T67** (interior-mapping shader tokens, 96 panels with tower-face flush check, custom data, night_factor 0→1), **T68** (enter/exit E UX for all 5, indoor camera arm 2.45 m, lamps, 4 cleared occluders, map icons), **T69** (interior budget, lamp night energy, 51 citizens / 105 m / zones), **T70** (smoke/glow textures on every particle material). T53 adds `dark_navy < 2 %`.
+- Render budget: **≈ 3,032–3,055 MeshInstance · ≈ 4.22 M raw triangles** (limit 5.2 M / 3200 / 1.9 M).
+
+## What was new in v0.7.0 — HDRI Sky · 충돌/전복/유리깨짐/폭발 · NPC 치기 · 빛줄기/접촉그림자/속도감 · 오클루전 컬링 · 실기기 P0 수정 · 고가도로
 
 > User requests: *"난 HDRI SKY가 꼭 되면 좋겠거든"*, *"충돌도 나고 차도 부셔지고 폭발도 되고 창문도 깨지고 차도 밀리고 뒤집어지고 npc 사람도 칠 수 있게 해줘"*, plus real-device Galaxy S26 feedback
 > (6058 / 6061 / 6064): *"그래픽은 괜찮은데 움직일때 자글자글한거랑 하늘이 안보이는 문제, 프레임이 좀 떨어지는 문제, 잔디를 초록색으로 바꿔줘"*, *"흰색을 또렷하게"*, *"다리도 좀 개선해줘"*.

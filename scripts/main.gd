@@ -118,6 +118,11 @@ var vblob_mat: StandardMaterial3D
 var vblob_capacity: int = 128
 var vblob_count: int = 0
 var vehicle_explosion_events: int = 0
+# v0.8.0 — walk-in interiors (hospital / mall / museum / apartment lobby / model house)
+var current_interior: String = ""
+var interior_enter_count: int = 0
+var interior_exit_count: int = 0
+var interior_toasts: int = 0
 const HCONE_LEN := 6.4
 const HCONE_TOP_R := 0.16
 const HCONE_BOT_R := 1.9
@@ -405,11 +410,43 @@ func _spawn_pedestrians() -> void:
 	# (7) outer midtown frontage strollers along the avenue sidewalks (east & west)
 	defs.append([Vector3(200.0, y, -17.6), Vector3(285.0, y, -17.6), Vector3(285.0, y, -17.9), Vector3(200.0, y, -17.9)])
 	defs.append([Vector3(200.0, y, 17.6), Vector3(285.0, y, 17.6), Vector3(285.0, y, 17.9), Vector3(200.0, y, 17.9)])
+	# ===== v0.8.0 — denser city-wide citizens (50 routes): interiors + every district =====
+	var iy: float = 0.33          # interior floor top (0.16 + 0.14) + 0.03
+	var my_ := -20.9
+	# (8) HELLO MALL atrium lobby (inside) + mall front plaza
+	defs.append([Vector3(-77.0, iy, -28.0), Vector3(-63.0, iy, -28.0), Vector3(-63.0, iy, -28.4), Vector3(-77.0, iy, -28.4)])
+	defs.append([Vector3(-88.0, y, my_), Vector3(-52.0, y, my_), Vector3(-52.0, y, my_ - 0.4), Vector3(-88.0, y, my_ - 0.4)])
+	# (9) hospital emergency lobby (inside) + hospital forecourt sidewalks
+	defs.append([Vector3(6.0, iy, 86.3), Vector3(-6.0, iy, 86.3), Vector3(-6.0, iy, 86.7), Vector3(6.0, iy, 86.7)])
+	defs.append([Vector3(-40.0, y, 83.1), Vector3(-16.0, y, 83.1), Vector3(-16.0, y, 83.5), Vector3(-40.0, y, 83.5)])
+	defs.append([Vector3(16.0, y, 83.1), Vector3(40.0, y, 83.1), Vector3(40.0, y, 83.5), Vector3(16.0, y, 83.5)])
+	# (10) museum exhibition hall (inside) + museum plaza
+	defs.append([Vector3(62.5, iy, -92.6), Vector3(75.5, iy, -92.6), Vector3(75.5, iy, -92.2), Vector3(62.5, iy, -92.2)])
+	defs.append([Vector3(57.0, y, -89.3), Vector3(83.0, y, -89.3), Vector3(83.0, y, -89.7), Vector3(57.0, y, -89.7)])
+	# (11) apartment: 101 lobby (inside), model house living room (inside), playground, park cross path, community plaza, east garden
+	defs.append([Vector3(333.0, iy, -243.2), Vector3(339.0, iy, -243.2), Vector3(339.0, iy, -243.6), Vector3(333.0, iy, -243.6)])
+	defs.append([Vector3(375.5, iy, -189.0), Vector3(375.5, iy, -184.0), Vector3(375.9, iy, -184.0), Vector3(375.9, iy, -189.0)])
+	defs.append([Vector3(368.0, ay, -204.0), Vector3(398.0, ay, -204.0), Vector3(398.0, ay, -203.6), Vector3(368.0, ay, -203.6)])
+	defs.append([Vector3(314.5, ay, -179.5), Vector3(353.0, ay, -179.5), Vector3(353.0, ay, -179.9), Vector3(314.5, ay, -179.9)])
+	defs.append([Vector3(374.0, ay, -145.0), Vector3(406.0, ay, -145.0), Vector3(406.0, ay, -145.4), Vector3(374.0, ay, -145.4)])
+	defs.append([Vector3(402.0, ay, -236.0), Vector3(402.0, ay, -180.0), Vector3(402.4, ay, -180.0), Vector3(402.4, ay, -236.0)])
+	# (12) boardwalk centre gap, pier, east beach
+	defs.append([Vector3(-26.0, by, 311.8), Vector3(26.0, by, 311.8), Vector3(26.0, by, 312.2), Vector3(-26.0, by, 312.2)])
+	defs.append([Vector3(1.6, 0.35, 410.0), Vector3(1.6, 0.35, 330.0), Vector3(1.2, 0.35, 330.0), Vector3(1.2, 0.35, 410.0)])
+	defs.append([Vector3(200.0, 0.13, 340.0), Vector3(320.0, 0.13, 340.0), Vector3(320.0, 0.13, 340.6), Vector3(200.0, 0.13, 340.6)])
+	# (13) outer west midtown avenue sidewalks + inner avenue gaps
+	defs.append([Vector3(-285.0, y, -17.6), Vector3(-200.0, y, -17.6), Vector3(-200.0, y, -17.9), Vector3(-285.0, y, -17.9)])
+	defs.append([Vector3(-285.0, y, 17.6), Vector3(-200.0, y, 17.6), Vector3(-200.0, y, 17.9), Vector3(-285.0, y, 17.9)])
+	defs.append([Vector3(-66.0, y, -17.6), Vector3(-14.0, y, -17.6), Vector3(-14.0, y, -17.9), Vector3(-66.0, y, -17.9)])
+	defs.append([Vector3(62.0, y, -17.6), Vector3(102.0, y, -17.6), Vector3(102.0, y, -17.9), Vector3(62.0, y, -17.9)])
+	defs.append([Vector3(100.0, y, 17.6), Vector3(140.0, y, 17.6), Vector3(140.0, y, 17.9), Vector3(100.0, y, 17.9)])
+	defs.append([Vector3(-190.0, y, -17.6), Vector3(-142.0, y, -17.6), Vector3(-142.0, y, -17.9), Vector3(-190.0, y, -17.9)])
 
 	for i in defs.size():
 		var route: Array = defs[i]
 		var p = PedScript.new()
 		add_child(p)
+		# v0.8.0: low-poly 9k-tri citizens everywhere (heavy 28k walker only at two legacy indices)
 		var model_path: String = MDL + (CHARACTERS_HEAVY if (i == 3 or i == 23) else CHARACTERS[i % CHARACTERS.size()])
 		p.setup(model_path, route, 1.05 + float(i % 4) * 0.14, i + 7)
 		if route.size() > 1:
@@ -418,9 +455,12 @@ func _spawn_pedestrians() -> void:
 			p.global_position = a.lerp(b, 0.2 + 0.15 * float(i % 4))
 			p.idx = 1
 			p._home = a
-		# trim far pedestrians (mobile 60 fps guard)
+		# mobile 60 fps guard: pedestrians cull at 105 m (95-115 m band) and never cast shadows
 		for mi in p.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).visibility_range_end = 140.0
+			var pmi: MeshInstance3D = mi
+			pmi.visibility_range_end = 105.0
+			pmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pedestrians.append(p)
 
 
@@ -619,6 +659,26 @@ func _find_interact() -> Dictionary:
 			var dr: Vector3 = er - pos
 			if Vector2(dr.x, dr.z).length() < 2.4 and absf(dr.y) < 3.5 and Vector2(dr.x, dr.z).length() < float(best["dist"]):
 				best = {"kind": "elev_down", "target": null, "prompt": "1층 · E", "label": "1층", "dist": Vector2(dr.x, dr.z).length()}
+	# v0.8.0 — enterable interiors: E at the doorway (walking straight through the open glass door also works)
+	if not world.interiors_info.is_empty():
+		var cur_in: String = world.interior_at(pos)
+		if cur_in != "":
+			var rec: Dictionary = world.interiors_info[cur_in]
+			var din: Vector3 = rec["door_in"]
+			var ddx: float = pos.x - din.x
+			var ddz: float = pos.z - din.z
+			var dd_in: float = Vector2(ddx, ddz).length()
+			if dd_in < 2.4 and absf(pos.y - float(rec["floor_y"])) < 2.8 and dd_in < float(best["dist"]):
+				best = {"kind": "interior_exit", "target": cur_in, "prompt": "나가기 · E", "label": "나가기", "dist": dd_in}
+		else:
+			for k in world.interiors_info.keys():
+				var rec2: Dictionary = world.interiors_info[k]
+				var dout: Vector3 = rec2["door_out"]
+				var ddx2: float = pos.x - dout.x
+				var ddz2: float = pos.z - dout.z
+				var dd_out: float = Vector2(ddx2, ddz2).length()
+				if dd_out < 2.8 and absf(pos.y - float(rec2["floor_y"])) < 2.9 and dd_out < float(best["dist"]):
+					best = {"kind": "interior_enter", "target": String(k), "prompt": "들어가기 · E", "label": "들어가기", "dist": dd_out}
 	return best
 
 
@@ -650,6 +710,10 @@ func handle_interact(p) -> void:
 			use_elevator(true)
 		"elev_down":
 			use_elevator(false)
+		"interior_enter":
+			enter_interior(String(it["target"]))
+		"interior_exit":
+			exit_interior()
 
 
 func use_elevator(up: bool) -> void:
@@ -678,6 +742,71 @@ func _elevator_teleport(dest: Vector3, target_yaw: float) -> void:
 		player.cam_pivot.global_position = player.global_position + Vector3(0.0, 1.55, 0.0)
 	if hud != null:
 		hud.show_toast("옥상 헬기장" if dest.y > 30.0 else "1층 광장", 1.4)
+
+
+# ---------------------------------------------------------------------------
+# v0.8.0 — interior entry / exit (E button / touch button) + indoor state
+# ---------------------------------------------------------------------------
+
+func enter_interior(key: String) -> bool:
+	if player == null or world.interiors_info.is_empty() or not world.interiors_info.has(key):
+		return false
+	if player.driving != null or player.piloting != null or player.dead:
+		return false
+	interior_enter_count += 1
+	var rec: Dictionary = world.interiors_info[key]
+	var dest: Vector3 = (rec["spawn_in"] as Vector3) + Vector3(0.0, 0.16, 0.0)
+	var yaw_t: float = float(rec["spawn_in_yaw"])
+	if hud != null:
+		hud.fade_teleport(func(): _interior_teleport(key, dest, yaw_t))
+	else:
+		_interior_teleport(key, dest, yaw_t)
+	return true
+
+
+func exit_interior() -> bool:
+	var key: String = current_interior
+	if key == "":
+		if player != null:
+			key = world.interior_at(player.global_position)
+	if key == "" or world.interiors_info.is_empty() or not world.interiors_info.has(key):
+		return false
+	if player == null or player.driving != null or player.piloting != null or player.dead:
+		return false
+	interior_exit_count += 1
+	var rec: Dictionary = world.interiors_info[key]
+	var dest: Vector3 = (rec["spawn_out"] as Vector3) + Vector3(0.0, 0.18, 0.0)
+	var yaw_t: float = float(rec["spawn_out_yaw"])
+	if hud != null:
+		hud.fade_teleport(func(): _interior_teleport("", dest, yaw_t))
+	else:
+		_interior_teleport("", dest, yaw_t)
+	return true
+
+
+func _interior_teleport(key: String, dest: Vector3, yaw_t: float) -> void:
+	if player == null:
+		return
+	player.global_position = dest
+	player.velocity = Vector3.ZERO
+	player.yaw = yaw_t
+	player.rotation.y = yaw_t
+	player.pitch = -0.16
+	if player.cam_pivot != null:
+		player.cam_pivot.global_position = dest + Vector3(0.0, 1.55, 0.0)
+	_set_current_interior(key)
+
+
+func _set_current_interior(key: String) -> void:
+	if key == current_interior:
+		return
+	current_interior = key
+	if player != null and player.has_method("set_indoor"):
+		player.set_indoor(key != "")
+	if key != "" and world != null and world.interiors_info.has(key):
+		interior_toasts += 1
+		if hud != null:
+			hud.show_toast("실내 · " + String(world.interiors_info[key]["name"]), 1.9)
 
 
 func on_player_entered_helicopter(_h) -> void:
@@ -749,6 +878,12 @@ func _process(delta: float) -> void:
 					hud.set_enter_button_label("탑승")
 			else:
 				hud.set_interact("")
+	# v0.8.0 — interior zone tracking (walk-in, quick travel, teleport all update the indoor state)
+	if world != null and player != null and not world.interiors_info.is_empty():
+		var in_key := ""
+		if not player.dead and player.driving == null and player.piloting == null:
+			in_key = world.interior_at(player.global_position)
+		_set_current_interior(in_key)
 	# Tracers
 	var i := _tracers.size() - 1
 	while i >= 0:

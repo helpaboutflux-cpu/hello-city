@@ -24,6 +24,7 @@ var marker_tap_count: int = 0
 var last_open_frame: int = 0
 var _pulse: float = 0.0
 var _label_items: Array = []       # [{key, label, wx, wz, color, letter, tappable, rect: Rect2}]
+var _interior_items: Array = []    # v0.8.0: [{key, label, pos: Vector2, color}] enterable interior icons
 
 
 func setup(main_node, hud_node) -> void:
@@ -58,8 +59,13 @@ func _rebuild_items() -> void:
 	_layout()
 	_label_items.clear()
 	hit_areas.clear()
+	_interior_items.clear()
 	if main == null or main.world == null:
 		return
+	# v0.8.0 — enterable interior markers (small warm door glyph + name)
+	for im in main.world.interior_markers:
+		var iw: Vector2 = im["pos"]
+		_interior_items.append({"key": im["key"], "label": String(im["label"]), "pos": map_px(iw.x, iw.y), "color": im["color"]})
 	for lm in main.world.landmark_markers:
 		var key: String = String(lm.get("key", ""))
 		if key == "police":
@@ -231,6 +237,21 @@ func _draw() -> void:
 			else:
 				draw_rect(plate, Color(0.04, 0.07, 0.12, 0.82))
 				draw_string(f_bold, Vector2(plate.position.x + 8.0, plate.position.y + 18.0), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.97, 0.86, 1))
+	# --- v0.8.0 enterable interior icons (warm door + "실내" name) ---
+	for ii in _interior_items:
+		var iv: Dictionary = ii
+		var ip: Vector2 = iv["pos"]
+		draw_circle(ip, 9.0, Color(0.04, 0.07, 0.12, 0.95))
+		draw_circle(ip, 7.0, Color(1.0, 0.84, 0.38, 1.0))
+		draw_rect(Rect2(ip.x - 2.6, ip.y - 4.0, 5.2, 8.0), Color(0.08, 0.12, 0.20, 1.0))
+		if f_bold != null:
+			var itxt: String = "실내 · " + String(iv["label"])
+			var its: int = 13
+			var itw: float = f_bold.get_string_size(itxt, HORIZONTAL_ALIGNMENT_LEFT, -1, its).x
+			var iplate := Rect2(ip.x - itw * 0.5 - 6.0, ip.y + 11.0, itw + 12.0, 19.0)
+			draw_rect(iplate, Color(0.04, 0.07, 0.12, 0.86))
+			draw_rect(iplate, iv["color"], false, 1.5)
+			draw_string(f_bold, Vector2(iplate.position.x + 6.0, iplate.position.y + 14.0), itxt, HORIZONTAL_ALIGNMENT_LEFT, -1, its, Color(1.0, 0.95, 0.80, 1.0))
 	# --- player arrow ---
 	if main != null and main.player != null and is_instance_valid(main.player):
 		var pl = main.player

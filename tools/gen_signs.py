@@ -61,6 +61,12 @@ SIGNS = [
     ("dir_police", "경찰서 →", "POLICE", "#15598F", "#FFFFFF", "#DCEBFA", "none", 3.4),
     # v0.6.0 — HELLO MALL main logo (wide) — visible on the front of the new wide box mall
     ("mall_logo", "HELLO MALL", "SHOPPING · DINING · CINEMA", "#23272E", "#FFFFFF", "#E8B25A", "bag", 5.2),
+    # v0.8.0 — interior lobby / exhibition / model-house signs (one per enterable space)
+    ("in_hospital", "응급의료센터", "EMERGENCY · RECEPTION", "#F3F7F4", "#14532D", "#C62828", "cross", 4.6),
+    ("in_mall", "HELLO MALL 아트리움", "ATRIUM · FOOD COURT", "#23272E", "#FFFFFF", "#E8B25A", "bag", 5.0),
+    ("in_museum", "HELLO 뮤지엄 전시홀", "EXHIBITION HALL", "#F4EEDD", "#4A3320", "#8A6A3B", "temple", 5.0),
+    ("in_apt", "101동 로비", "APT LOBBY", "#0F4C5C", "#FFFFFF", "#E7C873", "none", 4.2),
+    ("in_model", "101동 모델하우스", "MODEL HOUSE · 84㎡", "#124A34", "#F7E9C9", "#D9B45B", "house", 5.0),
 ]
 
 # v0.6.0 — vertical department-store advertising posters on the mall facade (rendered by render_banner)

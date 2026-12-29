@@ -147,6 +147,14 @@ func _sky_stats(img: Image, energy: float, exposure: float) -> Dictionary:
 func _run() -> void:
 	await _wait(0.6)
 	print("[SELFTEST] buildings=", main.world.building_count, " props=", main.world.prop_count, " vehicles=", main.vehicles.size(), " officers=", main.officers.size(), " peds=", main.pedestrians.size(), " traffic=", main.traffic.size(), " pillars=", main.world.pillar_positions.size(), " pillars_skipped=", main.world.pillar_skipped, " building_rects=", main.world.building_rects.size())
+	if OS.get_cmdline_user_args().has("--only-new"):
+		# local shortcut: run only the v0.8.0 checks (T64–T70) — CI always runs the full suite
+		main.player.revive_full()
+		await _run_v08()
+		print("[SELFTEST] RESULT ", _passed, "/", _total)
+		await _wait(0.1)
+		get_tree().quit(0 if _passed == _total else 1)
+		return
 
 	# T1 player grounded on the block
 	await _wait(0.8)
@@ -2021,7 +2029,19 @@ func _run() -> void:
 	var pano53: bool = en53.sky_mat is PanoramaSkyMaterial and en53.sky != null and en53.sky.sky_material == en53.sky_mat
 	var env53: bool = en53.env.background_mode == Environment.BG_SKY and en53.env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY and en53.env.reflected_light_source == Environment.REFLECTION_SOURCE_SKY and float(en53.env.ambient_light_sky_contribution) >= 0.99
 	var day_stats: Dictionary = _sky_stats(img53["day"], float(en53.PRESETS["day"]["sky_energy"]), float(en53.PRESETS["day"]["exposure"]))
-	var day_ok53: bool = float((day_stats["mean"] as Color).b) > float((day_stats["mean"] as Color).r) + 0.03 and float(day_stats["white_frac"]) < 0.12 and float(day_stats["lum"]) > 0.35 and float(day_stats["lum"]) < 0.85 and float(day_stats["top_lum"]) < 0.90
+	# v0.8.0 real-device 6068: day sky must have NO deep navy pixels in the upper half (bright sky-blue only)
+	var navy_n53: int = 0
+	var navy_d53: int = 0
+	var im53d: Image = img53["day"]
+	if im53d != null:
+		for yy53 in range(0, int(im53d.get_height() * 0.5), 4):
+			for xx53 in range(0, im53d.get_width(), 8):
+				var c53: Color = im53d.get_pixel(xx53, yy53)
+				navy_n53 += 1
+				if c53.r * 0.2126 + c53.g * 0.7152 + c53.b * 0.0722 < 0.16 and c53.b > c53.r * 1.5 and c53.b > c53.g * 1.25:
+					navy_d53 += 1
+	var navy_frac53: float = float(navy_d53) / float(maxi(navy_n53, 1))
+	var day_ok53: bool = float((day_stats["mean"] as Color).b) > float((day_stats["mean"] as Color).r) + 0.03 and float(day_stats["white_frac"]) < 0.12 and float(day_stats["lum"]) > 0.35 and float(day_stats["lum"]) < 0.85 and float(day_stats["top_lum"]) < 0.90 and navy_frac53 < 0.02
 	# sunset: select and verify panorama swap + warm horizon pixel / deep blue zenith
 	en53.select("sunset")
 	await _wait(1.7)
@@ -2047,7 +2067,7 @@ func _run() -> void:
 	await _wait(1.7)
 	var pano_day53: bool = (en53.sky_mat as PanoramaSkyMaterial).panorama == en53.hdri_textures["day"]
 	var t53_ok: bool = hdri_ok53 and size_ok53 and fmt_ok53 and pano53 and env53 and day_ok53 and pano_sun53 and sunset_ok53 and pano_ngt53 and night_ok53 and tune_ok53 and pano_day53
-	var t53_detail := "hdri=%s 3x1024x512=%s hdr_fmt=%s panorama=%s bg/amb/refl=SKY(%s) | day: mean=%s top=%s lum=%.2f white=%.1f%% -> %s | sunset: swapped=%s horizon_px=%s top=%s white=%.1f%% -> %s | night: swapped=%s mean=%s top_lum=%.2f white=%.2f%% -> %s | glow_thr>=1.15 & fog_sky_affect<=0.1 & exposure<=1.10=%s" % [str(hdri_ok53), str(size_ok53), str(fmt_ok53), str(pano53), str(env53), str(day_stats["mean"]), str(day_stats["top"]), float(day_stats["lum"]), float(day_stats["white_frac"]) * 100.0, str(day_ok53), str(pano_sun53), str(sun_h_disp), str(sun_stats["top"]), float(sun_stats["white_frac"]) * 100.0, str(sunset_ok53), str(pano_ngt53), str(ngt_stats["mean"]), float(ngt_stats["top_lum"]), float(ngt_stats["white_frac"]) * 100.0, str(night_ok53), str(tune_ok53)]
+	var t53_detail := "hdri=%s 3x1024x512=%s hdr_fmt=%s panorama=%s bg/amb/refl=SKY(%s) | day: mean=%s top=%s lum=%.2f white=%.1f%% dark_navy=%.2f%% -> %s | sunset: swapped=%s horizon_px=%s top=%s white=%.1f%% -> %s | night: swapped=%s mean=%s top_lum=%.2f white=%.2f%% -> %s | glow_thr>=1.15 & fog_sky_affect<=0.1 & exposure<=1.10=%s" % [str(hdri_ok53), str(size_ok53), str(fmt_ok53), str(pano53), str(env53), str(day_stats["mean"]), str(day_stats["top"]), float(day_stats["lum"]), float(day_stats["white_frac"]) * 100.0, navy_frac53 * 100.0, str(day_ok53), str(pano_sun53), str(sun_h_disp), str(sun_stats["top"]), float(sun_stats["white_frac"]) * 100.0, str(sunset_ok53), str(pano_ngt53), str(ngt_stats["mean"]), float(ngt_stats["top_lum"]), float(ngt_stats["white_frac"]) * 100.0, str(night_ok53), str(tune_ok53)]
 	_check(t53_ok, "T53 hdri_sky_day_sunset_night_environment", t53_detail)
 
 	# T54 — anti-shimmer PBR pass: mipmaps on every world texture + 16x anisotropic filter + softened normal strength
@@ -2620,6 +2640,8 @@ func _run() -> void:
 	var t63_detail := "mall posters multiply-PNG=%d/%d legacy_dup_sign=%s | night sign_e=%.2f glass_e=%.2f glow_thr=%.2f day_e=%.2f -> %s | HUD pills dark: %s pause_btn=%s" % [sign_mult_ok63, sign_total_ok63, str(legacy_mall63), sign_e63, glass_e63, glow_thr63, sign_day63, str(night_sign_ok63), pill_cols63, str(pause_ok63)]
 	_check(t63_ok, "T63 night_signs_multiply_no_dup_mall_hud_pills", t63_detail)
 
+	await _run_v08()
+
 	# render budget summary (instances counted as drawn, before culling)
 	var tris := 0
 	var mesh_instances := 0
@@ -2641,3 +2663,410 @@ func _run() -> void:
 		print("[SELFTEST] hud_time=", main.env_ctrl.current)
 	await _wait(0.1)
 	get_tree().quit(0 if _passed == _total else 1)
+
+func _run_v08() -> void:
+	# ================= v0.8.0 tests (T64–T70) =================
+
+	# T64 — 5 enterable interiors exist: merged shell / furn / glass meshes, furniture, colliders, lamps, culled furniture
+	var w64 = main.world
+	var wi64: Dictionary = w64.interiors_info
+	var keys64: Array = ["hospital", "mall", "museum", "apt_lobby", "model_house"]
+	var missing64 := ""
+	var ok64 := 0
+	var vis_ok64 := 0
+	var furn64 := 0
+	var cols64 := 0
+	var lights64 := 0
+	var area64 := 0.0
+	var d64 := ""
+	for k64 in keys64:
+		if not wi64.has(k64):
+			missing64 += String(k64) + " "
+			continue
+		var r64: Dictionary = wi64[k64]
+		var sh64: MeshInstance3D = r64["mesh_shell"]
+		var fu64: MeshInstance3D = r64["mesh_furn"]
+		var gl64: MeshInstance3D = r64["mesh_glass"]
+		var nodes_ok64: bool = sh64 != null and fu64 != null and gl64 != null and is_instance_valid(sh64) and is_instance_valid(fu64) and is_instance_valid(gl64) and sh64.mesh != null and fu64.mesh != null and gl64.mesh != null
+		var surf_ok64: bool = nodes_ok64 and sh64.mesh.get_surface_count() >= 2 and fu64.mesh.get_surface_count() >= 6 and gl64.mesh.get_surface_count() == 1
+		var vis_ok: bool = nodes_ok64 and fu64.visibility_range_end >= 45.0 and fu64.visibility_range_end <= 75.0 and gl64.visibility_range_end >= 150.0 and sh64.visibility_range_end >= 200.0
+		var counts_ok64: bool = int(r64["furniture"]) >= 12 and int(r64["colliders"]) >= 8 and int(r64["lights"]) >= 2 and float(r64["glass_area"]) >= 8.0 and float(r64["h"]) >= 3.0
+		if nodes_ok64 and surf_ok64 and counts_ok64:
+			ok64 += 1
+		if vis_ok:
+			vis_ok64 += 1
+		furn64 += int(r64["furniture"])
+		cols64 += int(r64["colliders"])
+		lights64 += int(r64["lights"])
+		area64 += float(r64["glass_area"])
+		d64 += "%s:%d furn/%d col/%.0fm2 " % [String(k64), int(r64["furniture"]), int(r64["colliders"]), float(r64["glass_area"])]
+	var int_root64: Node = w64.get_node_or_null("Interiors")
+	var mi_int64: int = int(w64.interior_mapping.get("mesh_instances", 0))
+	var t64_ok: bool = missing64 == "" and ok64 == keys64.size() and vis_ok64 == keys64.size() and int_root64 != null and mi_int64 == 15 and furn64 >= 100
+	_check(t64_ok, "T64 interiors_exist_meshes_furniture_culling", "interiors=%d/%d cull_45_75=%d/%d missing=[%s] furn_total=%d colliders=%d lights=%d interior_mesh_instances=%d glass_area=%.0f m2 | %s" % [ok64, keys64.size(), vis_ok64, keys64.size(), missing64, furn64, cols64, lights64, mi_int64, area64, d64])
+
+	# T65 — real walk-in: walk from outside through the open door (collider gap) onto the interior floor, keep walking
+	# into the back wall (blocked, no pass-through), floor + ceiling + front-glass raycasts hit
+	var space65: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	main.player.revive_full()
+	main.wanted = 0
+	main.heat = 0.0
+	main.hud.set_wanted(0)
+	Input.action_release("move_forward")
+	var walked_ok65 := 0
+	var blocked_ok65 := 0
+	var ray_ok65 := 0
+	var d65 := ""
+	for k65 in keys64:
+		if not wi64.has(k65):
+			continue
+		var r65: Dictionary = wi64[k65]
+		var fw65: Vector3 = r65["fwd"]
+		var inward65: Vector3 = -fw65
+		var lat65: Vector3 = Vector3(fw65.z, 0.0, -fw65.x)
+		var door_out65: Vector3 = r65["door_out"]
+		var depth65: float = float(r65["d"])
+		var fy65: float = float(r65["floor_y"])
+		var h65: float = float(r65["h"])
+		main.player.global_position = door_out65 + Vector3(0.0, 0.28, 0.0)
+		main.player.velocity = Vector3.ZERO
+		main.player.yaw = float(r65["spawn_in_yaw"])
+		main.player.rotation.y = main.player.yaw
+		main.player.pitch = -0.12
+		await _wait(0.25)
+		Input.action_press("move_forward")
+		await _wait(1.3)
+		Input.action_release("move_forward")
+		await _wait(0.2)
+		var pp65: Vector3 = main.player.global_position
+		var along65: float = (pp65 - door_out65).dot(inward65)
+		var lane65: float = (pp65 - door_out65).dot(lat65)
+		var inside65: bool = w64.interior_at(pp65) == String(k65) and main.player.is_on_floor() and absf(pp65.y - fy65) < 0.24 and along65 > 1.5 and absf(lane65) < 0.9
+		if inside65:
+			walked_ok65 += 1
+		# keep walking hard forward for 4 more seconds -> must be stopped inside (back wall, or the central exhibit
+		# pedestal in the museum) — never pass through the building
+		Input.action_press("move_forward")
+		await _wait(4.0)
+		Input.action_release("move_forward")
+		await _wait(0.2)
+		var pb65: Vector3 = main.player.global_position
+		var along_b65: float = (pb65 - door_out65).dot(inward65)
+		# one more push (1.0 s) — a blocked player must not advance any further
+		Input.action_press("move_forward")
+		await _wait(1.0)
+		Input.action_release("move_forward")
+		await _wait(0.15)
+		var pc65: Vector3 = main.player.global_position
+		var along_c65: float = (pc65 - door_out65).dot(inward65)
+		var blocked65: bool = absf(along_c65 - along_b65) < 0.25 and along_c65 > 3.4 and along_c65 < depth65 + 1.7 and w64.interior_at(pc65) == String(k65)
+		if blocked65:
+			blocked_ok65 += 1
+		# floor + ceiling rays right at the player's standing spot, front-glass ray 3 m sideways (clear of furniture)
+		var stand65: Vector3 = pp65
+		var qd65 := PhysicsRayQueryParameters3D.create(Vector3(stand65.x, stand65.y + 1.4, stand65.z), Vector3(stand65.x, stand65.y - 2.0, stand65.z), 1)
+		var hd65: Dictionary = space65.intersect_ray(qd65)
+		var qu65 := PhysicsRayQueryParameters3D.create(Vector3(stand65.x, fy65 + 1.0, stand65.z), Vector3(stand65.x, fy65 + h65 + 2.0, stand65.z), 1)
+		var hu65: Dictionary = space65.intersect_ray(qu65)
+		var floor_hit65: bool = not hd65.is_empty() and absf((hd65["position"] as Vector3).y - fy65) < 0.10 and hd65["collider"] is StaticBody3D
+		var ceil_hit65: bool = not hu65.is_empty() and absf((hu65["position"] as Vector3).y - (fy65 + h65)) < 0.14
+		var org65: Vector3 = Vector3(stand65.x, fy65 + 1.2, stand65.z) + lat65 * 3.0
+		var qf65 := PhysicsRayQueryParameters3D.create(org65, org65 - inward65 * (depth65 * 0.5 + 2.2), 1)
+		var hf65: Dictionary = space65.intersect_ray(qf65)
+		var front_block65 := false
+		if not hf65.is_empty():
+			var hp65: Vector3 = hf65["position"]
+			front_block65 = hf65["collider"] is StaticBody3D
+			front_block65 = front_block65 and absf(hp65.y - (fy65 + 1.2)) < 0.7 and (hp65 - Vector3(stand65.x, fy65 + 1.2, stand65.z)).dot(inward65) < -1.2
+		if floor_hit65 and ceil_hit65 and front_block65:
+			ray_ok65 += 1
+		d65 += "%s:in=%s along=%.1f stop=%.1f/%.1f blk=%s rays=%s(f=%s,c=%s,fr=%s) " % [String(k65), str(inside65), along65, along_b65, along_c65, str(blocked65), str(floor_hit65 and ceil_hit65 and front_block65), str(floor_hit65), str(ceil_hit65), str(front_block65)]
+	main.player.global_position = Vector3(-8.0, 0.5, 23.5)
+	main.player.velocity = Vector3.ZERO
+	await _wait(0.3)
+	var t65_ok: bool = walked_ok65 == keys64.size() and blocked_ok65 == keys64.size() and ray_ok65 == keys64.size()
+	_check(t65_ok, "T65 interior_walk_in_door_floor_wall_ceiling_collision", "walked_in=%d/%d backwall_block=%d/%d floor_ceil_front_rays=%d/%d | %s" % [walked_ok65, keys64.size(), blocked_ok65, keys64.size(), ray_ok65, keys64.size(), d65])
+
+	# T66 — transparent glass windows: alpha material (cull off, low alpha), one glass mesh per room, soft warm glow at night
+	var gm66: StandardMaterial3D = w64.interiors.glass_mat
+	var glass_alpha66: bool = gm66.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and gm66.albedo_color.a > 0.05 and gm66.albedo_color.a < 0.55 and gm66.cull_mode == BaseMaterial3D.CULL_DISABLED and gm66.emission_enabled
+	var glass_nodes66 := 0
+	var glass_tris66 := 0
+	for k66 in keys64:
+		if wi64.has(k66):
+			var g66: MeshInstance3D = wi64[k66]["mesh_glass"]
+			if g66 != null and is_instance_valid(g66) and g66.mesh != null and g66.mesh.get_surface_count() >= 1 and g66.mesh.surface_get_material(0) == gm66:
+				glass_nodes66 += 1
+				glass_tris66 += _mesh_tris(g66.mesh)
+	var e_day66: float = gm66.emission_energy_multiplier
+	main.env_ctrl.select("night")
+	await _wait(1.7)
+	var e_night66: float = gm66.emission_energy_multiplier
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var t66_ok: bool = glass_alpha66 and glass_nodes66 == keys64.size() and glass_tris66 >= 40 and area64 >= 120.0 and e_day66 < 0.05 and e_night66 > 0.15 and e_night66 < 0.9
+	_check(t66_ok, "T66 transparent_glass_windows_alpha_night_glow", "alpha=%.2f transp_alpha=%s cull_disabled=%s emission_on=%s | glass_nodes=%d/%d glass_tris=%d glass_area=%.0f m2 | emission day=%.2f → night=%.2f" % [gm66.albedo_color.a, str(gm66.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA), str(gm66.cull_mode == BaseMaterial3D.CULL_DISABLED), str(gm66.emission_enabled), glass_nodes66, keys64.size(), glass_tris66, area64, e_day66, e_night66])
+
+	# T67 — interior_mapping.gdshader (GLES3 arithmetic-only) applied on ONE MultiMesh of facade quads over the 4
+	# apartment towers (front+back), tall outer-district buildings and downtown icons; night_factor uniform driven
+	var sh67: Shader = null
+	if ResourceLoader.exists("res://scripts/interior_mapping.gdshader"):
+		sh67 = load("res://scripts/interior_mapping.gdshader") as Shader
+	var im67: Dictionary = w64.interior_mapping
+	var code67: String = sh67.code if sh67 != null else ""
+	var code_ok67: bool = sh67 != null and code67.contains("INSTANCE_CUSTOM") and code67.contains("INV_VIEW_MATRIX") and code67.contains("night_factor") and code67.contains("void fragment()") and not code67.contains("texture(") and not code67.contains("for (") and not code67.contains("#include") and not code67.contains("#version")
+	var mat67: ShaderMaterial = im67.get("mat", null)
+	var mmi67: MultiMeshInstance3D = im67.get("mmi", null)
+	var mm_ok67: bool = mmi67 != null and is_instance_valid(mmi67) and mmi67.multimesh != null and mmi67.multimesh.instance_count == int(im67.get("panels", 0)) and mmi67.multimesh.use_custom_data and mmi67.multimesh.mesh is QuadMesh
+	var panels67: int = int(im67.get("panels", 0))
+	var tower_p67: int = int(im67.get("tower", 0))
+	var outer_p67: int = int(im67.get("outer", 0))
+	var core_p67: int = int(im67.get("core", 0))
+	var sample_ok67 := false
+	var pdata67: Array = im67.get("panel_data", [])
+	if mm_ok67 and panels67 > 0 and pdata67.size() == panels67:
+		var pd0: Dictionary = pdata67[0]
+		var cd67: Color = Color(float(pd0["seed"]), float(pd0["lit"]), float(pd0["cols"]), float(pd0["rows"]))
+		sample_ok67 = cd67.r > 0.0 and cd67.g > 0.0 and cd67.g < 1.0 and cd67.b >= 2.0 and cd67.a >= 2.0
+		var tr67: Dictionary = w64.landmark_info["apt101"]
+		var want_z67: float = float(tr67["cz"]) + float(tr67["d"]) * 0.5 + 0.14
+		var ppos67: Vector3 = pd0["pos"]
+		sample_ok67 = sample_ok67 and String(pd0["tag"]) == "tower" and absf(ppos67.z - want_z67) < 0.02 and absf(ppos67.x - float(tr67["cx"])) < 0.02 and ppos67.y > float(tr67["ground_y"]) + 10.0
+		sample_ok67 = sample_ok67 and float(pd0["h"]) > 20.0 and float(pd0["w"]) > 15.0
+		# tower panels: 8 of them — apt101 has one on the +Z face (ang 0) and one on the -Z face (ang ±PI)
+		var tcnt67 := 0
+		var a101_front67 := false
+		var a101_back67 := false
+		for pd67 in pdata67:
+			if String((pd67 as Dictionary)["tag"]) == "tower":
+				tcnt67 += 1
+				var pdt: Dictionary = pd67
+				var ang67: float = float(pdt["ang"])
+				var pz67: Vector3 = pdt["pos"]
+				if absf(pz67.x - float(tr67["cx"])) < 0.1:
+					if absf(pz67.z - (float(tr67["cz"]) + float(tr67["d"]) * 0.5 + 0.14)) < 0.05 and absf(ang67) < 0.02:
+						a101_front67 = true
+					if absf(pz67.z - (float(tr67["cz"]) - float(tr67["d"]) * 0.5 - 0.14)) < 0.05 and absf(absf(ang67) - PI) < 0.02:
+						a101_back67 = true
+		sample_ok67 = sample_ok67 and tcnt67 == 8 and a101_front67 and a101_back67
+	var day_n67: float = float(mat67.get_shader_parameter("night_factor")) if mat67 != null else -1.0
+	main.env_ctrl.select("night")
+	await _wait(1.7)
+	var night_n67: float = float(mat67.get_shader_parameter("night_factor")) if mat67 != null else -1.0
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var n_ok67: bool = absf(day_n67) < 0.05 and night_n67 > 0.9
+	var t67_ok: bool = code_ok67 and mat67 != null and mat67.shader == sh67 and mm_ok67 and panels67 >= 30 and tower_p67 == 8 and outer_p67 >= 20 and core_p67 >= 2 and sample_ok67 and n_ok67
+	_check(t67_ok, "T67 interior_mapping_shader_applied_towers_outer_customdata_night", "shader=%s code_ok=%s | panels=%d (towers=%d outer=%d core=%d) mmi_ok=%s custom_data=%s | night_factor day=%.2f→night=%.2f | sample_ok=%s" % [str(sh67 != null), str(code_ok67), panels67, tower_p67, outer_p67, core_p67, str(mm_ok67), str(mmi67.multimesh.use_custom_data) if mmi67 != null and mmi67.multimesh != null else "n/a", day_n67, night_n67, str(sample_ok67)])
+
+	# T68 — doorway UX ("들어가기 / 나가기 · E") enter+exit for all 5 interiors, indoor camera arm, interior OmniLights,
+	# cleared enterable occluders, mini-map + big-map interior icons
+	main.player.revive_full()
+	main.player.in_vehicle_cooldown = 0.0
+	var door_ok68 := 0
+	var exit_ok68 := 0
+	var d68 := ""
+	for k68 in keys64:
+		if not wi64.has(k68):
+			continue
+		var r68: Dictionary = wi64[k68]
+		main.player.global_position = (r68["door_out"] as Vector3) + Vector3(0.0, 0.30, 0.0)
+		main.player.velocity = Vector3.ZERO
+		await _wait(0.25)
+		var it68: Dictionary = main._find_interact()
+		var in_ux68: bool = String(it68["kind"]) == "interior_enter" and String(it68["target"]) == String(k68) and String(it68["prompt"]).contains("들어가기")
+		if in_ux68:
+			var ent0_68: int = int(main.interior_enter_count)
+			main.handle_interact(main.player)
+			await _wait(0.65)
+			var landed68: bool = w64.interior_at(main.player.global_position) == String(k68) and main.current_interior == String(k68) and int(main.interior_enter_count) == ent0_68 + 1 and main.player.indoor
+			if landed68:
+				door_ok68 += 1
+			main.player.global_position = (r68["door_in"] as Vector3) + Vector3(0.0, 0.22, 0.0)
+			main.player.velocity = Vector3.ZERO
+			await _wait(0.25)
+			var it68b: Dictionary = main._find_interact()
+			var out_ux68: bool = String(it68b["kind"]) == "interior_exit" and String(it68b["prompt"]).contains("나가기")
+			if out_ux68:
+				var ex0_68: int = int(main.interior_exit_count)
+				main.handle_interact(main.player)
+				await _wait(0.65)
+				var out_side68: bool = w64.interior_at(main.player.global_position) == "" and main.current_interior == "" and int(main.interior_exit_count) == ex0_68 + 1 and not main.player.indoor
+				if out_side68:
+					exit_ok68 += 1
+		d68 += "%s:%s " % [String(k68), str(in_ux68)]
+	# indoor camera arm: inside the mall the SpringArm3D shortens (~2.45 m) and it still collides with layer 1 (walls)
+	main.player.global_position = (wi64["mall"]["spawn_in"] as Vector3) + Vector3(0.0, 0.25, 0.0)
+	main.player.velocity = Vector3.ZERO
+	await _wait(1.5)
+	var arm_in68: float = main.player.spring.spring_length
+	var cam_in68: bool = main.player.spring.collision_mask == 1 and main.player.cam != null and main.player.cam.near >= 0.05 and main.player.indoor
+	main.player.global_position = Vector3(-8.0, 0.5, 23.5)
+	main.player.velocity = Vector3.ZERO
+	await _wait(1.8)
+	var arm_out68: float = main.player.spring.spring_length
+	# interior lamps
+	var lamp_nodes68 := 0
+	for k68b in keys64:
+		if wi64.has(k68b):
+			var node68: Node = wi64[k68b]["node"]
+			for ch68 in node68.get_children():
+				if ch68 is OmniLight3D and (ch68 as OmniLight3D).light_energy > 0.5 and (ch68 as OmniLight3D).omni_range >= 6.0:
+					lamp_nodes68 += 1
+	# occluders: 5 cleared boxes; the 4 enterable buildings' occluder NODE (box*0.94) must not overlap their interior zone
+	var occ_ok68 := 0
+	var occ_nodes68 := 0
+	var occ_mall_nodes68 := 0
+	var occ_root68: Node = w64.get_node_or_null("Occluders")
+	if occ_root68 != null:
+		for oc68 in occ_root68.get_children():
+			if oc68 is OccluderInstance3D and (oc68 as OccluderInstance3D).occluder is BoxOccluder3D:
+				occ_nodes68 += 1
+				if String(oc68.get_meta("occ_kind", "")) == "mall":
+					occ_mall_nodes68 += 1
+	var occ_pairs68: Array = [["mall", "mall", Vector2(-70.0, -47.0)], ["hospital", "hospital", Vector2(0.0, 112.0)], ["museum", "museum", Vector2(70.0, -109.0)], ["apt101", "apt_lobby", Vector2(336.0, -256.0)]]
+	var d68o := ""
+	for op68 in occ_pairs68:
+		var ikey68: String = String(op68[1])
+		var za68: AABB = wi64[ikey68]["zone"]
+		var zr68 := Rect2(za68.position.x, za68.position.z, za68.size.x, za68.size.z)
+		var cen68: Vector2 = op68[2]
+		var clear_rec68 := false
+		for b68 in w64.occluder_boxes:
+			if bool(b68.get("cleared", false)) and absf(float(b68["cx"]) - cen68.x) < 0.6 and absf(float(b68["cz"]) - cen68.y) < 0.6:
+				clear_rec68 = true
+		var node_clear68 := false
+		if occ_root68 != null:
+			for oc68b in occ_root68.get_children():
+				if oc68b is OccluderInstance3D and (oc68b as OccluderInstance3D).occluder is BoxOccluder3D:
+					var tpos68: Vector3 = (oc68b as OccluderInstance3D).global_position
+					if absf(tpos68.x - cen68.x) < 0.8 and absf(tpos68.z - cen68.y) < 0.8:
+						var bsz68: Vector3 = ((oc68b as OccluderInstance3D).occluder as BoxOccluder3D).size
+						var orect68 := Rect2(tpos68.x - bsz68.x * 0.5, tpos68.z - bsz68.z * 0.5, bsz68.x, bsz68.z)
+						var itn68: Rect2 = orect68.intersection(zr68)
+						if clear_rec68 and (itn68.size.x <= 0.01 or itn68.size.y <= 0.01):
+							node_clear68 = true
+		if node_clear68:
+			occ_ok68 += 1
+		d68o += "%s:%s " % [String(op68[0]), str(node_clear68)]
+	# mini-map + big-map interior icons (5)
+	var mm68 = main.hud.minimap
+	mm68._update_markers()
+	var mm_int68: int = int(mm68.marker_counts.get("interiors", 0))
+	var bm68 = main.hud.big_map
+	bm68._rebuild_items()
+	var bm_int68: int = bm68._interior_items.size()
+	var t68_ok: bool = door_ok68 == keys64.size() and exit_ok68 == keys64.size() and cam_in68 and arm_in68 < 3.2 and arm_out68 > 4.6 and lamp_nodes68 >= 10 and occ_mall_nodes68 == 1 and occ_ok68 == 4 and mm_int68 == 5 and bm_int68 == 5
+	_check(t68_ok, "T68 interior_entry_exit_ux_camera_lamps_occluders_maps", "enter=%d/%d exit=%d/%d [%s] | spring in=%.2f out=%.2f cam_ok=%s | lamps=%d | occluders=%d mall=%d clear=%d/4 [%s] | icons mini=%d big=%d" % [door_ok68, keys64.size(), exit_ok68, keys64.size(), d68, arm_in68, arm_out68, str(cam_in68), lamp_nodes68, occ_nodes68, occ_mall_nodes68, occ_ok68, d68o, mm_int68, bm_int68])
+
+	# T69 — interior triangle budget, interior lamp day→night energy, denser city-wide citizens (48-55) with 105 m
+	# visibility culling + no shadows, global MeshInstance budget guard
+	var tris_int69 := 0
+	var int_mi69 := 0
+	if int_root64 != null:
+		for mi69 in int_root64.find_children("*", "MeshInstance3D", true, false):
+			var m69: MeshInstance3D = mi69
+			if m69.mesh != null:
+				int_mi69 += 1
+				tris_int69 += _mesh_tris(m69.mesh)
+	var lamp_mat69: StandardMaterial3D = w64.interiors.mats["lamp_warm"]
+	var ml_day69: float = lamp_mat69.emission_energy_multiplier
+	main.env_ctrl.select("night")
+	await _wait(1.7)
+	var ml_night69: float = lamp_mat69.emission_energy_multiplier
+	main.env_ctrl.select("day")
+	await _wait(1.7)
+	var peds69: Array = main.pedestrians
+	var ped_total69: int = peds69.size()
+	var ped_vis_ok69 := 0
+	var ped_shadow_on69 := 0
+	var ped_heavy69 := 0
+	var zone_counts69: Dictionary = {"downtown": 0, "mall_museum": 0, "hospital": 0, "apartment": 0, "park": 0, "beach": 0, "outer": 0}
+	var inside_peds69 := 0
+	for p69 in peds69:
+		if not is_instance_valid(p69):
+			continue
+		var all_ok69 := true
+		for mi69b in p69.find_children("*", "MeshInstance3D", true, false):
+			var pm69: MeshInstance3D = mi69b
+			if pm69.mesh == null:
+				continue
+			if pm69.visibility_range_end >= 95.0 and pm69.visibility_range_end <= 115.0:
+				pass
+			else:
+				all_ok69 = false
+			if pm69.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				ped_shadow_on69 += 1
+			if _mesh_tris(pm69.mesh) > 15000:
+				ped_heavy69 += 1
+		if all_ok69:
+			ped_vis_ok69 += 1
+		var ppos69: Vector3 = p69.global_position
+		if w64.interior_at(ppos69) != "":
+			inside_peds69 += 1
+		var in_hosp69: bool = ppos69.x > -45.0 and ppos69.x < 45.0 and ppos69.z > 76.0 and ppos69.z < 100.0
+		var in_mm69: bool = (ppos69.x > -95.0 and ppos69.x < -45.0 and ppos69.z < -15.0 and ppos69.z > -120.0) or (ppos69.x > 45.0 and ppos69.x < 95.0 and ppos69.z < -80.0 and ppos69.z > -120.0)
+		if in_hosp69:
+			zone_counts69["hospital"] += 1
+		elif in_mm69:
+			zone_counts69["mall_museum"] += 1
+		elif ppos69.x > 300.0:
+			zone_counts69["apartment"] += 1
+		elif ppos69.z > 300.0:
+			zone_counts69["beach"] += 1
+		elif ppos69.z < -185.0 and absf(ppos69.x) < 190.0:
+			zone_counts69["park"] += 1
+		elif absf(ppos69.x) < 160.0 and absf(ppos69.z) < 100.0 and absf(ppos69.z) > 5.0:
+			zone_counts69["downtown"] += 1
+		else:
+			zone_counts69["outer"] += 1
+	var zones_ok69 := true
+	for zk69 in zone_counts69.keys():
+		if int(zone_counts69[zk69]) < 3:
+			zones_ok69 = false
+	var mesh_inst_total69: int = main.find_children("*", "MeshInstance3D", true, false).size()
+	var t69_ok: bool = int_mi69 == 15 and tris_int69 <= 60000 and ml_day69 >= 1.0 and ml_night69 > ml_day69 + 0.4 and ped_total69 >= 48 and ped_total69 <= 55 and ped_vis_ok69 == ped_total69 and ped_shadow_on69 == 0 and ped_heavy69 <= 2 and inside_peds69 >= 5 and zones_ok69 and mesh_inst_total69 <= 3200
+	_check(t69_ok, "T69 interior_budget_lamps_citizens_48_55_cull105_zones", "interior meshes=%d tris=%d | lamp warm day=%.2f→night=%.2f | peds=%d vis95_115=%d shadow_on=%d heavy(>15k)=%d inside=%d zones=%s | MeshInstances(total)=%d" % [int_mi69, tris_int69, ml_day69, ml_night69, ped_total69, ped_vis_ok69, ped_shadow_on69, ped_heavy69, inside_peds69, str(zone_counts69), mesh_inst_total69])
+
+	# T70 — soft smoke / fire / explosion particle textures (real-device 6068 "연기가 사각형이네"): every vehicle and
+	# helicopter CPUParticles3D quad material carries smoke_puff.png / fx_glow.png with alpha, unshaded, BILLBOARD_PARTICLES
+	var smoke_tex70: Texture2D = load("res://assets/textures/fx/smoke_puff.png") as Texture2D
+	var glow_tex70: Texture2D = load("res://assets/textures/fx/fx_glow.png") as Texture2D
+	var tex_ok70: bool = smoke_tex70 != null and glow_tex70 != null and smoke_tex70.get_width() == 128 and smoke_tex70.get_height() == 128 and glow_tex70.get_width() == 128 and glow_tex70.get_height() == 128
+	var corner_ok70 := false
+	if tex_ok70:
+		var si70: Image = smoke_tex70.get_image()
+		var gi70: Image = glow_tex70.get_image()
+		corner_ok70 = si70 != null and gi70 != null and si70.get_pixel(0, 0).a < 0.02 and si70.get_pixel(127, 127).a < 0.02 and si70.get_pixel(64, 64).a > 0.5 and gi70.get_pixel(0, 0).a < 0.02 and gi70.get_pixel(64, 64).a > 0.5
+	var part_total70 := 0
+	var part_ok70 := 0
+	var part_detail70 := ""
+	var parts70: Array = []
+	for v70 in main.vehicles:
+		if is_instance_valid(v70):
+			parts70.append(["veh_smoke", v70.smoke_particles, smoke_tex70])
+			parts70.append(["veh_fire", v70.fire_particles, glow_tex70])
+			parts70.append(["veh_blast", v70.blast_particles, glow_tex70])
+	for h70 in main.helicopters:
+		if is_instance_valid(h70):
+			parts70.append(["heli_smoke", h70.smoke_trail, smoke_tex70])
+			parts70.append(["heli_sparks", h70.sparks, glow_tex70])
+			parts70.append(["heli_fireball", h70.fireball, glow_tex70])
+			parts70.append(["heli_plume", h70.smoke_plume, smoke_tex70])
+	for pr70 in parts70:
+		var pn70 = pr70[1]
+		var want_tex70: Texture2D = pr70[2]
+		if pn70 == null or not is_instance_valid(pn70):
+			continue
+		part_total70 += 1
+		var qm70: QuadMesh = (pn70 as CPUParticles3D).mesh as QuadMesh
+		var pm70: StandardMaterial3D = (qm70.material as StandardMaterial3D) if qm70 != null else null
+		var okp70: bool = pm70 != null and pm70.albedo_texture != null and want_tex70 != null and pm70.albedo_texture == want_tex70 and pm70.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and pm70.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and pm70.billboard_mode == BaseMaterial3D.BILLBOARD_PARTICLES and pm70.vertex_color_use_as_albedo
+		if okp70:
+			part_ok70 += 1
+		elif String(pr70[0]) in ["veh_smoke", "heli_plume"]:
+			part_detail70 += "BAD_%s " % String(pr70[0])
+	if part_detail70 == "":
+		part_detail70 = "veh_smoke=smoke_puff.png heli_plume=smoke_puff.png"
+	var t70_ok: bool = tex_ok70 and corner_ok70 and part_total70 >= 40 and part_ok70 == part_total70
+	_check(t70_ok, "T70 smoke_fire_explosion_particles_soft_textures", "smoke_puff=%s fx_glow=%s 128x128=%s corner_alpha0=%s | textured_particle_materials=%d/%d | %s" % [str(smoke_tex70 != null), str(glow_tex70 != null), str(tex_ok70), str(corner_ok70), part_ok70, part_total70, part_detail70])

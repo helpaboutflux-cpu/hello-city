@@ -57,6 +57,7 @@ var _fov_cur: float = 68.0
 var _was_airborne: bool = false
 var _prev_vy: float = 0.0
 var _land_count: int = 0
+var indoor: bool = false          # v0.8.0 — shorter third-person camera arm inside interiors
 var wind_streaks: CPUParticles3D
 var landing_dust: CPUParticles3D
 
@@ -240,6 +241,9 @@ func _process(delta: float) -> void:
 	else:
 		cam_pivot.global_position = cam_pivot.global_position.lerp(global_position + Vector3(0.0, 1.55, 0.0), clampf(delta * 16.0, 0.0, 1.0))
 	cam_pivot.rotation.y = yaw
+	# v0.8.0 interiors: pull the camera arm closer indoors (SpringArm3D still collides with walls / ceiling)
+	var arm_target: float = 2.45 if indoor else 5.2
+	spring.spring_length = lerpf(spring.spring_length, arm_target, clampf(delta * 4.5, 0.0, 1.0))
 
 	# skyfall FOV widen + slight downward camera tilt while falling fast
 	var fall_w: float = clampf(_fall_fov_target / 12.0, 0.0, 1.0)
@@ -267,6 +271,14 @@ func _process(delta: float) -> void:
 
 func shake_camera(amount: float) -> void:
 	cam_shake = maxf(cam_shake, amount)
+
+
+func set_indoor(v: bool) -> void:
+	# v0.8.0 — called by main when the player walks into / out of an enterable interior
+	indoor = v
+	if not v:
+		# never leave a weird clipped pitch behind when stepping back outside
+		pitch = clampf(pitch, -1.15, 0.55)
 
 
 func _physics_process(delta: float) -> void:

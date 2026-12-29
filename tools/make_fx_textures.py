@@ -2,6 +2,9 @@
 """Hello City v0.7.0 — small procedural FX textures (100 % original, no external assets):
   * assets/textures/blob_shadow.png   — soft radial contact-shadow decal (RGBA, white with radial alpha)
   * assets/textures/glass_crack.png   — spider-web cracked-glass chart for broken vehicle windows
+v0.8.0 additions (real-device 6068 "연기가 사각형이네" — smoke/fire particle quads had no texture):
+  * assets/textures/fx/smoke_puff.png — 128x128 soft fBm smoke-cloud puff (white RGB, radial-faded soft alpha)
+  * assets/textures/fx/fx_glow.png    — 128x128 round soft glow / flame-spark billboard (white RGB, gaussian alpha)
 
 Usage: python3 tools/make_fx_textures.py
 """
@@ -87,6 +90,69 @@ def glass_crack(size: int = 256) -> None:
     print("glass_crack.png")
 
 
+def _value_noise(rng, size: int, cells: int) -> np.ndarray:
+    g = rng.random((cells + 2, cells + 2)).astype(np.float32)
+    ys = np.linspace(0.0, cells, size, endpoint=False)
+    xs = np.linspace(0.0, cells, size, endpoint=False)
+    y0 = np.floor(ys).astype(int); x0 = np.floor(xs).astype(int)
+    fy = (ys - y0)[:, None]; fx = (xs - x0)[None, :]
+    sy = fy * fy * (3.0 - 2.0 * fy); sx = fx * fx * (3.0 - 2.0 * fx)
+    a = g[y0][:, x0]; b = g[y0][:, x0 + 1]; c = g[y0 + 1][:, x0]; d = g[y0 + 1][:, x0 + 1]
+    return (a * (1.0 - sx) + b * sx) * (1.0 - sy) + (c * (1.0 - sx) + d * sx) * sy
+
+
+def smoke_puff(size: int = 128) -> None:
+    """Soft billowy smoke-cloud puff: fBm alpha inside a radial falloff (corners exactly 0)."""
+    rng = np.random.default_rng(8080)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    cx = cy = (size - 1) * 0.5
+    dx = (x - cx) / (size * 0.5); dy = (y - cy) / (size * 0.5)
+    r = np.sqrt(dx * dx + dy * dy)
+    # fBm: 4 octaves of value noise -> cauliflower puffs
+    n = np.zeros((size, size), dtype=np.float32)
+    amp = 0.52
+    for cells in (3, 6, 12, 24):
+        n += amp * _value_noise(rng, size, cells)
+        amp *= 0.5
+    n = (n - n.min()) / (n.max() - n.min() + 1e-6)
+    # pillowy radial falloff with noisy edge (breaks the circle silhouette)
+    edge = 0.86 + 0.20 * (n - 0.5)
+    radial = np.clip((edge - r) / 0.56, 0.0, 1.0)
+    radial = radial * radial * (3.0 - 2.0 * radial)
+    alpha = radial * (0.55 + 0.65 * n)
+    alpha = np.clip(alpha * 1.15, 0.0, 1.0)
+    # guarantee transparent border (no clipped square edges on a billboard)
+    border = np.minimum(np.minimum(x, size - 1 - x), np.minimum(y, size - 1 - y)).astype(np.float32)
+    alpha *= np.clip(border / 10.0, 0.0, 1.0)
+    out_dir = os.path.join(TEX, "fx")
+    os.makedirs(out_dir, exist_ok=True)
+    rgba = np.zeros((size, size, 4), dtype=np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = (alpha * 255.0).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(out_dir, "smoke_puff.png"))
+    print("fx/smoke_puff.png  corner_alpha=", int(rgba[0, 0, 3]), " center_alpha=", int(rgba[size // 2, size // 2, 3]))
+
+
+def fx_glow(size: int = 128) -> None:
+    """Round soft glow / flame-spark billboard: bright hot core + gaussian halo (alpha 0 at edges)."""
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    cx = cy = (size - 1) * 0.5
+    r = np.sqrt((x - cx) ** 2 + (y - cy) ** 2) / (size * 0.5)
+    halo = np.exp(-(r * 2.35) ** 2)
+    core = np.exp(-(r * 4.6) ** 2)
+    a = np.clip(halo * 0.82 + core * 0.55, 0.0, 1.0)
+    a *= np.clip((1.0 - r) / 0.10, 0.0, 1.0)
+    out_dir = os.path.join(TEX, "fx")
+    os.makedirs(out_dir, exist_ok=True)
+    rgba = np.zeros((size, size, 4), dtype=np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = (a * 255.0).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(out_dir, "fx_glow.png"))
+    print("fx/fx_glow.png  corner_alpha=", int(rgba[0, 0, 3]), " center_alpha=", int(rgba[size // 2, size // 2, 3]))
+
+
 if __name__ == "__main__":
     blob_shadow()
     glass_crack()
+    smoke_puff()
+    fx_glow()
