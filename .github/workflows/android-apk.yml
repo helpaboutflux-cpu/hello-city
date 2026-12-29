@@ -11,8 +11,8 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3-stable
-  APK_NAME: HelloCity-v0.7.0.apk
-  RELEASE_TAG: v0.7.0
+  APK_NAME: HelloCity-v0.8.0.apk
+  RELEASE_TAG: v0.8.0
 
 jobs:
   build-android:
@@ -93,7 +93,7 @@ jobs:
       - name: Godot headless import
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import
 
-      - name: Headless self-test (63 checks, touch UI)
+      - name: Headless self-test (70 checks, touch UI)
         timeout-minutes: 20
         run: Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . -- --selftest --touch-ui
 
@@ -108,7 +108,7 @@ jobs:
           ls -lh "dist/${APK_NAME}"
           python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile("dist/HelloCity-v0.7.0.apk")
+          z = zipfile.ZipFile("dist/HelloCity-v0.8.0.apk")
           names = z.namelist()
           assert any(n.endswith("lib/arm64-v8a/libgodot_android.so") for n in names), "missing engine lib"
           assert any("assets/project.binary" in n for n in names), "missing game pack"
@@ -141,6 +141,13 @@ jobs:
           assert not any("signs/mall.png" in n for n in names), "legacy duplicate HELLO MALL sign texture still packed"
           for tex in ["asphalt-rough", "grass-rough", "pavers-rough", "Pretendard-Black"]:
               assert any(tex in n for n in names), f"missing v0.6.0 resource: {tex}"
+          # v0.8.0 — soft smoke / glow particle textures (mipmapped), 5 interior signs, interior mapping shader, interior script
+          for fx80 in ["smoke_puff", "fx_glow"]:
+              assert any(fx80 in n and n.endswith(".ctex") for n in names), f"missing v0.8.0 particle texture: {fx80}"
+          for sg80 in ["in_hospital", "in_mall", "in_museum", "in_apt", "in_model"]:
+              assert any(sg80 in n and n.endswith(".ctex") for n in names), f"missing v0.8.0 interior sign: {sg80}"
+          assert any(n.endswith("interior_mapping.gdshader") for n in names), "missing v0.8.0 interior mapping shader"
+          assert any("sky_day.hdr" in n and n.endswith(".ctex") for n in names), "missing v0.8.0 recoloured day sky"
           bad = z.testzip()
           assert bad is None, f"corrupt entry: {bad}"
           print(f"APK OK: {len(names)} entries")
@@ -149,44 +156,41 @@ jobs:
           "${APKSIGNER}" verify --verbose --print-certs "dist/${APK_NAME}"
           AAPT="$(ls -d "${ANDROID_HOME}"/build-tools/*/aapt | sort -V | tail -1)"
           "${AAPT}" dump badging "dist/${APK_NAME}" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|native-code)" || true
-          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.7.0.txt
+          sha256sum "dist/${APK_NAME}" | tee dist/SHA256SUMS-v0.8.0.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HelloCity-v0.7.0-apk
+          name: HelloCity-v0.8.0-apk
           path: |
-            dist/HelloCity-v0.7.0.apk
-            dist/SHA256SUMS-v0.7.0.txt
+            dist/HelloCity-v0.8.0.apk
+            dist/SHA256SUMS-v0.8.0.txt
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release (v0.7.0)
+      - name: Publish GitHub Release (v0.8.0)
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: "Hello City v0.7.0 — Real HDRI Sky · Crash · Rollover · Glass · Explosion · NPC Hit · Light Cones · Blob Shadows · Speed FOV · Occlusion Culling · S26 P0 Fixes · Expressway Detail"
+          name: "Hello City v0.8.0 — Enterable Interiors · Transparent Glass · Interior-Mapping Windows · Light-Blue Day Sky · Expressway Fix · Soft Smoke · 51 Citizens"
           body: |
-            **Hello City v0.7.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
+            **Hello City v0.8.0** — Godot 4.3 native Android open-world city sandbox by Tomorrow Games (`투모로우 게임즈`).
 
-            - `com.tomorrowgames.hellocity` · versionName `0.7.0` · versionCode `8` · arm64-v8a · signed release APK
-            - **실사 HDRI 하늘 (낮/노을/밤)**: Poly Haven CC0 HDRI 3종(1024×512 Radiance HDR) → `PanoramaSkyMaterial` — `sky_day.hdr`(Kloofendal 48d Partly Cloudy: 파란 하늘+구름), `sky_sunset.hdr`(Qwantani Sunset: 금빛 지평선+짙은 남색 천정), `sky_night.hdr`(Kloppenheim 02: 별·달빛 밤하늘). `BG_SKY` + `AMBIENT_SOURCE_SKY` + `REFLECTION_SOURCE_SKY`로 차체·유리·창문에 실제 하늘이 반사됨. 태양 방향은 HDRI 태양 픽셀에서 측정해 일치(낮 -49°, 노을 -8°, 밤 -11.5°). 노출/글로우/안개 재조정(낮 exposure 0.80 · sky energy 1.05 · glow threshold 1.30 · fog 120 m부터)로 하늘이 새하얗게 날아가던 P0 버그 해결.
-            - **흰색 또렷하게**: ACES exposure ≤ 1.05 · `glow_hdr_threshold` ≥ 1.20 · depth fog 120 m 시작 · 대비/채도 유지 — 흰 건물이 파란 하늘 앞에서 칼같이 분리됨.
-            - **자글자글 P0 수정**: 모든 월드 텍스처(아스팔트·보도블록·잔디·콘크리트 + 간판 34종)에 밉맵 활성화 + 16× 이방성 필터링(`anisotropic_filtering_level=4`), 노멀 강도 1.1~1.25 → 0.40~0.45, 타일 스케일 완화, `msaa_3d` 0 (프레임 우선).
-            - **잔디 싱싱한 초록**: `grass-albedo.jpg`를 황갈색(151/131/89)에서 봄 초록(72/163/50)으로 색조 변환 (`tools/make_grass_green.py`).
-            - **프레임 드랍 P0 최적화**: `OccluderInstance3D` BoxOccluder 220개(HELLO MALL 포함) + occlusion culling ON; 소품 70~115 m · 가로등 150 m · 나무 210 m · 건물 170~300 m · 외곽 280 m · 스카이링 420 m 거리 컬링(718개); 소품 230개·가로등·지면·마킹 등 956개 그림자 캐스트 OFF; 그림자 범위 220 → 160 m; 교각 39개를 5개 메시로 병합(고가도로 90 → 22 MeshInstance), clipped hedge 96개 → MultiMesh 1개.
-            - **충돌·파괴·폭발**: 차량↔차량(SAT OBB) 넉백+스핀(최대 7.4 m/s), 양쪽 타격 피해, `crash.wav`; HP 0~100 단계(55 이하 흰 회색 연기 → 25 이하 검은 연기+불꽃 → 0 도달 3초 퓨즈 → 폭발: OmniLight 플래시, 블래스트/파편 파티클, 그을린 차체, 반경 8 m 충격파로 주변 차 밀림+피해·시민/경관 쓰러짐, `explosion.wav`, 탑승자 강제 탈출); 8.5 m/s 이상 충돌 시 창문 균열 텍스처+파편+`glass_break.wav`; 강한 측면 충돌 시 58° 이상 기울어 전복(180°), E 또는 4초 후 자동 복구; 3.2 m/s 이상으로 시민·경관 치면 넉백+쓰러짐+수배 +1.
-            - **모바일 그래픽 3종**: 헤드라이트 빛줄기(가산 `blend_add` 원뿔 220 인스턴스 MultiMesh, 노을/밤에만), 접촉 그림자(blob shadow: 나무·소품 193개 정적 MultiMesh + 전 차량 동적 MultiMesh), 고속 속도감(50 km/h부터 FOV +10° + HUD 스피드 라인).
-            - **검은 차 실루엣 수정**: 차체 도색 최소 명도 보장(0.115), roughness 0.26~0.40, metallic 0.42 + HDRI 하늘 반사.
-            - **야간 간판/몰 P0 수정**: 간판·포스터 `EMISSION_OP_MULTIPLY` × 원본 PNG(밤 0.95, 낮 0) — 밤에 새하얀 백지로 날아가던 문제 해결; HELLO MALL 유리 커튼월은 은은한 따뜻한 발광(0.28/0.46); 중복된 옛 작은 `HELLO MALL SHOPPING MALL` 간판(`mall.png`) 제거; HUD `낮/노을/밤/II` 버튼 모두 반투명 다크 필.
-            - **고가도로 디테일**: 박스거더 3열 + 파시아 + 신축이음 23개, 경사형 뉴저지 방호벽 + 스틸 안전난간 2줄(기둥 1,088개 병합) + 야간 반사판 182개, T형 교각(푸팅→모따기 원뿔형 기둥→가로보→받침 패드 + 노랑/검정 안전띠), 난간 대칭 가로등 180개 + 하부 다운라이트 39개(야간 발광), 상판 아스팔트 밉맵+이방성.
-            - Headless self-test: **63 checks** T1–T63 (T53 HDRI 하늘 3종·환경 설정·프리셋별 톤맵 색, T54 밉맵/이방성/노멀/초록 잔디, T55 도색 명도/반사, T56 오클루더/컬링/그림자/고가도로, T57 충돌 넉백, T58 유리 깨짐, T59 파손 단계/폭발, T60 전복/복구, T61 NPC 치기/수배, T62 빛줄기/접촉그림자/FOV/스피드라인, T63 야간 간판/중복 제거/HUD 필). Render budget ≈ 3,008 MeshInstance · ≈ 4.01 M raw triangles (limit 5.2 M / 3200 / 1.9 M). Verified headless only — Galaxy S26 real-device frame rate / visuals / audio loudness not measured in CI.
+            - `com.tomorrowgames.hellocity` · versionName `0.8.0` · versionCode `9` · arm64-v8a · signed release APK
+            - **걸어 들어가는 5개 실내 + 투명 유리 창문**: 병원 응급의료센터 로비(접수 카운터·대기 의자·안내 데스크·붉은 십자가·자동문), HELLO MALL 아트리움(2층 메자닌·에스컬레이터 2기·푸드코트 테이블·카페 카운터·의류 매대·안내 키오스크·따뜻한 천장등), HELLO 뮤지엄 전시홀(중앙 공룡/조각 전시대·현대미술 사이드 전시·벽면 액자·설명 패널·로프 차단봉·스포트라이트), 101동 로비(엘리베이터 2기·우편함·인터폰·입주민 안내판·벤치), 101동 모델하우스 84㎡(현관·거실 소파/TV/러그/테이블·주방 아일랜드·침실·큰 통유리 베란다로 도시와 HDRI 하늘 조망). 실내당 병합 메시 3개(쉘/가구/유리) 총 **15 MeshInstances**, 가구는 60 m 거리 컬링, 유리는 `TRANSPARENCY_ALPHA`(α 0.20, cull off, 밤 은은한 0.42 발광).
+            - **진입 UX**: 열린 자동문으로 그냥 걸어 들어가거나 문 앞 `들어가기 · E` / `나가기 · E`(터치 버튼 포함). 실내에서는 3인칭 카메라 암 5.2 → 2.45 m 자동 축소 + SpringArm3D 벽/천장 충돌, 실내 OmniLight 12개, `실내 · …` 토스트, 미니맵·대형 지도에 실내 문 아이콘 5개 유지. 입장 가능한 4대 건물의 `OccluderInstance3D`는 앞면에서 2 m 뒤로 물려 실내를 가리지 않음(HELLO MALL 오클루더 1개 유지).
+            - **외곽 건물 인테리어 매핑 셰이더** (`scripts/interior_mapping.gdshader`, GLES3 호환 단순 연산 전용): 아파트 타워 4동 앞/뒤 8면 + 높은 외곽 미드타운 빌딩 84면 + 호텔·시네마·유리 스카이스크래퍼 4면 = **96개 파사드 창문**을 MultiMesh 1개로 그림. `INSTANCE_CUSTOM`(seed, 점등률, 열/행), `night_factor`로 낮엔 흐린 실내·밤엔 약 절반이 따뜻하게 켜진 방(책상·액자·커튼·천장등 패럴랙스).
+            - **실기기 6068 수정 ① — 하늘 진한 남색 제거**: `sky_day.hdr`의 맑은 하늘 픽셀만 밝은 하늘색 그라디언트(천정 → 지평선, 선형 0.20/0.52/1.36 → 0.66/0.84/1.30)로 재도색(`tools/sky_lighten.py`), 흰 구름·구름 그림자·태양은 그대로. 어두운 남색 픽셀 비율 16.8 % → **0.0 %**(T53), 낮 ambient 0.85 → 0.78.
+            - **실기기 6068 수정 ② — 고가도로 노란/검정 판자 차량 덮침**: 경사로 끝 저높이 교각에서 안전띠 보간이 폭주해 30–60 m 황/흑 줄무늬 판이 도로를 덮던 버그. 지지대 높이가 1.2 m 미만인 경사로 교각은 건너뛰고(교각 39 → 37, T43 37/37 통과) 안전띠 보간을 0..1로 클램프. 도로 위 0–4.5 m에 검은·노란 판자 없음.
+            - **연기·불꽃·폭발 부드러운 텍스처**: 128×128 fBm 구름 `fx/smoke_puff.png` + 라운드 글로우 `fx/fx_glow.png`(밉맵 ON) 생성 → 차량 연기/불꽃/폭발 + 헬기 엔진연기/스파크/화염구/폭발연기 **모든 파티클 머티리얼**(`BILLBOARD_PARTICLES`, alpha, unshaded, vertex color)에 적용. 더 이상 각진 네모가 아님(T70).
+            - **NPC 51명 도시 전역 배치**: 29 → **51명** (아파트 단지·101동 로비·모델하우스·놀이터·중앙 공원·커뮤니티 광장·쇼핑몰 아트리움과 정문·병원 응급 로비와 광장·박물관 전시홀과 광장·보드워크/부두/해변·미드타운·대로 보도). 9k 트라이 저폴리 시민 위주, **`visibility_range_end = 105 m`**, 그림자 캐스트 OFF (실기기 FPS 보호).
+            - Headless self-test: **70 checks** T1–T70 (신규 T64 실내 5곳·병합 메시·가구 475·컬링, T65 실제 문 통과 걷기·바닥/천장/벽/유리 레이, T66 투명 유리 α·야간 발광, T67 인테리어 매핑 셰이더·96 패널·커스텀 데이터·night_factor, T68 들어가기/나가기 UX·카메라 암·실내등·오클루더·지도 아이콘, T69 실내 예산·시민 51명·105 m 컬링·구역 분산, T70 연기/불꽃 파티클 텍스처). Render budget ≈ 3,032–3,055 MeshInstance · ≈ 4.22 M raw triangles (limit 5.2 M / 3200 / 1.9 M). Verified headless only — Galaxy S26 real-device frame rate / visuals / GLES3 shader driver compile not measured in CI.
 
-            Install on Android (arm64): download `HelloCity-v0.7.0.apk` and allow install from unknown sources.
-            See `CREDITS.md` for CC0 asset attribution (Poly Haven HDRI skies included).
+            Install on Android (arm64): download `HelloCity-v0.8.0.apk` and allow install from unknown sources.
+            See `CREDITS.md` for CC0 asset attribution (Poly Haven HDRI skies included; day sky recoloured).
           files: |
-            dist/HelloCity-v0.7.0.apk
-            dist/SHA256SUMS-v0.7.0.txt
+            dist/HelloCity-v0.8.0.apk
+            dist/SHA256SUMS-v0.8.0.txt
           fail_on_unmatched_files: true
